@@ -51,7 +51,7 @@ export function UserMenu({ email }: { email: string }) {
           Security
         </DropdownMenuItem>
         <DropdownMenuSeparator />
-        <DropdownMenuItem variant="destructive" onSelect={handleSignOut} disabled={isPending}>
+        <DropdownMenuItem variant="destructive" onClick={handleSignOut} disabled={isPending}>
           <LogOut className="size-4" />
           Sign out
         </DropdownMenuItem>
