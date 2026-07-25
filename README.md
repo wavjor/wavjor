@@ -33,6 +33,12 @@ Manual one-time steps (require your own Supabase account / local Docker — not 
 3. `pnpm exec supabase link --project-ref <your-project-ref>` — links this repo to a real Supabase project (create one at [supabase.com](https://supabase.com) first).
 4. `pnpm exec supabase start` — starts the local stack.
 
+## Dev preview mode
+
+Set `NEXT_PUBLIC_DEV_PREVIEW=true` in `.env.local` to review the `(app)` shell (dashboard, sidebar, topbar, settings) with a fake signed-in user, without a real Supabase project. Visiting `/` goes straight to `/dashboard`; a "Preview mode" badge appears in the topbar; profile/password forms show a success toast but don't persist anything.
+
+This only ever activates when `NODE_ENV=development` (i.e. `pnpm dev`) — it's structurally impossible for it to affect `pnpm build`/production, and it isn't set in CI.
+
 ## Project status
 
 Implementation is being built phase by phase per the approved architecture plan. See task history for what's shipped.

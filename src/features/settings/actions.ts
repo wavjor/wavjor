@@ -1,6 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { isDevPreviewEnabled } from "@/lib/dev-preview";
 import { createClient } from "@/lib/supabase/server";
 import { changePasswordSchema, updateProfileSchema } from "@/features/settings/schema";
 
@@ -10,6 +11,10 @@ export async function updateProfile(
   const parsed = updateProfileSchema.safeParse(input);
   if (!parsed.success) {
     return { error: parsed.error.issues[0]?.message ?? "Invalid input." };
+  }
+
+  if (isDevPreviewEnabled) {
+    return { success: true };
   }
 
   const supabase = await createClient();
@@ -39,6 +44,10 @@ export async function changePassword(
   const parsed = changePasswordSchema.safeParse(input);
   if (!parsed.success) {
     return { error: parsed.error.issues[0]?.message ?? "Invalid input." };
+  }
+
+  if (isDevPreviewEnabled) {
+    return { success: true };
   }
 
   const supabase = await createClient();

@@ -2,6 +2,7 @@
 
 import { redirect } from "next/navigation";
 import { env } from "@/lib/env";
+import { isDevPreviewEnabled } from "@/lib/dev-preview";
 import { createClient } from "@/lib/supabase/server";
 import { loginSchema, requestPasswordResetSchema, signupSchema } from "@/features/auth/schema";
 
@@ -59,8 +60,10 @@ export async function signInWithGoogle(): Promise<{ error: string }> {
 }
 
 export async function signOut(): Promise<never> {
-  const supabase = await createClient();
-  await supabase.auth.signOut();
+  if (!isDevPreviewEnabled) {
+    const supabase = await createClient();
+    await supabase.auth.signOut();
+  }
   redirect("/login");
 }
 
