@@ -12,11 +12,11 @@ import { Label } from "@/components/ui/label";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 
 export function ProfileForm({
-  defaultFullName,
-  email,
+  defaultFullName = "",
+  email = "",
 }: {
-  defaultFullName: string;
-  email: string;
+  defaultFullName?: string;
+  email?: string;
 }) {
   const [isPending, startTransition] = useTransition();
   const {
@@ -49,7 +49,7 @@ export function ProfileForm({
         <form onSubmit={handleSubmit(onSubmit)} className="flex flex-col gap-5" noValidate>
           <div className="flex flex-col gap-2">
             <Label htmlFor="email">Email</Label>
-            <Input id="email" type="email" value={email} disabled readOnly />
+            <Input id="email" type="email" defaultValue={email} disabled readOnly />
           </div>
           <div className="flex flex-col gap-2">
             <Label htmlFor="fullName">Full name</Label>

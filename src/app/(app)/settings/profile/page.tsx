@@ -8,7 +8,10 @@ export const metadata: Metadata = { title: "Profile settings" };
 export default async function ProfileSettingsPage() {
   if (isDevPreviewEnabled) {
     return (
-      <ProfileForm defaultFullName={DEV_PREVIEW_PROFILE.full_name} email={DEV_PREVIEW_USER.email} />
+      <ProfileForm
+        defaultFullName={DEV_PREVIEW_PROFILE.full_name ?? ""}
+        email={DEV_PREVIEW_USER.email ?? ""}
+      />
     );
   }
 
