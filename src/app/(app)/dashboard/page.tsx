@@ -1,7 +1,10 @@
 import type { Metadata } from "next";
 import { DEV_PREVIEW_PROFILE, isDevPreviewEnabled } from "@/lib/dev-preview";
 import { createClient } from "@/lib/supabase/server";
-import { Card, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { mockMarketOverview, mockPortfolioSummary } from "@/lib/mock-dashboard-data";
+import { PortfolioSummaryCard } from "@/components/dashboard/portfolio-summary-card";
+import { MarketOverviewCard } from "@/components/dashboard/market-overview-card";
+import { AIInsightCard } from "@/components/dashboard/ai-insight-card";
 
 export const metadata: Metadata = { title: "Dashboard" };
 
@@ -18,15 +21,12 @@ export default async function DashboardPage() {
           Here&apos;s what&apos;s happening with your account.
         </p>
       </div>
-      <Card>
-        <CardHeader>
-          <CardTitle>Nothing here yet</CardTitle>
-          <CardDescription>
-            Watchlists, portfolios, and market data land in upcoming phases. Your account is set up
-            and ready.
-          </CardDescription>
-        </CardHeader>
-      </Card>
+
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-5">
+        <PortfolioSummaryCard summary={mockPortfolioSummary} />
+        <MarketOverviewCard instruments={mockMarketOverview} />
+        <AIInsightCard />
+      </div>
     </div>
   );
 }
