@@ -1,6 +1,8 @@
 allowBuilds:
   sharp: true
   unrs-resolver: true
+minimumReleaseAgeExclude:
+  - "@hookform/resolvers@5.4.3"
 onlyBuiltDependencies:
   - sharp
   - unrs-resolver

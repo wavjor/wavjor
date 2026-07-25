@@ -35,3 +35,8 @@ jobs:
         run: pnpm run build
         env:
           NEXT_PUBLIC_APP_URL: http://localhost:3000
+          # Placeholder values — no live Supabase project wired up yet (Phase 1
+          # ships schema/RLS/auth code only). Replace once a project is linked.
+          NEXT_PUBLIC_SUPABASE_URL: https://placeholder-project.supabase.co
+          NEXT_PUBLIC_SUPABASE_ANON_KEY: placeholder-anon-key
+          SUPABASE_SERVICE_ROLE_KEY: placeholder-service-role-key

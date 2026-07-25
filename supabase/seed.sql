@@ -1,1 +1,8 @@
--- Local dev seed data. Populated as migrations introduce tables (Phase 1+).
+-- Local dev seed data.
+--
+-- There's no fixed user id to seed a super_admin against until someone has
+-- actually signed up locally (profiles rows are created by the
+-- handle_new_user() trigger, not by this file). Once you've signed up once
+-- via the app, bootstrap yourself as super_admin with:
+--
+--   update public.profiles set admin_role = 'super_admin' where id = '<your-auth-user-id>';
