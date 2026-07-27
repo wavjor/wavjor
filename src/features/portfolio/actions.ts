@@ -57,6 +57,7 @@ export async function savePosition(
       quantity: parsed.data.quantity,
       purchase_price: parsed.data.purchasePrice,
       current_price: parsed.data.currentPrice,
+      currency: parsed.data.currency,
     },
     { onConflict: "portfolio_id,symbol" },
   );

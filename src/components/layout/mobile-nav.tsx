@@ -7,7 +7,7 @@ import { NavList } from "@/components/layout/nav-list";
 import { WavjorLogo } from "@/components/brand";
 import { useUIStore } from "@/stores/ui-store";
 
-export function MobileNav() {
+export function MobileNav({ isAdmin = false }: { isAdmin?: boolean }) {
   const isOpen = useUIStore((state) => state.isMobileNavOpen);
   const setOpen = useUIStore((state) => state.setMobileNavOpen);
 
@@ -26,7 +26,7 @@ export function MobileNav() {
             <WavjorLogo size="sm" />
           </SheetTitle>
         </SheetHeader>
-        <NavList onNavigate={() => setOpen(false)} />
+        <NavList onNavigate={() => setOpen(false)} isAdmin={isAdmin} />
       </SheetContent>
     </Sheet>
   );

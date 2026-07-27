@@ -10,11 +10,19 @@ import { UserMenu } from "@/components/layout/user-menu";
  * just "is the dev-preview flag on," since a real logged-in user should
  * never see this badge even if `NEXT_PUBLIC_DEV_PREVIEW=true` is left set.
  */
-export function AppTopbar({ email, isPreview }: { email: string; isPreview: boolean }) {
+export function AppTopbar({
+  email,
+  isPreview,
+  isAdmin = false,
+}: {
+  email: string;
+  isPreview: boolean;
+  isAdmin?: boolean;
+}) {
   return (
     <header className="bg-background/85 sticky top-0 z-10 flex h-16 items-center justify-between gap-4 border-b px-4 backdrop-blur-md md:px-6">
       <div className="flex min-w-0 items-center gap-3">
-        <MobileNav />
+        <MobileNav isAdmin={isAdmin} />
         {isPreview && (
           <Badge variant="outline" className="border-primary/30 text-primary hidden sm:inline-flex">
             Preview mode — no live data

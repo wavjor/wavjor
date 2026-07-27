@@ -1,0 +1,64 @@
+import type { Metadata } from "next";
+import { Gauge, ShieldCheck, Users } from "lucide-react";
+import { SectionHeader } from "@/components/ui/section-header";
+import { StatCard } from "@/components/ui/stat-card";
+import { getAdminOverviewStats } from "@/features/admin/data";
+import { formatCompactNumber } from "@/lib/utils";
+import { TrafficAnalyticsCard } from "@/components/admin/traffic-analytics-card";
+import { SystemHealthCard } from "@/components/admin/system-health-card";
+
+export const metadata: Metadata = { title: "Admin Overview · Wavjor" };
+
+export default async function AdminOverviewPage() {
+  const { totalUsers, planDistribution, staffCount, fmpDailyUsage, marketDataHealth } =
+    await getAdminOverviewStats();
+
+  return (
+    <div className="flex flex-col gap-8">
+      <section className="flex flex-col gap-4">
+        <SectionHeader eyebrow="Traffic" title="Live visitor metrics" />
+        <TrafficAnalyticsCard />
+      </section>
+
+      <section className="flex flex-col gap-4">
+        <SectionHeader
+          eyebrow="System"
+          title="Registered users & subscription distribution"
+          description="Free vs. Pro vs. Enterprise, from the real profiles.plan column."
+        />
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+          <StatCard label="Total registered users" value={formatCompactNumber(totalUsers)} icon={Users} />
+          <StatCard
+            label="Free plan"
+            value={formatCompactNumber(planDistribution.free)}
+            description={`${totalUsers > 0 ? Math.round((planDistribution.free / totalUsers) * 100) : 0}% of users`}
+          />
+          <StatCard
+            label="Pro plan"
+            value={formatCompactNumber(planDistribution.pro)}
+            description={`${totalUsers > 0 ? Math.round((planDistribution.pro / totalUsers) * 100) : 0}% of users`}
+          />
+          <StatCard
+            label="Enterprise plan"
+            value={formatCompactNumber(planDistribution.enterprise)}
+            description={`${totalUsers > 0 ? Math.round((planDistribution.enterprise / totalUsers) * 100) : 0}% of users`}
+          />
+        </div>
+      </section>
+
+      <section className="flex flex-col gap-4">
+        <SectionHeader eyebrow="API" title="FMP quota & system health" />
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+          <StatCard
+            label="FMP calls today"
+            value={formatCompactNumber(fmpDailyUsage?.count ?? 0)}
+            icon={Gauge}
+            description="Global count across all users — per-user breakdown isn't tracked yet."
+          />
+          <StatCard label="Staff accounts" value={formatCompactNumber(staffCount)} icon={ShieldCheck} />
+          <SystemHealthCard health={marketDataHealth} />
+        </div>
+      </section>
+    </div>
+  );
+}

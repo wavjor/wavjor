@@ -27,10 +27,17 @@ function formatShares(shares: number) {
  */
 export function HoldingsTable() {
   const router = useRouter();
-  const { holdings, metrics } = useLivePortfolio();
+  const { holdings, metrics, exchangeRates } = useLivePortfolio();
   const openEditModal = usePortfolioStore((state) => state.openEditModal);
   const removeHolding = usePortfolioStore((state) => state.removeHolding);
   const { totalBalance } = metrics;
+
+  function usdValue(holding: PortfolioHolding) {
+    const nativeValue = holding.shares * holding.currentPrice;
+    if (holding.currency === "USD") return nativeValue;
+    const rate = exchangeRates[holding.currency];
+    return rate ? nativeValue / rate : nativeValue;
+  }
 
   async function handleRemove(holding: PortfolioHolding) {
     const result = await removePosition({ symbol: holding.symbol });
@@ -87,20 +94,20 @@ export function HoldingsTable() {
                       {formatShares(holding.shares)}
                     </TableCell>
                     <TableCell className="hidden text-right md:table-cell">
-                      {formatCurrency(holding.avgPrice)}
+                      {formatCurrency(holding.avgPrice, { currency: holding.currency })}
                     </TableCell>
-                    <TableCell className="text-right">{formatCurrency(holding.currentPrice)}</TableCell>
+                    <TableCell className="text-right">
+                      {formatCurrency(holding.currentPrice, { currency: holding.currency })}
+                    </TableCell>
                     <TableCell className="hidden text-right font-medium md:table-cell">
-                      {formatCurrency(holding.totalValue)}
+                      {formatCurrency(holding.totalValue, { currency: holding.currency })}
                     </TableCell>
                     <TableCell className={cn("text-right font-medium", trendClass)}>
-                      {formatCurrency(holding.totalReturn)} ({formatPercent(holding.totalReturnPercent)})
+                      {formatCurrency(holding.totalReturn, { currency: holding.currency })} (
+                      {formatPercent(holding.totalReturnPercent)})
                     </TableCell>
                     <TableCell className="text-muted-foreground hidden text-right md:table-cell">
-                      {totalBalance > 0
-                        ? (((holding.shares * holding.currentPrice) / totalBalance) * 100).toFixed(1)
-                        : "0.0"}
-                      %
+                      {totalBalance > 0 ? ((usdValue(holding) / totalBalance) * 100).toFixed(1) : "0.0"}%
                     </TableCell>
                     <TableCell className="text-right">
                       <div className="flex items-center justify-end gap-1">

@@ -5,6 +5,7 @@
 
 export type AdminRole = "support" | "billing_admin" | "admin" | "super_admin";
 export type ProfileStatus = "active" | "suspended";
+export type SubscriptionPlan = "free" | "pro" | "enterprise";
 export type AssetType = "equity" | "crypto" | "commodity" | "cash";
 export type AlertRuleCategory = "price" | "portfolio-risk";
 export type NotificationMethod = "push" | "email" | "sms";
@@ -17,7 +18,7 @@ export type Database = {
           id: string;
           full_name: string | null;
           avatar_url: string | null;
-          plan: string;
+          plan: SubscriptionPlan;
           stripe_customer_id: string | null;
           admin_role: AdminRole | null;
           status: ProfileStatus;
@@ -28,7 +29,7 @@ export type Database = {
           id: string;
           full_name?: string | null;
           avatar_url?: string | null;
-          plan?: string;
+          plan?: SubscriptionPlan;
           stripe_customer_id?: string | null;
           admin_role?: AdminRole | null;
           status?: ProfileStatus;
@@ -39,7 +40,7 @@ export type Database = {
           id?: string;
           full_name?: string | null;
           avatar_url?: string | null;
-          plan?: string;
+          plan?: SubscriptionPlan;
           stripe_customer_id?: string | null;
           admin_role?: AdminRole | null;
           status?: ProfileStatus;
@@ -272,7 +273,12 @@ export type Database = {
       };
     };
     Views: Record<string, never>;
-    Functions: Record<string, never>;
+    Functions: {
+      increment_fmp_usage: {
+        Args: Record<PropertyKey, never>;
+        Returns: undefined;
+      };
+    };
     Enums: {
       admin_role: AdminRole;
       profile_status: ProfileStatus;

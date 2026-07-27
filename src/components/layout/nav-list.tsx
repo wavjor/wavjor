@@ -2,22 +2,29 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import { ShieldCheck } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { navItems } from "@/components/layout/nav-items";
+import { navItems, type NavItem } from "@/components/layout/nav-items";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
+
+const ADMIN_NAV_ITEM: NavItem = { label: "Admin Panel", href: "/admin", icon: ShieldCheck };
 
 export function NavList({
   collapsed = false,
   onNavigate,
+  isAdmin = false,
   className,
 }: {
   collapsed?: boolean;
   onNavigate?: () => void;
+  /** Appends the Admin Panel link — only ever true for `profiles.admin_role IN ('admin', 'super_admin')`, decided server-side in `(app)/layout.tsx`, never derived client-side. */
+  isAdmin?: boolean;
   className?: string;
 }) {
   const pathname = usePathname();
+  const visibleItems = isAdmin ? [...navItems, ADMIN_NAV_ITEM] : navItems;
 
-  const items = navItems.map((item) => {
+  const items = visibleItems.map((item) => {
     const isActive = !item.comingSoon && pathname.startsWith(item.href);
 
     const content = (

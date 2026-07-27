@@ -3,9 +3,8 @@
 import { type PointerEvent, useMemo, useState } from "react";
 import { CandlestickChart, LineChart as LineChartIcon } from "lucide-react";
 import { cn, formatCurrency } from "@/lib/utils";
-import type { AssetPerformance, AssetTimeframe } from "@/lib/mock-assets-data";
+import type { AssetChartPoint } from "@/lib/market-data";
 
-const TIMEFRAMES: AssetTimeframe[] = ["1D", "1W", "1M", "1Y"];
 const WIDTH = 600;
 const HEIGHT = 220;
 const GRADIENT_ID = "asset-price-gradient";
@@ -53,36 +52,39 @@ function buildCandles(data: number[], min: number, range: number): Candle[] {
 
 /**
  * SVG-based, matching the dashboard's `PortfolioPerformanceChart` approach.
- * Candlesticks are synthesized deterministically from the same line series
- * (consecutive points as open/close, a sine-based wick) rather than needing
- * a separate OHLC dataset — keeps the mock data model simple while still
- * giving the Line/Candles toggle real content.
+ * Fed a real ~180-trading-day daily series from FMP (`getHistoricalPrices`)
+ * — no intraday granularity on this plan, so there's no timeframe toggle
+ * (1D/1W/etc.) here, just the one real window. Candlesticks are still
+ * synthesized deterministically from the daily closes (consecutive points
+ * as open/close, a sine-based wick) since FMP's "light" endpoint doesn't
+ * include OHLC, only a daily close.
  */
 export function AssetPriceChart({
-  performance,
+  data,
   currentPrice,
   currency,
 }: {
-  performance: AssetPerformance;
+  data: AssetChartPoint[];
   currentPrice: number;
   currency: "USD" | "TRY";
 }) {
-  const [timeframe, setTimeframe] = useState<AssetTimeframe>("1M");
   const [chartType, setChartType] = useState<ChartType>("line");
   const [hoverIndex, setHoverIndex] = useState<number | null>(null);
 
-  const series = performance[timeframe];
-  const { data, changePercent } = series;
+  const prices = useMemo(() => data.map((point) => point.price), [data]);
+  const first = prices[0];
+  const last = prices[prices.length - 1] ?? currentPrice;
+  const changePercent = first ? ((last - first) / first) * 100 : 0;
   const isPositive = changePercent >= 0;
   const toneClass = isPositive ? "text-gain" : "text-loss";
   const strokeColor = isPositive ? "var(--gain)" : "var(--loss)";
 
-  const min = Math.min(...data);
-  const max = Math.max(...data);
+  const min = Math.min(...prices);
+  const max = Math.max(...prices);
   const range = max - min || 1;
 
-  const points = data.map((value, index) => ({
-    x: (index / (data.length - 1)) * WIDTH,
+  const points = prices.map((value, index) => ({
+    x: (index / Math.max(prices.length - 1, 1)) * WIDTH,
     y: HEIGHT - ((value - min) / range) * HEIGHT,
     value,
   }));
@@ -92,42 +94,30 @@ export function AssetPriceChart({
     .join(" ");
   const areaPath = `${linePath} L${WIDTH},${HEIGHT} L0,${HEIGHT} Z`;
 
-  const candles = useMemo(() => buildCandles(data, min, range), [data, min, range]);
+  const candles = useMemo(() => buildCandles(prices, min, range), [prices, min, range]);
 
   function handlePointerMove(event: PointerEvent<SVGSVGElement>) {
     const bounds = event.currentTarget.getBoundingClientRect();
     const relativeX = ((event.clientX - bounds.left) / bounds.width) * WIDTH;
-    const index = Math.round((relativeX / WIDTH) * (data.length - 1));
-    setHoverIndex(Math.min(Math.max(index, 0), data.length - 1));
+    const index = Math.round((relativeX / WIDTH) * (prices.length - 1));
+    setHoverIndex(Math.min(Math.max(index, 0), prices.length - 1));
   }
 
   const hoverPoint = hoverIndex !== null ? points[hoverIndex] : null;
-  const lastValue = data[data.length - 1];
-  const hoverPrice = hoverPoint ? (currentPrice / lastValue) * hoverPoint.value : null;
+  const hoverDate = hoverIndex !== null ? data[hoverIndex]?.date : null;
+
+  if (prices.length < 2) {
+    return (
+      <div className="text-muted-foreground flex h-56 items-center justify-center text-sm">
+        No chart data available for this asset.
+      </div>
+    );
+  }
 
   return (
     <div className="flex flex-col gap-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="bg-muted flex h-9 w-fit items-center gap-1 rounded-lg p-1">
-          {TIMEFRAMES.map((tf) => (
-            <button
-              key={tf}
-              type="button"
-              onClick={() => {
-                setTimeframe(tf);
-                setHoverIndex(null);
-              }}
-              className={cn(
-                "h-full rounded-md px-3 text-xs font-medium transition-all",
-                timeframe === tf
-                  ? "bg-card text-foreground shadow-sm"
-                  : "text-foreground/70 hover:text-foreground",
-              )}
-            >
-              {tf}
-            </button>
-          ))}
-        </div>
+        <p className="text-muted-foreground text-xs">Last {prices.length} trading days</p>
         <div className="bg-muted flex h-9 w-fit items-center gap-1 rounded-lg p-1">
           <button
             type="button"
@@ -235,17 +225,18 @@ export function AssetPriceChart({
             </>
           )}
         </svg>
-        {hoverPoint && hoverPrice !== null && (
+        {hoverPoint && (
           <div
             className="border-border/50 bg-popover/95 pointer-events-none absolute -translate-x-1/2 -translate-y-[calc(100%+10px)] rounded-lg border px-2.5 py-1.5 text-xs font-semibold tabular-nums whitespace-nowrap shadow-lg backdrop-blur-sm"
             style={{ left: `${(hoverPoint.x / WIDTH) * 100}%`, top: `${(hoverPoint.y / HEIGHT) * 100}%` }}
           >
-            {formatCurrency(hoverPrice, { currency })}
+            {formatCurrency(hoverPoint.value, { currency })}
+            {hoverDate && <span className="text-muted-foreground ml-1.5 font-normal">{hoverDate}</span>}
           </div>
         )}
       </div>
       <p className={cn("text-xs font-semibold", toneClass)}>
-        {timeframe} change: {changePercent >= 0 ? "+" : ""}
+        Period change: {changePercent >= 0 ? "+" : ""}
         {changePercent.toFixed(2)}%
       </p>
     </div>

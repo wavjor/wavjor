@@ -23,12 +23,18 @@ export const mockPortfolioTrackerSummary: PortfolioTrackerSummary = {
   aiHealthScore: 84,
 };
 
+export type PortfolioAssetType = "equity" | "crypto" | "commodity" | "cash";
+
 export type PortfolioHolding = {
   symbol: string;
   name: string;
   shares: number;
   avgPrice: number;
   currentPrice: number;
+  /** The currency avgPrice/currentPrice/totalValue/totalReturn are denominated in — a BIST holding's numbers are TRY, not USD. Portfolio-wide totals convert non-USD holdings at aggregation time (see computePortfolioMetrics), never here. */
+  currency: "USD" | "TRY";
+  /** Matches `portfolio_holdings.asset_type` in the DB — carried on the holding (not re-derived from mockAssets/search on every edit) so editing an existing position can't accidentally reclassify it. */
+  assetType: PortfolioAssetType;
   totalValue: number;
   totalReturn: number;
   totalReturnPercent: number;
@@ -47,14 +53,18 @@ export function buildHolding(params: {
   shares: number;
   avgPrice: number;
   currentPrice: number;
+  currency: "USD" | "TRY";
+  assetType: PortfolioAssetType;
 }): PortfolioHolding {
-  const { symbol, name, shares, avgPrice, currentPrice } = params;
+  const { symbol, name, shares, avgPrice, currentPrice, currency, assetType } = params;
   return {
     symbol,
     name,
     shares,
     avgPrice,
     currentPrice,
+    currency,
+    assetType,
     totalValue: shares * currentPrice,
     totalReturn: (currentPrice - avgPrice) * shares,
     totalReturnPercent: avgPrice > 0 ? ((currentPrice - avgPrice) / avgPrice) * 100 : 0,
@@ -68,6 +78,8 @@ export const mockHoldings: PortfolioHolding[] = [
     shares: 307,
     avgPrice: 98.5,
     currentPrice: 142.18,
+    currency: "USD",
+    assetType: "equity",
     totalValue: 43_649.26,
     totalReturn: 13_413.76,
     totalReturnPercent: 44.35,
@@ -78,6 +90,8 @@ export const mockHoldings: PortfolioHolding[] = [
     shares: 107,
     avgPrice: 195.2,
     currentPrice: 233.77,
+    currency: "USD",
+    assetType: "equity",
     totalValue: 25_013.39,
     totalReturn: 4_126.99,
     totalReturnPercent: 19.76,
@@ -88,6 +102,8 @@ export const mockHoldings: PortfolioHolding[] = [
     shares: 0.2329,
     avgPrice: 71_000,
     currentPrice: 96_482.5,
+    currency: "USD",
+    assetType: "crypto",
     totalValue: 22_473.0,
     totalReturn: 5_936.5,
     totalReturnPercent: 35.89,
@@ -98,6 +114,8 @@ export const mockHoldings: PortfolioHolding[] = [
     shares: 2.585,
     avgPrice: 2650,
     currentPrice: 3381.2,
+    currency: "USD",
+    assetType: "crypto",
     totalValue: 8_739.5,
     totalReturn: 1_889.5,
     totalReturnPercent: 27.59,
@@ -108,6 +126,8 @@ export const mockHoldings: PortfolioHolding[] = [
     shares: 2121,
     avgPrice: 6.95,
     currentPrice: 8.83,
+    currency: "TRY",
+    assetType: "equity",
     totalValue: 18_728.63,
     totalReturn: 3_988.68,
     totalReturnPercent: 27.05,

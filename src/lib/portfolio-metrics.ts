@@ -44,13 +44,35 @@ function riskRatingFromDiversification(diversificationIndex: number): RiskLevel 
  * deterministic Herfindahl-Hirschman-style concentration measure: perfectly
  * even allocation across categories scores near 100, a single dominant
  * position pulls it toward 40.
+ *
+ * `exchangeRates` (units of that currency per 1 USD, e.g. `{ TRY: 34.5 }`)
+ * converts non-USD holdings to USD before summing into totals/allocation —
+ * a holding's own `currentPrice`/`avgPrice`/`totalValue` stay in their
+ * native currency always (see `PortfolioHolding.currency`); only this
+ * function's aggregate output is USD. Defaults to `{}` (no conversion, i.e.
+ * treats every currency as 1:1 with USD) for the handful of callers that
+ * don't fetch a live rate — acceptable since only BIST holdings are
+ * currently non-USD and most callers don't deal with those.
  */
 export function computePortfolioMetrics(
   holdings: PortfolioHolding[],
   cashBalance: number,
+  exchangeRates: Record<string, number> = {},
 ): PortfolioMetrics {
-  const holdingsValue = holdings.reduce((sum, holding) => sum + holding.shares * holding.currentPrice, 0);
-  const totalCostBasis = holdings.reduce((sum, holding) => sum + holding.shares * holding.avgPrice, 0);
+  function toUsd(holding: PortfolioHolding, nativeValue: number): number {
+    if (holding.currency === "USD") return nativeValue;
+    const rate = exchangeRates[holding.currency];
+    return rate ? nativeValue / rate : nativeValue;
+  }
+
+  const holdingsValue = holdings.reduce(
+    (sum, holding) => sum + toUsd(holding, holding.shares * holding.currentPrice),
+    0,
+  );
+  const totalCostBasis = holdings.reduce(
+    (sum, holding) => sum + toUsd(holding, holding.shares * holding.avgPrice),
+    0,
+  );
   const totalBalance = holdingsValue + cashBalance;
   const totalPnlValue = holdingsValue - totalCostBasis;
   const totalPnlPercent = totalCostBasis > 0 ? (totalPnlValue / totalCostBasis) * 100 : 0;
@@ -59,7 +81,7 @@ export function computePortfolioMetrics(
   for (const holding of holdings) {
     const asset = mockAssets.find((item) => item.symbol === holding.symbol);
     const label = asset ? ASSET_CATEGORY_LABEL[asset.category] : "Other";
-    const value = holding.shares * holding.currentPrice;
+    const value = toUsd(holding, holding.shares * holding.currentPrice);
     categoryTotals.set(label, (categoryTotals.get(label) ?? 0) + value);
   }
   if (cashBalance > 0) {
@@ -187,6 +209,8 @@ export function computeSimulatedRebalance(
       shares: additionalShares,
       avgPrice: target.price,
       currentPrice: target.price,
+      currency: target.currency,
+      assetType: "equity",
       totalValue: freedValue,
       totalReturn: 0,
       totalReturnPercent: 0,

@@ -13,20 +13,28 @@ import {
   CommandList,
 } from "@/components/ui/command";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
-import { mockAssets } from "@/lib/mock-assets-data";
+import { useAssetSearch } from "@/hooks/use-asset-search";
 import { useWatchlistStore } from "@/stores/watchlist-store";
 import { addWatchlistSymbol } from "@/features/watchlist/actions";
 
-/** Search-to-add — lists every mock asset not already tracked; picking one adds it instantly (no form, no submit step). */
+/**
+ * Live-search-to-add (via `useAssetSearch`, same debounced FMP search as
+ * `AssetCombobox`/`GlobalSearch`) — so symbols outside `mockAssets` (e.g.
+ * "SOL") can be tracked too, not just this app's small local catalog.
+ * Picking a result adds it instantly (no form, no submit step).
+ */
 export function AddSymbolPopover() {
   const [open, setOpen] = useState(false);
+  const [query, setQuery] = useState("");
   const symbols = useWatchlistStore((state) => state.symbols);
   const addSymbol = useWatchlistStore((state) => state.addSymbol);
+  const { results, isLoading } = useAssetSearch(query);
 
-  const available = mockAssets.filter((asset) => !symbols.includes(asset.symbol));
+  const available = results.filter((asset) => !symbols.includes(asset.symbol));
 
   async function handleSelect(symbol: string) {
     setOpen(false);
+    setQuery("");
     const result = await addWatchlistSymbol({ symbol });
     if ("error" in result) {
       toast.error(result.error);
@@ -47,17 +55,17 @@ export function AddSymbolPopover() {
         }
       />
       <PopoverContent align="end" className="w-72 p-0">
-        <Command>
-          <CommandInput placeholder="Search by symbol or name..." />
+        <Command shouldFilter={false}>
+          <CommandInput placeholder="Search by symbol or name..." value={query} onValueChange={setQuery} />
           <CommandList>
             <CommandEmpty>
-              {available.length === 0 ? "Every available asset is already tracked." : "No asset found."}
+              {!query.trim() ? "Start typing to search." : isLoading ? "Searching..." : "No asset found."}
             </CommandEmpty>
             <CommandGroup>
               {available.map((asset) => (
                 <CommandItem
                   key={asset.symbol}
-                  value={`${asset.symbol} ${asset.name}`}
+                  value={asset.symbol}
                   onSelect={() => handleSelect(asset.symbol)}
                 >
                   <span className="font-medium">{asset.symbol}</span>

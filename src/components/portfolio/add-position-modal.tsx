@@ -17,10 +17,11 @@ import { AssetCombobox } from "@/components/assets/asset-combobox";
 import { formatCurrency } from "@/lib/utils";
 import { mockAssets, type AssetCategory } from "@/lib/mock-assets-data";
 import { usePortfolioStore } from "@/stores/portfolio-store";
-import { buildHolding } from "@/lib/mock-portfolio-data";
+import { buildHolding, type PortfolioAssetType } from "@/lib/mock-portfolio-data";
 import { savePosition } from "@/features/portfolio/actions";
+import type { AssetSearchResult } from "@/lib/market-data";
 
-const CATEGORY_TO_ASSET_TYPE: Record<AssetCategory, "equity" | "crypto" | "commodity"> = {
+const CATEGORY_TO_ASSET_TYPE: Record<AssetCategory, PortfolioAssetType> = {
   "us-stock": "equity",
   bist: "equity",
   etf: "equity",
@@ -28,8 +29,25 @@ const CATEGORY_TO_ASSET_TYPE: Record<AssetCategory, "equity" | "crypto" | "commo
   commodity: "commodity",
 };
 
+type ResolvedAsset = {
+  name: string;
+  currency: "USD" | "TRY";
+  assetType: PortfolioAssetType;
+};
+
 function today() {
   return new Date().toISOString().slice(0, 10);
+}
+
+async function fetchLivePrice(symbol: string): Promise<number | null> {
+  try {
+    const response = await fetch(`/api/market-data?symbols=${encodeURIComponent(symbol)}`);
+    if (!response.ok) return null;
+    const data = await response.json();
+    return data?.quotes?.[symbol]?.price ?? null;
+  } catch {
+    return null;
+  }
 }
 
 /**
@@ -40,6 +58,13 @@ function today() {
  * editing an existing holding (`editingSymbol`, asset picker locked),
  * adding with the asset pre-chosen (`presetSymbol`, picker stays open), or
  * a blank add.
+ *
+ * The asset picker (`AssetCombobox`) searches live via FMP, so a selected
+ * symbol may not be in `mockAssets` — `resolvedAsset` tracks whatever
+ * currency/asset-type actually applies (from the combobox's
+ * `onAssetResolved`, a preset lookup, or the holding being edited) instead
+ * of assuming a `mockAssets.find()` will succeed. Buy price prefills from a
+ * live quote (`fetchLivePrice`), not a static mock price.
  */
 export function AddPositionModal() {
   const isOpen = usePortfolioStore((state) => state.isModalOpen);
@@ -55,9 +80,11 @@ export function AddPositionModal() {
   const isEditMode = editingHolding !== null;
 
   const [symbol, setSymbol] = useState("");
+  const [resolvedAsset, setResolvedAsset] = useState<ResolvedAsset | null>(null);
   const [shares, setShares] = useState("");
   const [buyPrice, setBuyPrice] = useState("");
   const [date, setDate] = useState(today());
+  const [isFetchingPrice, setIsFetchingPrice] = useState(false);
 
   // Resets/pre-fills the form whenever the dialog opens — intentionally
   // only depends on `isOpen`, not `editingHolding`/`presetSymbol`, so it
@@ -66,15 +93,30 @@ export function AddPositionModal() {
     if (!isOpen) return;
     if (editingHolding) {
       setSymbol(editingHolding.symbol);
+      setResolvedAsset({
+        name: editingHolding.name,
+        currency: editingHolding.currency,
+        assetType: editingHolding.assetType,
+      });
       setShares(String(editingHolding.shares));
       setBuyPrice(String(editingHolding.avgPrice));
     } else if (presetSymbol) {
       const asset = mockAssets.find((item) => item.symbol === presetSymbol);
       setSymbol(presetSymbol);
+      setResolvedAsset(
+        asset
+          ? {
+              name: asset.name,
+              currency: asset.currency,
+              assetType: CATEGORY_TO_ASSET_TYPE[asset.category],
+            }
+          : null,
+      );
       setShares("");
       setBuyPrice(asset ? String(asset.price) : "");
     } else {
       setSymbol("");
+      setResolvedAsset(null);
       setShares("");
       setBuyPrice("");
     }
@@ -82,42 +124,49 @@ export function AddPositionModal() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isOpen]);
 
-  const selectedAsset = mockAssets.find((asset) => asset.symbol === symbol);
-
-  function handleAssetChange(value: string) {
-    setSymbol(value);
-    const asset = mockAssets.find((item) => item.symbol === value);
-    if (asset) {
-      setBuyPrice(String(asset.price));
-    }
+  function handleAssetResolved(asset: AssetSearchResult) {
+    setResolvedAsset({
+      name: asset.name,
+      currency: asset.currency,
+      assetType: CATEGORY_TO_ASSET_TYPE[asset.category],
+    });
+    setBuyPrice("");
+    setIsFetchingPrice(true);
+    fetchLivePrice(asset.symbol).then((price) => {
+      setIsFetchingPrice(false);
+      if (price !== null) setBuyPrice(String(price));
+    });
   }
 
   const sharesValue = Number(shares);
   const buyPriceValue = Number(buyPrice);
-  const isValid = Boolean(selectedAsset) && sharesValue > 0 && buyPriceValue > 0;
+  const isValid = Boolean(resolvedAsset) && sharesValue > 0 && buyPriceValue > 0;
   const [isPending, startTransition] = useTransition();
 
   function handleSubmit(event: FormEvent) {
     event.preventDefault();
-    if (!selectedAsset || !isValid) return;
+    if (!resolvedAsset || !isValid) return;
 
-    const currentPrice = selectedAsset.price;
+    const currentPrice = editingHolding?.currentPrice ?? buyPriceValue;
     const holding = buildHolding({
-      symbol: selectedAsset.symbol,
-      name: selectedAsset.name,
+      symbol,
+      name: resolvedAsset.name,
       shares: sharesValue,
       avgPrice: buyPriceValue,
       currentPrice,
+      currency: resolvedAsset.currency,
+      assetType: resolvedAsset.assetType,
     });
 
     startTransition(async () => {
       const result = await savePosition({
         symbol: holding.symbol,
         name: holding.name,
-        assetType: CATEGORY_TO_ASSET_TYPE[selectedAsset.category],
+        assetType: holding.assetType,
         quantity: holding.shares,
         purchasePrice: holding.avgPrice,
         currentPrice: holding.currentPrice,
+        currency: holding.currency,
       });
 
       if ("error" in result) {
@@ -127,7 +176,7 @@ export function AddPositionModal() {
 
       saveHolding(holding);
       toast.success(isEditMode ? `${holding.symbol} position updated` : `${holding.symbol} position added`, {
-        description: `${holding.shares} shares @ ${formatCurrency(holding.avgPrice, { currency: selectedAsset.currency })}`,
+        description: `${holding.shares} shares @ ${formatCurrency(holding.avgPrice, { currency: holding.currency })}`,
       });
       closeModal();
     });
@@ -151,7 +200,9 @@ export function AddPositionModal() {
             <AssetCombobox
               id="add-position-asset"
               value={symbol}
-              onChange={handleAssetChange}
+              onChange={setSymbol}
+              onAssetResolved={handleAssetResolved}
+              selectedLabel={resolvedAsset?.name}
               disabled={isEditMode}
             />
           </div>
@@ -172,7 +223,7 @@ export function AddPositionModal() {
             </div>
             <div className="flex flex-col gap-1.5">
               <Label htmlFor="add-position-price">
-                Buy price{selectedAsset ? ` (${selectedAsset.currency})` : ""}
+                Buy price{resolvedAsset ? ` (${resolvedAsset.currency})` : ""}
               </Label>
               <Input
                 id="add-position-price"
@@ -182,7 +233,7 @@ export function AddPositionModal() {
                 min="0"
                 value={buyPrice}
                 onChange={(event) => setBuyPrice(event.target.value)}
-                placeholder="0.00"
+                placeholder={isFetchingPrice ? "Loading live price..." : "0.00"}
               />
             </div>
           </div>

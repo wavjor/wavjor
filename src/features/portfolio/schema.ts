@@ -7,6 +7,7 @@ export const savePositionSchema = z.object({
   quantity: z.coerce.number().positive(),
   purchasePrice: z.coerce.number().positive(),
   currentPrice: z.coerce.number().nonnegative(),
+  currency: z.enum(["USD", "TRY"]),
 });
 export type SavePositionInput = z.infer<typeof savePositionSchema>;
 

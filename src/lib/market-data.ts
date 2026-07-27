@@ -1,14 +1,101 @@
 import "server-only";
 import { mockAssets, type AssetCategory } from "@/lib/mock-assets-data";
 import { serverEnv } from "@/lib/env.server";
+import { trackFmpCall } from "@/lib/fmp-usage";
+
+/**
+ * Applied to every real FMP `fetch()` call in this file via Next's `next.
+ * revalidate` — the App Router's persistent Data Cache, which (unlike the
+ * hand-rolled in-memory Maps below) survives across separate serverless
+ * invocations/cold starts. It's a quota safety net layered UNDER the
+ * per-function in-memory caches, not a replacement for them: those still
+ * govern actual UI freshness (e.g. a 60s quote cache) within a warm
+ * process; this just guarantees no *symbol/query* ever reaches FMP more
+ * than once per 10 minutes even across process boundaries.
+ */
+const FMP_REVALIDATE_SECONDS = 600;
+
+export type MarketSentiment = "bullish" | "neutral" | "bearish";
 
 export type MarketQuote = {
   symbol: string;
+  name: string;
   price: number;
   changePercent: number;
+  currency: "USD" | "TRY";
+  sentiment: MarketSentiment;
+};
+
+export type AssetSearchResult = {
+  symbol: string;
+  name: string;
+  currency: "USD" | "TRY";
+  /** "crypto" or "us-stock" only for live FMP results (inferred from FMP's `exchange` field — confirmed "CRYPTO" for crypto, anything else defaults to equity-like); `mockAssets` matches carry their real category. Good enough to pick the right `asset_type`/quote-symbol handling — see `toFmpSymbol`/`CATEGORY_TO_ASSET_TYPE`. */
+  category: AssetCategory;
 };
 
 const ASSET_INDEX = new Map(mockAssets.map((asset) => [asset.symbol, asset]));
+
+/**
+ * A bare symbol alone is ambiguous — "SOL" is Solana to this app, but a
+ * real NYSE-listed stock ("Emeren Group") to FMP's search (confirmed
+ * live), so defaulting an unrecognized symbol to "us-stock" would silently
+ * fetch the wrong asset's price for any crypto major not already in
+ * `mockAssets`. `resolveCategory` checks, in order: `mockAssets`'s real
+ * category, then this known-crypto-majors allowlist, then "us-stock".
+ * Display names double as `searchSymbols`'s crypto-seeding source (see
+ * `matchKnownCrypto`) — FMP's `/stable/search-symbol` doesn't index crypto
+ * pairs at all (confirmed live: querying "SOL" or "Solana" never returns
+ * Solana, only unrelated `SOL*`-prefixed stocks/ETFs), so this allowlist is
+ * the only way these symbols are ever findable by search.
+ */
+const KNOWN_CRYPTO_NAMES: Record<string, string> = {
+  BTC: "Bitcoin",
+  ETH: "Ethereum",
+  SOL: "Solana",
+  XRP: "XRP",
+  BNB: "BNB",
+  ADA: "Cardano",
+  DOGE: "Dogecoin",
+  MATIC: "Polygon",
+  DOT: "Polkadot",
+  AVAX: "Avalanche",
+  LTC: "Litecoin",
+  LINK: "Chainlink",
+  TRX: "TRON",
+  SHIB: "Shiba Inu",
+  UNI: "Uniswap",
+};
+const KNOWN_CRYPTO_SYMBOLS = new Set(Object.keys(KNOWN_CRYPTO_NAMES));
+
+function resolveCategory(symbol: string): AssetCategory {
+  const known = ASSET_INDEX.get(symbol)?.category;
+  if (known) return known;
+  if (KNOWN_CRYPTO_SYMBOLS.has(symbol.toUpperCase())) return "crypto";
+  return "us-stock";
+}
+
+function currencyForCategory(category: AssetCategory): "USD" | "TRY" {
+  return category === "bist" ? "TRY" : "USD";
+}
+
+function deriveSentiment(changePercent: number): MarketSentiment {
+  if (changePercent >= 1.5) return "bullish";
+  if (changePercent <= -1.5) return "bearish";
+  return "neutral";
+}
+
+/** No AI model — a deterministic 0-100 score from real change%/volume: 50 baseline, momentum swings it up to ±35, high volume adds a small confidence nudge. */
+function deriveAiScore(changePercent: number, volume: number): number {
+  const momentum = Math.max(-35, Math.min(35, changePercent * 4));
+  const volumeBoost = volume > 10_000_000 ? 5 : 0;
+  return Math.round(Math.max(0, Math.min(100, 50 + momentum + volumeBoost)));
+}
+
+/** Approximate — real USDTRY quotes are 402'd (Premium) on this app's FMP plan, confirmed against the live key. Used only as `getSimulatedQuote`'s fallback baseline, same as any other symbol. */
+const FX_SIMULATED_BASELINE: Record<string, number> = {
+  USDTRY: 34.5,
+};
 
 const CACHE_TTL_MS = 60_000;
 const cache = new Map<string, { quote: MarketQuote; expiresAt: number }>();
@@ -17,7 +104,9 @@ const cache = new Map<string, { quote: MarketQuote; expiresAt: number }>();
  * Wavjor's symbols are bare tickers (AAPL, BTC, THYAO); FMP expects a
  * different string per asset class. No "forex" branch — this app doesn't
  * have a currency-pair asset category (see AssetCategory) — but the
- * per-category shape makes adding one later a one-line change.
+ * per-category shape makes adding one later a one-line change. FX pairs
+ * (e.g. "USDTRY") aren't in `ASSET_INDEX`, so they fall through to the
+ * default case and pass through unchanged — already FMP's own convention.
  */
 function toFmpSymbol(symbol: string, category: AssetCategory): string {
   switch (category) {
@@ -35,6 +124,7 @@ function toFmpSymbol(symbol: string, category: AssetCategory): string {
 
 type FmpQuoteResponse = {
   symbol: string;
+  name?: string;
   price: number;
   changePercentage: number;
 }[];
@@ -56,22 +146,30 @@ async function fetchFmpQuotes(symbols: string[]): Promise<Map<string, MarketQuot
 
   const settled = await Promise.allSettled(
     symbols.map(async (symbol) => {
-      const asset = ASSET_INDEX.get(symbol);
-      const fmpSymbol = toFmpSymbol(symbol, asset?.category ?? "us-stock");
+      const category = resolveCategory(symbol);
+      const fmpSymbol = toFmpSymbol(symbol, category);
       const url = `https://financialmodelingprep.com/stable/quote?symbol=${encodeURIComponent(fmpSymbol)}&apikey=${serverEnv.VITE_FMP_API_KEY}`;
-      const response = await fetch(url, { signal: AbortSignal.timeout(5000) });
+      const response = await fetch(url, {
+        signal: AbortSignal.timeout(5000),
+        next: { revalidate: FMP_REVALIDATE_SECONDS },
+      });
+      trackFmpCall();
       if (!response.ok) return null;
 
       const data = (await response.json()) as FmpQuoteResponse;
       const entry = Array.isArray(data) ? data[0] : null;
       if (!entry || typeof entry.price !== "number") return null;
 
+      const changePercent = Number(entry.changePercentage) || 0;
       return {
         symbol,
         quote: {
           symbol,
+          name: entry.name || symbol,
           price: entry.price,
-          changePercent: Number(entry.changePercentage) || 0,
+          changePercent,
+          currency: ASSET_INDEX.get(symbol)?.currency ?? currencyForCategory(category),
+          sentiment: deriveSentiment(changePercent),
         } satisfies MarketQuote,
       };
     }),
@@ -89,10 +187,11 @@ async function fetchFmpQuotes(symbols: string[]): Promise<Map<string, MarketQuot
   return result;
 }
 
-/** Stable within a request, drifts every 5 minutes of real time — the fallback used when FMP has no quote for a symbol (missing/invalid key, quota exhausted, symbol not found). */
+/** Stable within a request, drifts every 5 minutes of real time — the fallback used when FMP has no quote for a symbol (missing/invalid key, quota exhausted, network failure, or an unrecognized symbol) — also covers FX pairs via `FX_SIMULATED_BASELINE`. */
 function getSimulatedQuote(symbol: string): MarketQuote | null {
   const asset = ASSET_INDEX.get(symbol);
-  if (!asset) return null;
+  const basePrice = asset?.price ?? FX_SIMULATED_BASELINE[symbol];
+  if (basePrice === undefined) return null;
 
   const JITTER_BUCKET_MS = 5 * 60_000;
   const JITTER_RANGE = 0.006;
@@ -103,11 +202,16 @@ function getSimulatedQuote(symbol: string): MarketQuote | null {
   }
   const normalized = (Math.sin(hash) + 1) / 2;
   const jitter = (normalized * 2 - 1) * JITTER_RANGE;
+  const changePercent = (asset?.changePercent ?? 0) + jitter * 100;
+  const category = resolveCategory(symbol);
 
   return {
-    symbol: asset.symbol,
-    price: asset.price * (1 + jitter),
-    changePercent: asset.changePercent + jitter * 100,
+    symbol,
+    name: asset?.name ?? symbol,
+    price: basePrice * (1 + jitter),
+    changePercent,
+    currency: asset?.currency ?? currencyForCategory(category),
+    sentiment: deriveSentiment(changePercent),
   };
 }
 
@@ -159,4 +263,719 @@ export async function getQuotes(symbols: string[]): Promise<Map<string, MarketQu
 export async function getQuote(symbol: string): Promise<MarketQuote | null> {
   const quotes = await getQuotes([symbol]);
   return quotes.get(symbol) ?? null;
+}
+
+/** Named wrapper over `getQuote` for FX pairs (e.g. "USDTRY") — same real-quote-then-simulated-fallback path and cache, just documented for what it's actually used for: converting a non-USD holding's value into USD for portfolio-wide totals. Returns units of `pair`'s quote currency per 1 base currency (e.g. "USDTRY" -> TRY per 1 USD). */
+export async function getExchangeRate(pair: string): Promise<number | null> {
+  const quote = await getQuote(pair);
+  return quote?.price ?? null;
+}
+
+type FmpSearchResponse = {
+  symbol: string;
+  name: string;
+  currency: string;
+  exchange?: string;
+}[];
+
+function searchMockAssets(query: string): AssetSearchResult[] {
+  const q = query.trim().toLowerCase();
+  if (!q) return [];
+  return mockAssets
+    .filter((asset) => asset.symbol.toLowerCase().includes(q) || asset.name.toLowerCase().includes(q))
+    .slice(0, 10)
+    .map((asset) => ({
+      symbol: asset.symbol,
+      name: asset.name,
+      currency: asset.currency,
+      category: asset.category,
+    }));
+}
+
+/**
+ * Exact-symbol or name-substring match against `KNOWN_CRYPTO_NAMES` — the
+ * seed `searchSymbols` uses so a crypto major is actually findable (FMP's
+ * search-symbol endpoint doesn't index crypto pairs, see that const's
+ * comment). Returns at most one match; exact symbol equality wins over a
+ * name substring hit.
+ */
+function matchKnownCrypto(query: string): AssetSearchResult | null {
+  const q = query.trim().toLowerCase();
+  if (!q) return null;
+
+  for (const [symbol, name] of Object.entries(KNOWN_CRYPTO_NAMES)) {
+    if (symbol.toLowerCase() === q) {
+      return { symbol, name, currency: "USD", category: "crypto" };
+    }
+  }
+  for (const [symbol, name] of Object.entries(KNOWN_CRYPTO_NAMES)) {
+    if (name.toLowerCase().includes(q)) {
+      return { symbol, name, currency: "USD", category: "crypto" };
+    }
+  }
+  return null;
+}
+
+/**
+ * Live symbol search via FMP's `/stable/search-symbol` (the `/api/v3/search`
+ * endpoint named in earlier specs is retired, same as the old quote
+ * endpoint). Seeds a `matchKnownCrypto` hit first when the query matches a
+ * crypto major — this also claims that symbol in the dedup set below, so a
+ * FMP result for the same bare ticker (e.g. "SOL" resolving to the
+ * unrelated stock "Emeren Group," confirmed live) never overrides it. Then
+ * `mockAssets` matches (so the app's own known symbols — used for alerts,
+ * watchlist, everywhere else — never disappear from search just because
+ * FMP is unreachable), then live FMP results not already covered, deduped
+ * by symbol. Filters out currencies this app doesn't support (only USD/TRY
+ * are valid in `portfolio_holdings`) rather than letting an unsupported
+ * currency reach the save step and fail there. Falls back to local-only
+ * matches on any failure — never throws.
+ */
+export async function searchSymbols(query: string): Promise<AssetSearchResult[]> {
+  const trimmed = query.trim();
+  if (!trimmed) return [];
+
+  const cryptoMatch = matchKnownCrypto(trimmed);
+  const localMatches = searchMockAssets(trimmed);
+  const seeded =
+    cryptoMatch && !localMatches.some((match) => match.symbol === cryptoMatch.symbol)
+      ? [cryptoMatch, ...localMatches]
+      : localMatches;
+
+  if (!serverEnv.VITE_FMP_API_KEY) {
+    return seeded;
+  }
+
+  try {
+    const url = `https://financialmodelingprep.com/stable/search-symbol?query=${encodeURIComponent(trimmed)}&limit=10&apikey=${serverEnv.VITE_FMP_API_KEY}`;
+    const response = await fetch(url, {
+      signal: AbortSignal.timeout(5000),
+      next: { revalidate: FMP_REVALIDATE_SECONDS },
+    });
+    trackFmpCall();
+    if (!response.ok) return seeded;
+
+    const data = (await response.json()) as FmpSearchResponse;
+    if (!Array.isArray(data)) return seeded;
+
+    const seen = new Set(seeded.map((match) => match.symbol));
+    const merged = [...seeded];
+    for (const entry of data) {
+      if (entry.currency !== "USD" && entry.currency !== "TRY") continue;
+      if (seen.has(entry.symbol)) continue;
+      seen.add(entry.symbol);
+      merged.push({
+        symbol: entry.symbol,
+        name: entry.name,
+        currency: entry.currency,
+        category: entry.exchange === "CRYPTO" ? "crypto" : "us-stock",
+      });
+    }
+    return merged.slice(0, 10);
+  } catch {
+    return seeded;
+  }
+}
+
+export type LiveAssetSummary = {
+  symbol: string;
+  name: string;
+  price: number;
+  changePercent: number;
+  marketCap: number;
+  volume: number;
+  currency: "USD" | "TRY";
+  category: AssetCategory;
+  sentiment: MarketSentiment;
+  /** Derived from real change%/volume (see `deriveAiScore`) — not a real AI model, an honest deterministic score, same spirit as the rest of this app's "no engine exists yet" derived numbers. */
+  aiSentimentScore: number;
+};
+
+type CuratedSymbol = { symbol: string; name: string; currency: "USD" | "TRY"; category: AssetCategory };
+
+/**
+ * `most-actives` (used for "all"/"us-stock") is a US-market endpoint —
+ * there's no FMP "most active BIST stocks" equivalent on this plan, and
+ * batch/ETF/commodity-fund/BIST quotes are broadly 402'd here regardless
+ * (confirmed per-symbol against the live key: every ETF tested except SPY,
+ * every commodity fund except GLD, every BIST ticker). So non-US categories
+ * use a small curated symbol list instead of a live "most active" feed —
+ * still real quotes where FMP allows it (crypto majors all succeeded),
+ * falling back to `POPULAR_SIMULATED_BASELINE` where it doesn't.
+ */
+const CURATED_POPULAR: Partial<Record<AssetCategory, CuratedSymbol[]>> = {
+  crypto: [
+    { symbol: "BTC", name: "Bitcoin", currency: "USD", category: "crypto" },
+    { symbol: "ETH", name: "Ethereum", currency: "USD", category: "crypto" },
+    { symbol: "SOL", name: "Solana", currency: "USD", category: "crypto" },
+    { symbol: "XRP", name: "XRP", currency: "USD", category: "crypto" },
+    { symbol: "BNB", name: "BNB", currency: "USD", category: "crypto" },
+    { symbol: "ADA", name: "Cardano", currency: "USD", category: "crypto" },
+    { symbol: "DOGE", name: "Dogecoin", currency: "USD", category: "crypto" },
+  ],
+  bist: [
+    { symbol: "THYAO", name: "Türk Hava Yolları A.O.", currency: "TRY", category: "bist" },
+    { symbol: "GARAN", name: "Garanti BBVA", currency: "TRY", category: "bist" },
+    { symbol: "AKBNK", name: "Akbank T.A.Ş.", currency: "TRY", category: "bist" },
+    { symbol: "ASELS", name: "Aselsan A.Ş.", currency: "TRY", category: "bist" },
+    { symbol: "BIMAS", name: "BİM Birleşik Mağazalar", currency: "TRY", category: "bist" },
+    { symbol: "EREGL", name: "Ereğli Demir ve Çelik", currency: "TRY", category: "bist" },
+    { symbol: "KCHOL", name: "Koç Holding A.Ş.", currency: "TRY", category: "bist" },
+    { symbol: "SISE", name: "Türkiye Şişe ve Cam", currency: "TRY", category: "bist" },
+    { symbol: "TUPRS", name: "Tüpraş", currency: "TRY", category: "bist" },
+    { symbol: "YKBNK", name: "Yapı Kredi Bankası", currency: "TRY", category: "bist" },
+  ],
+  etf: [
+    { symbol: "SPY", name: "SPDR S&P 500 ETF Trust", currency: "USD", category: "etf" },
+    { symbol: "QQQ", name: "Invesco QQQ Trust", currency: "USD", category: "etf" },
+    { symbol: "VOO", name: "Vanguard S&P 500 ETF", currency: "USD", category: "etf" },
+    { symbol: "IWM", name: "iShares Russell 2000 ETF", currency: "USD", category: "etf" },
+    { symbol: "DIA", name: "SPDR Dow Jones Industrial ETF", currency: "USD", category: "etf" },
+  ],
+  commodity: [
+    { symbol: "GLD", name: "SPDR Gold Shares", currency: "USD", category: "commodity" },
+    { symbol: "SLV", name: "iShares Silver Trust", currency: "USD", category: "commodity" },
+    { symbol: "USO", name: "United States Oil Fund", currency: "USD", category: "commodity" },
+  ],
+};
+
+/** Approximate — fallback for curated symbols that 402 on this FMP plan (see `CURATED_POPULAR`'s comment). Same graceful-fallback tier as `FX_SIMULATED_BASELINE`; `THYAO`/`BTC`/`ETH`/`SPY`/`GLD` don't need an entry here since they already have one in `mockAssets`/`ASSET_INDEX`. */
+const POPULAR_SIMULATED_BASELINE: Record<string, { price: number; changePercent: number }> = {
+  GARAN: { price: 118.5, changePercent: 0.8 },
+  AKBNK: { price: 62.3, changePercent: -0.4 },
+  ASELS: { price: 84.7, changePercent: 1.6 },
+  BIMAS: { price: 545, changePercent: 0.3 },
+  EREGL: { price: 41.2, changePercent: -0.9 },
+  KCHOL: { price: 189, changePercent: 0.5 },
+  SISE: { price: 47.8, changePercent: -0.2 },
+  TUPRS: { price: 152, changePercent: 1.1 },
+  YKBNK: { price: 33.6, changePercent: 0.7 },
+  QQQ: { price: 520, changePercent: 0.4 },
+  VOO: { price: 545, changePercent: 0.3 },
+  IWM: { price: 228, changePercent: -0.5 },
+  DIA: { price: 428, changePercent: 0.2 },
+  SLV: { price: 27.4, changePercent: 0.6 },
+  USO: { price: 74.1, changePercent: -1.2 },
+};
+
+type FmpFullQuote = {
+  symbol: string;
+  name: string;
+  price: number;
+  changePercentage: number;
+  marketCap?: number;
+  volume?: number;
+};
+
+async function fetchFullQuote(
+  fmpSymbol: string,
+): Promise<{ name: string; price: number; changePercent: number; marketCap: number; volume: number } | null> {
+  if (!serverEnv.VITE_FMP_API_KEY) return null;
+  try {
+    const url = `https://financialmodelingprep.com/stable/quote?symbol=${encodeURIComponent(fmpSymbol)}&apikey=${serverEnv.VITE_FMP_API_KEY}`;
+    const response = await fetch(url, {
+      signal: AbortSignal.timeout(5000),
+      next: { revalidate: FMP_REVALIDATE_SECONDS },
+    });
+    trackFmpCall();
+    if (!response.ok) return null;
+
+    const data = (await response.json()) as FmpFullQuote[];
+    const entry = Array.isArray(data) ? data[0] : null;
+    if (!entry || typeof entry.price !== "number") return null;
+
+    return {
+      name: entry.name ?? fmpSymbol,
+      price: entry.price,
+      changePercent: Number(entry.changePercentage) || 0,
+      marketCap: Number(entry.marketCap) || 0,
+      volume: Number(entry.volume) || 0,
+    };
+  } catch {
+    return null;
+  }
+}
+
+async function getMostActiveAssets(): Promise<LiveAssetSummary[]> {
+  if (!serverEnv.VITE_FMP_API_KEY) return [];
+
+  try {
+    const url = `https://financialmodelingprep.com/stable/most-actives?apikey=${serverEnv.VITE_FMP_API_KEY}`;
+    const response = await fetch(url, {
+      signal: AbortSignal.timeout(8000),
+      next: { revalidate: FMP_REVALIDATE_SECONDS },
+    });
+    trackFmpCall();
+    if (!response.ok) return [];
+
+    const data = (await response.json()) as {
+      symbol: string;
+      name: string;
+      price: number;
+      changesPercentage: number;
+    }[];
+    if (!Array.isArray(data)) return [];
+
+    const candidates = data.slice(0, 15);
+
+    // most-actives already carries symbol/name/price/change — enough to
+    // render a row on its own. marketCap/volume aren't in that response, so
+    // a best-effort per-symbol quote enriches them where possible; most of
+    // these tickers 402 on a follow-up /quote call on this plan (confirmed
+    // live — even most-actives' own obscure/penny-stock names fall outside
+    // the allowed quote set here), so a failed enrichment just means
+    // marketCap/volume stay 0 for that row, not that the row disappears.
+    const settled = await Promise.allSettled(
+      candidates.map((candidate) => fetchFullQuote(candidate.symbol)),
+    );
+
+    return candidates.map((candidate, index): LiveAssetSummary => {
+      const outcome = settled[index];
+      const full = outcome.status === "fulfilled" ? outcome.value : null;
+      const changePercent = full?.changePercent ?? (Number(candidate.changesPercentage) || 0);
+
+      return {
+        symbol: candidate.symbol,
+        name: full?.name || candidate.name,
+        price: full?.price ?? candidate.price,
+        changePercent,
+        marketCap: full?.marketCap ?? 0,
+        volume: full?.volume ?? 0,
+        currency: "USD",
+        category: "us-stock",
+        sentiment: deriveSentiment(changePercent),
+        aiSentimentScore: deriveAiScore(changePercent, full?.volume ?? 0),
+      };
+    });
+  } catch {
+    return [];
+  }
+}
+
+async function getCuratedCategoryAssets(category: AssetCategory): Promise<LiveAssetSummary[]> {
+  const curated = CURATED_POPULAR[category];
+  if (!curated) return [];
+
+  const results = await Promise.all(
+    curated.map(async (item): Promise<LiveAssetSummary | null> => {
+      const fmpSymbol = toFmpSymbol(item.symbol, item.category);
+      const full = await fetchFullQuote(fmpSymbol);
+      if (full) {
+        return {
+          symbol: item.symbol,
+          name: full.name && full.name !== fmpSymbol ? full.name : item.name,
+          price: full.price,
+          changePercent: full.changePercent,
+          marketCap: full.marketCap,
+          volume: full.volume,
+          currency: item.currency,
+          category: item.category,
+          sentiment: deriveSentiment(full.changePercent),
+          aiSentimentScore: deriveAiScore(full.changePercent, full.volume),
+        };
+      }
+
+      const asset = ASSET_INDEX.get(item.symbol);
+      const baseline = POPULAR_SIMULATED_BASELINE[item.symbol] ?? asset;
+      if (!baseline) return null;
+
+      return {
+        symbol: item.symbol,
+        name: item.name,
+        price: baseline.price,
+        changePercent: baseline.changePercent,
+        marketCap: 0,
+        volume: 0,
+        currency: item.currency,
+        category: item.category,
+        sentiment: deriveSentiment(baseline.changePercent),
+        aiSentimentScore: deriveAiScore(baseline.changePercent, 0),
+      };
+    }),
+  );
+
+  return results.filter((result): result is LiveAssetSummary => result !== null);
+}
+
+/**
+ * Enriches one `searchSymbols()` match with a real quote (price/change/
+ * marketCap/volume) for `searchLiveAssets`. Same optional-enrichment
+ * fallback tier as `getCuratedCategoryAssets`: a real quote wins, a
+ * simulated baseline is the fallback, and only a match with neither drops
+ * out (returns null) — never a fabricated $0 row.
+ */
+async function enrichSearchMatch(match: AssetSearchResult): Promise<LiveAssetSummary | null> {
+  const fmpSymbol = toFmpSymbol(match.symbol, match.category);
+  const full = await fetchFullQuote(fmpSymbol);
+  if (full) {
+    return {
+      symbol: match.symbol,
+      name: full.name && full.name !== fmpSymbol ? full.name : match.name,
+      price: full.price,
+      changePercent: full.changePercent,
+      marketCap: full.marketCap,
+      volume: full.volume,
+      currency: match.currency,
+      category: match.category,
+      sentiment: deriveSentiment(full.changePercent),
+      aiSentimentScore: deriveAiScore(full.changePercent, full.volume),
+    };
+  }
+
+  const asset = ASSET_INDEX.get(match.symbol);
+  const baseline = POPULAR_SIMULATED_BASELINE[match.symbol] ?? asset;
+  if (!baseline) return null;
+
+  return {
+    symbol: match.symbol,
+    name: match.name,
+    price: baseline.price,
+    changePercent: baseline.changePercent,
+    marketCap: 0,
+    volume: 0,
+    currency: match.currency,
+    category: match.category,
+    sentiment: deriveSentiment(baseline.changePercent),
+    aiSentimentScore: deriveAiScore(baseline.changePercent, 0),
+  };
+}
+
+const SEARCH_CACHE_TTL_MS = 45_000;
+const searchCache = new Map<string, { data: LiveAssetSummary[]; expiresAt: number }>();
+
+/**
+ * Powers the Asset Explorer's search bar directly against FMP, instead of
+ * client-side filtering over whatever category the table already has
+ * loaded — so typing "SOL" finds Solana even while the "BIST" category
+ * pill is selected. `searchSymbols()` resolves the query to up to 10
+ * candidate symbols (mockAssets + live FMP `/stable/search-symbol`, the
+ * same merge the Add Position combobox and ⌘K use), then each candidate is
+ * enriched with a real quote via `enrichSearchMatch`. Cached briefly per
+ * query text so retyping/backspacing over the same debounced value within
+ * the window doesn't re-hit FMP.
+ */
+export async function searchLiveAssets(query: string): Promise<LiveAssetSummary[]> {
+  const trimmed = query.trim();
+  if (!trimmed) return [];
+
+  const cacheKey = trimmed.toLowerCase();
+  const cached = searchCache.get(cacheKey);
+  if (cached && cached.expiresAt > Date.now()) {
+    return cached.data;
+  }
+
+  const matches = await searchSymbols(trimmed);
+  const enriched = await Promise.all(matches.map(enrichSearchMatch));
+  const results = enriched.filter((result): result is LiveAssetSummary => result !== null);
+
+  searchCache.set(cacheKey, { data: results, expiresAt: Date.now() + SEARCH_CACHE_TTL_MS });
+  return results;
+}
+
+const POPULAR_CACHE_TTL_MS = 300_000;
+const popularCache = new Map<string, { data: LiveAssetSummary[]; expiresAt: number }>();
+
+/**
+ * Powers the Asset Explorer (`/assets`) — real FMP data with a 300s
+ * in-memory cache per category (separate from the 60s per-symbol quote
+ * cache above, matching the coarser refresh rate a "popular assets" list
+ * needs vs. a live price). "all"/"us-stock" use `/stable/most-actives`
+ * (confirmed working); every other category uses a small curated list with
+ * graceful per-symbol fallback — see `CURATED_POPULAR`'s comment for why.
+ */
+export async function getPopularAssets(category: AssetCategory | "all" = "all"): Promise<LiveAssetSummary[]> {
+  const cached = popularCache.get(category);
+  if (cached && cached.expiresAt > Date.now()) {
+    return cached.data;
+  }
+
+  const results =
+    category === "all" || category === "us-stock"
+      ? await getMostActiveAssets()
+      : await getCuratedCategoryAssets(category);
+
+  popularCache.set(category, { data: results, expiresAt: Date.now() + POPULAR_CACHE_TTL_MS });
+  return results;
+}
+
+export type AssetChartPoint = { date: string; price: number };
+
+export type AssetDetailSummary = {
+  symbol: string;
+  name: string;
+  price: number;
+  changePercent: number;
+  marketCap: number;
+  currency: "USD" | "TRY";
+  category: AssetCategory;
+  sentiment: MarketSentiment;
+  yearLow: number | null;
+  yearHigh: number | null;
+  /** All four below are optional enrichment (ratios-ttm / financial-growth) — null when unavailable (e.g. crypto, or a 402'd symbol on this plan), never fabricated. */
+  peRatio: number | null;
+  eps: number | null;
+  profitMargin: number | null;
+  revenueGrowth: number | null;
+  chart: AssetChartPoint[];
+};
+
+type FmpProfileEntry = {
+  symbol: string;
+  companyName: string;
+  price: number;
+  changePercentage: number;
+  marketCap: number;
+  currency: string;
+  range: string;
+};
+
+type FmpDetailQuoteEntry = {
+  symbol: string;
+  name: string;
+  price: number;
+  changePercentage: number;
+  marketCap?: number;
+  yearLow?: number;
+  yearHigh?: number;
+};
+
+type AssetCore = {
+  name: string;
+  price: number;
+  changePercent: number;
+  marketCap: number;
+  currency: "USD" | "TRY";
+  yearLow: number | null;
+  yearHigh: number | null;
+};
+
+/**
+ * Profile has richer fields (52-week range, currency) but doesn't cover
+ * crypto (confirmed live: `/stable/profile?symbol=SOLUSD` returns `[]`,
+ * 200 status, not an error) — quote does. Tries profile first, falls back
+ * to quote, so every category this app supports (stock/BIST/crypto)
+ * resolves through one of the two. Returns null only when both fail —
+ * that's the signal `getAssetDetail` uses to treat the symbol as
+ * not-found.
+ */
+async function getAssetCore(fmpSymbol: string, category: AssetCategory): Promise<AssetCore | null> {
+  if (!serverEnv.VITE_FMP_API_KEY) return null;
+
+  try {
+    const profileUrl = `https://financialmodelingprep.com/stable/profile?symbol=${encodeURIComponent(fmpSymbol)}&apikey=${serverEnv.VITE_FMP_API_KEY}`;
+    const profileRes = await fetch(profileUrl, {
+      signal: AbortSignal.timeout(5000),
+      next: { revalidate: FMP_REVALIDATE_SECONDS },
+    });
+    trackFmpCall();
+    if (profileRes.ok) {
+      const data = (await profileRes.json()) as FmpProfileEntry[];
+      const entry = Array.isArray(data) ? data[0] : null;
+      if (entry && typeof entry.price === "number") {
+        const [low, high] = entry.range?.split("-").map(Number) ?? [];
+        return {
+          name: entry.companyName || fmpSymbol,
+          price: entry.price,
+          changePercent: Number(entry.changePercentage) || 0,
+          marketCap: Number(entry.marketCap) || 0,
+          currency: entry.currency === "TRY" ? "TRY" : "USD",
+          yearLow: Number.isFinite(low) ? low : null,
+          yearHigh: Number.isFinite(high) ? high : null,
+        };
+      }
+    }
+  } catch {
+    // Falls through to the quote endpoint below.
+  }
+
+  try {
+    const quoteUrl = `https://financialmodelingprep.com/stable/quote?symbol=${encodeURIComponent(fmpSymbol)}&apikey=${serverEnv.VITE_FMP_API_KEY}`;
+    const quoteRes = await fetch(quoteUrl, {
+      signal: AbortSignal.timeout(5000),
+      next: { revalidate: FMP_REVALIDATE_SECONDS },
+    });
+    trackFmpCall();
+    if (!quoteRes.ok) return null;
+    const data = (await quoteRes.json()) as FmpDetailQuoteEntry[];
+    const entry = Array.isArray(data) ? data[0] : null;
+    if (!entry || typeof entry.price !== "number") return null;
+
+    return {
+      name: entry.name || fmpSymbol,
+      price: entry.price,
+      changePercent: Number(entry.changePercentage) || 0,
+      marketCap: Number(entry.marketCap) || 0,
+      currency: currencyForCategory(category),
+      yearLow: typeof entry.yearLow === "number" ? entry.yearLow : null,
+      yearHigh: typeof entry.yearHigh === "number" ? entry.yearHigh : null,
+    };
+  } catch {
+    return null;
+  }
+}
+
+type AssetRatios = {
+  peRatio: number | null;
+  eps: number | null;
+  profitMargin: number | null;
+  revenueGrowth: number | null;
+};
+
+/**
+ * Optional enrichment (TTM ratios + latest FY revenue growth) — a
+ * stock-only concept, so crypto/invalid symbols naturally resolve to all
+ * nulls here, not an error. Never gates `getAssetDetail`; a failure just
+ * leaves these stats as "—" in the UI.
+ */
+async function getAssetRatios(fmpSymbol: string): Promise<AssetRatios> {
+  const empty: AssetRatios = { peRatio: null, eps: null, profitMargin: null, revenueGrowth: null };
+  if (!serverEnv.VITE_FMP_API_KEY) return empty;
+
+  const [ratiosResult, growthResult] = await Promise.allSettled([
+    fetch(
+      `https://financialmodelingprep.com/stable/ratios-ttm?symbol=${encodeURIComponent(fmpSymbol)}&apikey=${serverEnv.VITE_FMP_API_KEY}`,
+      { signal: AbortSignal.timeout(5000), next: { revalidate: FMP_REVALIDATE_SECONDS } },
+    ).then((response) => {
+      trackFmpCall();
+      return response.ok ? response.json() : null;
+    }),
+    fetch(
+      `https://financialmodelingprep.com/stable/financial-growth?symbol=${encodeURIComponent(fmpSymbol)}&limit=1&apikey=${serverEnv.VITE_FMP_API_KEY}`,
+      { signal: AbortSignal.timeout(5000), next: { revalidate: FMP_REVALIDATE_SECONDS } },
+    ).then((response) => {
+      trackFmpCall();
+      return response.ok ? response.json() : null;
+    }),
+  ]);
+
+  const ratios =
+    ratiosResult.status === "fulfilled" && ratiosResult.value && !Array.isArray(ratiosResult.value)
+      ? (ratiosResult.value as Record<string, unknown>)
+      : null;
+  const growthData = growthResult.status === "fulfilled" ? growthResult.value : null;
+  const growthEntry = Array.isArray(growthData) ? (growthData[0] as Record<string, unknown>) : null;
+
+  const peRatio = ratios?.priceToEarningsRatioTTM;
+  const eps = ratios?.netIncomePerShareTTM;
+  const profitMargin = ratios?.netProfitMarginTTM;
+  const revenueGrowth = growthEntry?.revenueGrowth;
+
+  return {
+    peRatio: typeof peRatio === "number" ? peRatio : null,
+    eps: typeof eps === "number" ? eps : null,
+    profitMargin: typeof profitMargin === "number" ? profitMargin : null,
+    revenueGrowth: typeof revenueGrowth === "number" ? revenueGrowth : null,
+  };
+}
+
+/**
+ * Optional — powers the detail page's price chart. Empty array (not null)
+ * on any failure, so the page can render an honest "no chart data" empty
+ * state without treating that as an asset-not-found case, which only
+ * `getAssetCore` failing triggers.
+ */
+async function getHistoricalPrices(fmpSymbol: string): Promise<AssetChartPoint[]> {
+  if (!serverEnv.VITE_FMP_API_KEY) return [];
+  try {
+    const url = `https://financialmodelingprep.com/stable/historical-price-eod/light?symbol=${encodeURIComponent(fmpSymbol)}&apikey=${serverEnv.VITE_FMP_API_KEY}`;
+    const response = await fetch(url, {
+      signal: AbortSignal.timeout(6000),
+      next: { revalidate: FMP_REVALIDATE_SECONDS },
+    });
+    trackFmpCall();
+    if (!response.ok) return [];
+    const data = (await response.json()) as { date: string; price: number }[];
+    if (!Array.isArray(data)) return [];
+    // FMP returns the full history (years of daily bars), newest-first.
+    // The chart only needs a recent window, oldest-first (left-to-right).
+    const CHART_WINDOW_DAYS = 180;
+    return data
+      .filter((entry) => typeof entry.price === "number" && typeof entry.date === "string")
+      .slice(0, CHART_WINDOW_DAYS)
+      .map((entry) => ({ date: entry.date, price: entry.price }))
+      .reverse();
+  } catch {
+    return [];
+  }
+}
+
+const DETAIL_CACHE_TTL_MS = 120_000;
+const detailCache = new Map<string, { detail: AssetDetailSummary; expiresAt: number }>();
+
+/**
+ * Powers `/assets/[symbol]`. `symbol` is the app's bare URL ticker (e.g.
+ * "SOL", "THYAO", "AAPL") — normalized to FMP's expected format via
+ * `resolveCategory`/`toFmpSymbol`, the same helpers every other quote path
+ * in this file uses, so a crypto major like "SOL" resolves to "SOLUSD"
+ * here too instead of a wrong equity match. Returns null only when neither
+ * profile nor quote has data (confirmed live: an invalid symbol like
+ * "ZZUSD" 402s on quote and returns `[]` on profile) — the caller (the
+ * detail page) uses that null to render a themed "not found" UI instead of
+ * the framework's raw 404.
+ */
+export async function getAssetDetail(symbol: string): Promise<AssetDetailSummary | null> {
+  const normalized = symbol.trim().toUpperCase();
+  if (!normalized) return null;
+
+  const cached = detailCache.get(normalized);
+  if (cached && cached.expiresAt > Date.now()) {
+    return cached.detail;
+  }
+
+  const category = resolveCategory(normalized);
+  const fmpSymbol = toFmpSymbol(normalized, category);
+
+  const core = await getAssetCore(fmpSymbol, category);
+  if (!core) return null;
+
+  const [ratios, chart] = await Promise.all([getAssetRatios(fmpSymbol), getHistoricalPrices(fmpSymbol)]);
+
+  const detail: AssetDetailSummary = {
+    symbol: normalized,
+    name: core.name,
+    price: core.price,
+    changePercent: core.changePercent,
+    marketCap: core.marketCap,
+    currency: core.currency,
+    category,
+    sentiment: deriveSentiment(core.changePercent),
+    yearLow: core.yearLow,
+    yearHigh: core.yearHigh,
+    ...ratios,
+    chart,
+  };
+
+  detailCache.set(normalized, { detail, expiresAt: Date.now() + DETAIL_CACHE_TTL_MS });
+  return detail;
+}
+
+export type MarketDataHealth = {
+  fmpKeyConfigured: boolean;
+  cacheTtlSeconds: {
+    quote: number;
+    search: number;
+    popular: number;
+    assetDetail: number;
+  };
+};
+
+/**
+ * Powers the admin panel's System Health card — real config/TTL state, not
+ * a synthetic "up/down" ping (this service has no persistent connection to
+ * FMP to probe; every call is a one-off HTTP request already covered by the
+ * per-function try/catch + simulated-fallback behavior throughout this
+ * file). "Configured" only confirms the key is present, not that it's
+ * currently valid/within quota — an admin reading "configured" alongside a
+ * suspiciously low daily call count is the actual signal for that.
+ */
+export function getMarketDataHealth(): MarketDataHealth {
+  return {
+    fmpKeyConfigured: Boolean(serverEnv.VITE_FMP_API_KEY),
+    cacheTtlSeconds: {
+      quote: CACHE_TTL_MS / 1000,
+      search: SEARCH_CACHE_TTL_MS / 1000,
+      popular: POPULAR_CACHE_TTL_MS / 1000,
+      assetDetail: DETAIL_CACHE_TTL_MS / 1000,
+    },
+  };
 }

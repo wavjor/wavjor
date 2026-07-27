@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import type { VariantProps } from "class-variance-authority";
 import { Plus, Search, Sparkles } from "lucide-react";
 import { Badge, badgeVariants } from "@/components/ui/badge";
@@ -10,15 +10,12 @@ import { buttonVariants } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Skeleton } from "@/components/ui/skeleton";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { cn, formatCompactNumber, formatCurrency, formatPercent } from "@/lib/utils";
-import {
-  ASSET_CATEGORY_LABEL,
-  mockAssets,
-  type AssetCategory,
-  type AssetDetail,
-} from "@/lib/mock-assets-data";
+import { ASSET_CATEGORY_LABEL, type AssetCategory } from "@/lib/mock-assets-data";
 import type { MarketSentiment } from "@/lib/mock-dashboard-data";
+import type { LiveAssetSummary } from "@/lib/market-data";
 import { usePortfolioStore } from "@/stores/portfolio-store";
 import { WatchlistToggleButton } from "@/components/watchlist/watchlist-toggle-button";
 
@@ -52,8 +49,37 @@ const SENTIMENT_FILTERS: Array<{ value: MarketSentiment | "all"; label: string }
   { value: "bearish", label: "Bearish" },
 ];
 
-function formatPrice(asset: AssetDetail) {
+function formatPrice(asset: LiveAssetSummary) {
   return formatCurrency(asset.price, { currency: asset.currency });
+}
+
+function SkeletonRow() {
+  return (
+    <TableRow className="border-border/30 hover:bg-transparent">
+      <TableCell>
+        <Skeleton className="h-4 w-16" />
+        <Skeleton className="mt-1.5 h-3 w-28" />
+      </TableCell>
+      <TableCell className="text-right">
+        <Skeleton className="ml-auto h-4 w-14" />
+      </TableCell>
+      <TableCell className="text-right">
+        <Skeleton className="ml-auto h-4 w-12" />
+      </TableCell>
+      <TableCell className="hidden text-right md:table-cell">
+        <Skeleton className="ml-auto h-4 w-16" />
+      </TableCell>
+      <TableCell className="hidden text-right md:table-cell">
+        <Skeleton className="ml-auto h-4 w-14" />
+      </TableCell>
+      <TableCell className="hidden md:table-cell">
+        <Skeleton className="h-5 w-20 rounded-full" />
+      </TableCell>
+      <TableCell className="text-right">
+        <Skeleton className="ml-auto h-6 w-16" />
+      </TableCell>
+    </TableRow>
+  );
 }
 
 /**
@@ -62,26 +88,68 @@ function formatPrice(asset: AssetDetail) {
  * "Analyze" quick action both lead to /assets/[symbol]; the quick action
  * exists mainly so the navigation stays keyboard-reachable (a bare
  * `<tr onClick>` isn't).
+ *
+ * Data is live from `/api/fmp/popular` (a proxy over the Market Data
+ * Service). Two modes, both server-driven — no client-side text filtering
+ * over a stale list: with no search text, refetches `getPopularAssets()`
+ * whenever the category pill changes (browse mode); once the debounced
+ * search box has text, refetches `searchLiveAssets()` instead (a live FMP
+ * symbol search, not a filter over whatever category was already loaded),
+ * so typing "SOL" finds Solana even while a different category pill is
+ * selected. Category/sentiment then apply as a client-side filter over
+ * whichever result set is currently loaded. `/assets/[symbol]` (the detail
+ * page) reads live from `getAssetDetail`, so any symbol this list surfaces
+ * resolves there too.
  */
+const SEARCH_DEBOUNCE_MS = 300;
+
 export function AssetExplorer() {
   const router = useRouter();
   const openAddModalForAsset = usePortfolioStore((state) => state.openAddModalForAsset);
   const [query, setQuery] = useState("");
+  const [debouncedQuery, setDebouncedQuery] = useState("");
   const [category, setCategory] = useState<AssetCategory | "all">("all");
   const [sentiment, setSentiment] = useState<MarketSentiment | "all">("all");
+  const [assets, setAssets] = useState<LiveAssetSummary[]>([]);
+  const [isLoading, setIsLoading] = useState(true);
+
+  useEffect(() => {
+    const timeout = setTimeout(() => setDebouncedQuery(query.trim()), SEARCH_DEBOUNCE_MS);
+    return () => clearTimeout(timeout);
+  }, [query]);
+
+  useEffect(() => {
+    let cancelled = false;
+    setIsLoading(true);
+    const url = debouncedQuery
+      ? `/api/fmp/popular?query=${encodeURIComponent(debouncedQuery)}`
+      : `/api/fmp/popular?category=${encodeURIComponent(category)}`;
+    fetch(url)
+      .then((response) => (response.ok ? response.json() : null))
+      .then((data) => {
+        if (!cancelled) {
+          setAssets(data?.assets ?? []);
+          setIsLoading(false);
+        }
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setAssets([]);
+          setIsLoading(false);
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [category, debouncedQuery]);
 
   const filtered = useMemo(() => {
-    const normalizedQuery = query.trim().toLowerCase();
-    return mockAssets.filter((asset) => {
-      const matchesQuery =
-        !normalizedQuery ||
-        asset.symbol.toLowerCase().includes(normalizedQuery) ||
-        asset.name.toLowerCase().includes(normalizedQuery);
+    return assets.filter((asset) => {
       const matchesCategory = category === "all" || asset.category === category;
       const matchesSentiment = sentiment === "all" || asset.sentiment === sentiment;
-      return matchesQuery && matchesCategory && matchesSentiment;
+      return matchesCategory && matchesSentiment;
     });
-  }, [query, category, sentiment]);
+  }, [assets, category, sentiment]);
 
   return (
     <div className="flex flex-col gap-4">
@@ -135,7 +203,7 @@ export function AssetExplorer() {
       </div>
 
       <div className="bg-card/70 shadow-md overflow-hidden rounded-xl backdrop-blur-xl">
-        {filtered.length === 0 ? (
+        {!isLoading && filtered.length === 0 ? (
           <EmptyState
             icon={Search}
             title="No assets found"
@@ -155,66 +223,68 @@ export function AssetExplorer() {
               </TableRow>
             </TableHeader>
             <TableBody>
-              {filtered.map((asset) => {
-                const isPositive = asset.changePercent >= 0;
-                const trendClass = isPositive ? "text-gain" : "text-loss";
-                return (
-                  <TableRow
-                    key={asset.symbol}
-                    onClick={() => router.push(`/assets/${asset.symbol}`)}
-                    className="border-border/30 hover:bg-muted/30 cursor-pointer"
-                  >
-                    <TableCell className="max-w-32 sm:max-w-none">
-                      <p className="truncate text-sm font-semibold">{asset.symbol}</p>
-                      <p className="text-muted-foreground truncate text-xs">{asset.name}</p>
-                    </TableCell>
-                    <TableCell className="text-right font-medium">{formatPrice(asset)}</TableCell>
-                    <TableCell className={cn("text-right font-medium", trendClass)}>
-                      {formatPercent(asset.changePercent)}
-                    </TableCell>
-                    <TableCell className="text-muted-foreground hidden text-right md:table-cell">
-                      {formatCompactNumber(asset.marketCap)}
-                    </TableCell>
-                    <TableCell className="text-muted-foreground hidden text-right md:table-cell">
-                      {formatCompactNumber(asset.volume)}
-                    </TableCell>
-                    <TableCell className="hidden md:table-cell">
-                      <div className="flex items-center gap-2">
-                        <Badge variant={SENTIMENT_VARIANT[asset.sentiment]}>
-                          {SENTIMENT_LABEL[asset.sentiment]}
-                        </Badge>
-                        <span className="text-muted-foreground text-xs tabular-nums">
-                          {asset.aiSentimentScore}
-                        </span>
-                      </div>
-                    </TableCell>
-                    <TableCell className="text-right">
-                      <div className="flex items-center justify-end gap-1">
-                        <WatchlistToggleButton symbol={asset.symbol} variant="icon" />
-                        <button
-                          type="button"
-                          aria-label={`Add ${asset.symbol} to portfolio`}
-                          onClick={(event) => {
-                            event.stopPropagation();
-                            openAddModalForAsset(asset.symbol);
-                          }}
-                          className={buttonVariants({ variant: "ghost", size: "icon-sm" })}
-                        >
-                          <Plus className="size-3.5" aria-hidden="true" />
-                        </button>
-                        <Link
-                          href={`/assets/${asset.symbol}`}
-                          aria-label={`Analyze ${asset.symbol}`}
-                          onClick={(event) => event.stopPropagation()}
-                          className={buttonVariants({ variant: "ghost", size: "icon-sm" })}
-                        >
-                          <Sparkles className="size-3.5" aria-hidden="true" />
-                        </Link>
-                      </div>
-                    </TableCell>
-                  </TableRow>
-                );
-              })}
+              {isLoading
+                ? Array.from({ length: 8 }, (_, index) => <SkeletonRow key={index} />)
+                : filtered.map((asset) => {
+                    const isPositive = asset.changePercent >= 0;
+                    const trendClass = isPositive ? "text-gain" : "text-loss";
+                    return (
+                      <TableRow
+                        key={asset.symbol}
+                        onClick={() => router.push(`/assets/${asset.symbol}`)}
+                        className="border-border/30 hover:bg-muted/30 cursor-pointer"
+                      >
+                        <TableCell className="max-w-32 sm:max-w-none">
+                          <p className="truncate text-sm font-semibold">{asset.symbol}</p>
+                          <p className="text-muted-foreground truncate text-xs">{asset.name}</p>
+                        </TableCell>
+                        <TableCell className="text-right font-medium">{formatPrice(asset)}</TableCell>
+                        <TableCell className={cn("text-right font-medium", trendClass)}>
+                          {formatPercent(asset.changePercent)}
+                        </TableCell>
+                        <TableCell className="text-muted-foreground hidden text-right md:table-cell">
+                          {asset.marketCap > 0 ? formatCompactNumber(asset.marketCap) : "—"}
+                        </TableCell>
+                        <TableCell className="text-muted-foreground hidden text-right md:table-cell">
+                          {asset.volume > 0 ? formatCompactNumber(asset.volume) : "—"}
+                        </TableCell>
+                        <TableCell className="hidden md:table-cell">
+                          <div className="flex items-center gap-2">
+                            <Badge variant={SENTIMENT_VARIANT[asset.sentiment]}>
+                              {SENTIMENT_LABEL[asset.sentiment]}
+                            </Badge>
+                            <span className="text-muted-foreground text-xs tabular-nums">
+                              {asset.aiSentimentScore}
+                            </span>
+                          </div>
+                        </TableCell>
+                        <TableCell className="text-right">
+                          <div className="flex items-center justify-end gap-1">
+                            <WatchlistToggleButton symbol={asset.symbol} variant="icon" />
+                            <button
+                              type="button"
+                              aria-label={`Add ${asset.symbol} to portfolio`}
+                              onClick={(event) => {
+                                event.stopPropagation();
+                                openAddModalForAsset(asset.symbol);
+                              }}
+                              className={buttonVariants({ variant: "ghost", size: "icon-sm" })}
+                            >
+                              <Plus className="size-3.5" aria-hidden="true" />
+                            </button>
+                            <Link
+                              href={`/assets/${asset.symbol}`}
+                              aria-label={`Analyze ${asset.symbol}`}
+                              onClick={(event) => event.stopPropagation()}
+                              className={buttonVariants({ variant: "ghost", size: "icon-sm" })}
+                            >
+                              <Sparkles className="size-3.5" aria-hidden="true" />
+                            </Link>
+                          </div>
+                        </TableCell>
+                      </TableRow>
+                    );
+                  })}
             </TableBody>
           </Table>
         )}

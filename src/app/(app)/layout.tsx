@@ -12,7 +12,7 @@ import { mockAlertRules, type AlertRule } from "@/lib/mock-alerts-data";
 const DEV_PREVIEW_WATCHLIST = ["NVDA", "BTC", "AAPL"];
 
 export default async function AppLayout({ children }: { children: React.ReactNode }) {
-  const { email, holdings, cashBalance, watchlistSymbols, alertRules, isPreview } =
+  const { email, holdings, cashBalance, watchlistSymbols, alertRules, isPreview, isAdmin } =
     await loadShellData();
 
   return (
@@ -23,9 +23,9 @@ export default async function AppLayout({ children }: { children: React.ReactNod
         watchlistSymbols={watchlistSymbols}
         alertRules={alertRules}
       />
-      <AppSidebar />
+      <AppSidebar isAdmin={isAdmin} />
       <div className="flex min-w-0 flex-1 flex-col">
-        <AppTopbar email={email} isPreview={isPreview} />
+        <AppTopbar email={email} isPreview={isPreview} isAdmin={isAdmin} />
         <main className="flex-1 overflow-y-auto p-4 md:p-6">{children}</main>
       </div>
       <AddPositionModal />
@@ -48,6 +48,8 @@ async function loadShellData(): Promise<{
   watchlistSymbols: string[];
   alertRules: AlertRule[];
   isPreview: boolean;
+  /** Drives the sidebar's "Admin Panel" link — real `profiles.admin_role IN ('admin', 'super_admin')` check, never true for the dev-preview demo user (no real profile row). */
+  isAdmin: boolean;
 }> {
   const { user, isPreview, supabase } = await resolveSession();
 
@@ -59,6 +61,7 @@ async function loadShellData(): Promise<{
       watchlistSymbols: DEV_PREVIEW_WATCHLIST,
       alertRules: mockAlertRules,
       isPreview: true,
+      isAdmin: false,
     };
   }
 
@@ -69,11 +72,14 @@ async function loadShellData(): Promise<{
     redirect("/login");
   }
 
-  const [{ data: portfolio }, { data: watchlistRows }, { data: alertRows }] = await Promise.all([
-    supabase.from("portfolios").select("id, cash_balance").eq("user_id", user.id).maybeSingle(),
-    supabase.from("watchlist_items").select("symbol").eq("user_id", user.id),
-    supabase.from("alert_rules").select("*").eq("user_id", user.id),
-  ]);
+  const [{ data: portfolio }, { data: watchlistRows }, { data: alertRows }, { data: profile }] =
+    await Promise.all([
+      supabase.from("portfolios").select("id, cash_balance").eq("user_id", user.id).maybeSingle(),
+      supabase.from("watchlist_items").select("symbol").eq("user_id", user.id),
+      supabase.from("alert_rules").select("*").eq("user_id", user.id),
+      supabase.from("profiles").select("admin_role").eq("id", user.id).maybeSingle(),
+    ]);
+  const isAdmin = profile?.admin_role === "admin" || profile?.admin_role === "super_admin";
 
   let holdings: PortfolioHolding[] = [];
   let cashBalance = 0;
@@ -92,6 +98,8 @@ async function loadShellData(): Promise<{
         shares: Number(row.quantity),
         avgPrice: Number(row.purchase_price),
         currentPrice: Number(row.current_price),
+        currency: row.currency,
+        assetType: row.asset_type,
       }),
     );
   }
@@ -117,5 +125,6 @@ async function loadShellData(): Promise<{
     watchlistSymbols,
     alertRules,
     isPreview: false,
+    isAdmin,
   };
 }

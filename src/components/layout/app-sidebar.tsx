@@ -7,7 +7,7 @@ import { NavList } from "@/components/layout/nav-list";
 import { WavjorLogo } from "@/components/brand";
 import { useUIStore } from "@/stores/ui-store";
 
-export function AppSidebar() {
+export function AppSidebar({ isAdmin = false }: { isAdmin?: boolean }) {
   const isCollapsed = useUIStore((state) => state.isSidebarCollapsed);
   const toggleCollapsed = useUIStore((state) => state.toggleSidebarCollapsed);
 
@@ -27,7 +27,7 @@ export function AppSidebar() {
         <WavjorLogo href="/dashboard" size="lg" showWordmark={!isCollapsed} animateIn />
       </div>
       <div className="flex flex-1 flex-col justify-between overflow-y-auto">
-        <NavList collapsed={isCollapsed} />
+        <NavList collapsed={isCollapsed} isAdmin={isAdmin} />
         <div className={cn("p-3", isCollapsed && "flex justify-center px-2")}>
           <Button
             variant="ghost"

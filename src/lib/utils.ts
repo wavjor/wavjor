@@ -9,6 +9,12 @@ export function formatCurrency(value: number, options?: Intl.NumberFormatOptions
   return new Intl.NumberFormat("en-US", {
     style: "currency",
     currency: "USD",
+    // Without this, Node's ICU renders non-USD currencies as a plain code
+    // ("TRY 291.50") under the "en-US" locale instead of the symbol
+    // ("₺291.50") — confirmed by testing directly, not assumed. USD's
+    // narrow symbol is identical to its default ("$"), so this is a no-op
+    // for every existing USD call site.
+    currencyDisplay: "narrowSymbol",
     maximumFractionDigits: 2,
     ...options,
   }).format(value);
