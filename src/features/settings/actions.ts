@@ -1,9 +1,12 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { isDevPreviewEnabled } from "@/lib/dev-preview";
-import { createClient } from "@/lib/supabase/server";
-import { changePasswordSchema, updateProfileSchema } from "@/features/settings/schema";
+import { resolveSession } from "@/lib/session";
+import {
+  changePasswordSchema,
+  updateProfileSchema,
+  updateSecurityPreferencesSchema,
+} from "@/features/settings/schema";
 
 export async function updateProfile(
   input: unknown,
@@ -13,16 +16,9 @@ export async function updateProfile(
     return { error: parsed.error.issues[0]?.message ?? "Invalid input." };
   }
 
-  if (isDevPreviewEnabled) {
-    return { success: true };
-  }
-
-  const supabase = await createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
+  const { user, isPreview, supabase } = await resolveSession();
   if (!user) {
-    return { error: "Not authenticated." };
+    return isPreview ? { success: true } : { error: "Not authenticated." };
   }
 
   const { error } = await supabase
@@ -46,15 +42,45 @@ export async function changePassword(
     return { error: parsed.error.issues[0]?.message ?? "Invalid input." };
   }
 
-  if (isDevPreviewEnabled) {
-    return { success: true };
+  const { user, isPreview, supabase } = await resolveSession();
+  if (!user) {
+    return isPreview ? { success: true } : { error: "Not authenticated." };
   }
 
-  const supabase = await createClient();
   const { error } = await supabase.auth.updateUser({ password: parsed.data.newPassword });
   if (error) {
     return { error: error.message };
   }
 
+  return { success: true };
+}
+
+export async function updateSecurityPreferences(
+  input: unknown,
+): Promise<{ error: string } | { success: true }> {
+  const parsed = updateSecurityPreferencesSchema.safeParse(input);
+  if (!parsed.success) {
+    return { error: parsed.error.issues[0]?.message ?? "Invalid input." };
+  }
+
+  const { user, isPreview, supabase } = await resolveSession();
+  if (!user) {
+    return isPreview ? { success: true } : { error: "Not authenticated." };
+  }
+
+  const { error } = await supabase.from("user_settings").upsert(
+    {
+      user_id: user.id,
+      two_factor_enabled: parsed.data.twoFactorEnabled,
+      email_alerts_ai: parsed.data.emailAlertsAi,
+      alert_preferences: parsed.data.alertPreferences,
+    },
+    { onConflict: "user_id" },
+  );
+  if (error) {
+    return { error: error.message };
+  }
+
+  revalidatePath("/settings/security");
   return { success: true };
 }

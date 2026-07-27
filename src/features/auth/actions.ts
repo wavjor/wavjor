@@ -2,9 +2,13 @@
 
 import { redirect } from "next/navigation";
 import { env } from "@/lib/env";
-import { isDevPreviewEnabled } from "@/lib/dev-preview";
 import { createClient } from "@/lib/supabase/server";
-import { loginSchema, requestPasswordResetSchema, signupSchema } from "@/features/auth/schema";
+import {
+  loginSchema,
+  requestPasswordResetSchema,
+  resendVerificationEmailSchema,
+  signupSchema,
+} from "@/features/auth/schema";
 
 const CALLBACK_URL = `${env.NEXT_PUBLIC_APP_URL}/api/auth/callback`;
 
@@ -42,7 +46,7 @@ export async function signUp(input: unknown): Promise<{ error: string }> {
     return { error: error.message };
   }
 
-  redirect("/login?confirmEmail=1");
+  redirect(`/verify-email?email=${encodeURIComponent(parsed.data.email)}`);
 }
 
 export async function signInWithGoogle(): Promise<{ error: string }> {
@@ -60,10 +64,13 @@ export async function signInWithGoogle(): Promise<{ error: string }> {
 }
 
 export async function signOut(): Promise<never> {
-  if (!isDevPreviewEnabled) {
-    const supabase = await createClient();
-    await supabase.auth.signOut();
-  }
+  // Always call the real sign-out — safe no-op if there's no real session
+  // (e.g. pure dev-preview with no login at all), but a genuinely
+  // logged-in user must actually be signed out regardless of the
+  // dev-preview flag, so they don't silently stay authenticated after
+  // clicking "Sign out."
+  const supabase = await createClient();
+  await supabase.auth.signOut();
   redirect("/login");
 }
 
@@ -78,6 +85,27 @@ export async function requestPasswordReset(
   const supabase = await createClient();
   const { error } = await supabase.auth.resetPasswordForEmail(parsed.data.email, {
     redirectTo: `${env.NEXT_PUBLIC_APP_URL}/update-password`,
+  });
+  if (error) {
+    return { error: error.message };
+  }
+
+  return { success: true };
+}
+
+export async function resendVerificationEmail(
+  input: unknown,
+): Promise<{ error: string } | { success: true }> {
+  const parsed = resendVerificationEmailSchema.safeParse(input);
+  if (!parsed.success) {
+    return { error: parsed.error.issues[0]?.message ?? "Invalid input." };
+  }
+
+  const supabase = await createClient();
+  const { error } = await supabase.auth.resend({
+    type: "signup",
+    email: parsed.data.email,
+    options: { emailRedirectTo: CALLBACK_URL },
   });
   if (error) {
     return { error: error.message };

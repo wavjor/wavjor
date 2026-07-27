@@ -33,7 +33,7 @@ export function SecurityForm() {
   }
 
   return (
-    <Card>
+    <Card className="bg-card/70 shadow-md backdrop-blur-xl">
       <CardHeader>
         <CardTitle>Password</CardTitle>
         <CardDescription>Change your account password.</CardDescription>

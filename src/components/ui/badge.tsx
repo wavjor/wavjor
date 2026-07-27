@@ -16,6 +16,14 @@ const badgeVariants = cva(
         outline: "border-border text-foreground [a]:hover:bg-muted [a]:hover:text-muted-foreground",
         ghost: "hover:bg-muted hover:text-muted-foreground dark:hover:bg-muted/50",
         link: "text-primary underline-offset-4 hover:underline",
+        // Fintech-semantic presets — pair with the matching brand token so
+        // every "AI", "signal", "profit/loss", or "news" pill reads
+        // consistently across the app instead of ad hoc color choices.
+        ai: "bg-gold/15 text-gold [a]:hover:bg-gold/25",
+        signal: "bg-primary/15 text-primary [a]:hover:bg-primary/25",
+        profit: "bg-gain/15 text-gain [a]:hover:bg-gain/25",
+        loss: "bg-loss/15 text-loss [a]:hover:bg-loss/25",
+        news: "bg-accent text-accent-foreground [a]:hover:bg-accent/80",
       },
     },
     defaultVariants: {

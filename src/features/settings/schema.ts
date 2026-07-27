@@ -15,3 +15,10 @@ export const changePasswordSchema = z
     path: ["confirmPassword"],
   });
 export type ChangePasswordInput = z.infer<typeof changePasswordSchema>;
+
+export const updateSecurityPreferencesSchema = z.object({
+  twoFactorEnabled: z.boolean(),
+  emailAlertsAi: z.boolean(),
+  alertPreferences: z.record(z.string(), z.boolean()),
+});
+export type UpdateSecurityPreferencesInput = z.infer<typeof updateSecurityPreferencesSchema>;

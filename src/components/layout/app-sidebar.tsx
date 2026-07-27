@@ -1,43 +1,55 @@
 "use client";
 
-import Link from "next/link";
-import { usePathname } from "next/navigation";
+import { PanelLeftClose, PanelLeftOpen } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { navItems } from "@/components/layout/nav-items";
-import { WavjorMark } from "@/components/shared/wavjor-mark";
+import { Button } from "@/components/ui/button";
+import { NavList } from "@/components/layout/nav-list";
+import { WavjorLogo } from "@/components/brand";
+import { useUIStore } from "@/stores/ui-store";
 
 export function AppSidebar() {
-  const pathname = usePathname();
+  const isCollapsed = useUIStore((state) => state.isSidebarCollapsed);
+  const toggleCollapsed = useUIStore((state) => state.toggleSidebarCollapsed);
 
   return (
-    <aside className="border-sidebar-border bg-sidebar hidden w-60 shrink-0 flex-col border-r md:flex">
-      <div className="border-sidebar-border flex h-16 items-center gap-2 border-b px-5">
-        <Link href="/dashboard" className="text-sidebar-foreground flex items-center gap-2">
-          <WavjorMark className="text-primary size-5" />
-          <span className="font-serif text-xl tracking-tight">Wavjor</span>
-        </Link>
+    <aside
+      className={cn(
+        "border-sidebar-border bg-sidebar hidden shrink-0 flex-col border-r transition-[width] duration-200 md:flex",
+        isCollapsed ? "w-16" : "w-60",
+      )}
+    >
+      <div
+        className={cn(
+          "border-sidebar-border flex h-16 items-center gap-2 border-b",
+          isCollapsed ? "justify-center px-2" : "px-5",
+        )}
+      >
+        <WavjorLogo href="/dashboard" size="lg" showWordmark={!isCollapsed} animateIn />
       </div>
-      <nav className="flex flex-1 flex-col gap-0.5 p-3">
-        {navItems.map((item) => {
-          const isActive = pathname.startsWith(item.href);
-          return (
-            <Link
-              key={item.href}
-              href={item.href}
-              className={cn(
-                "text-sidebar-foreground/60 hover:bg-sidebar-accent hover:text-sidebar-accent-foreground relative flex items-center gap-2.5 rounded-md px-3 py-2 text-sm font-medium transition-colors",
-                isActive && "bg-sidebar-accent text-sidebar-accent-foreground",
-              )}
-            >
-              {isActive && (
-                <span className="bg-primary absolute top-1/2 left-0 h-4 w-0.5 -translate-y-1/2 rounded-full" />
-              )}
-              <item.icon className="size-4" />
-              {item.label}
-            </Link>
-          );
-        })}
-      </nav>
+      <div className="flex flex-1 flex-col justify-between overflow-y-auto">
+        <NavList collapsed={isCollapsed} />
+        <div className={cn("p-3", isCollapsed && "flex justify-center px-2")}>
+          <Button
+            variant="ghost"
+            size={isCollapsed ? "icon" : "sm"}
+            onClick={toggleCollapsed}
+            aria-label={isCollapsed ? "Expand sidebar" : "Collapse sidebar"}
+            className={cn(
+              "text-sidebar-foreground/60 hover:bg-sidebar-accent hover:text-sidebar-accent-foreground",
+              !isCollapsed && "w-full justify-start gap-2.5",
+            )}
+          >
+            {isCollapsed ? (
+              <PanelLeftOpen className="size-4" aria-hidden="true" />
+            ) : (
+              <>
+                <PanelLeftClose className="size-4" aria-hidden="true" />
+                Collapse
+              </>
+            )}
+          </Button>
+        </div>
+      </div>
     </aside>
   );
 }

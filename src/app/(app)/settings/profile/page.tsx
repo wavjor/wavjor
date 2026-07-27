@@ -1,12 +1,14 @@
 import type { Metadata } from "next";
-import { DEV_PREVIEW_PROFILE, DEV_PREVIEW_USER, isDevPreviewEnabled } from "@/lib/dev-preview";
-import { createClient } from "@/lib/supabase/server";
+import { DEV_PREVIEW_PROFILE, DEV_PREVIEW_USER } from "@/lib/dev-preview";
+import { resolveSession } from "@/lib/session";
 import { ProfileForm } from "@/components/settings/profile-form";
 
 export const metadata: Metadata = { title: "Profile settings" };
 
 export default async function ProfileSettingsPage() {
-  if (isDevPreviewEnabled) {
+  const { user, isPreview, supabase } = await resolveSession();
+
+  if (isPreview) {
     return (
       <ProfileForm
         defaultFullName={DEV_PREVIEW_PROFILE.full_name ?? ""}
@@ -14,11 +16,6 @@ export default async function ProfileSettingsPage() {
       />
     );
   }
-
-  const supabase = await createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
 
   if (!user) return null;
 

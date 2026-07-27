@@ -24,6 +24,11 @@ export const requestPasswordResetSchema = z.object({
 });
 export type RequestPasswordResetInput = z.infer<typeof requestPasswordResetSchema>;
 
+export const resendVerificationEmailSchema = z.object({
+  email: z.string().email("Enter a valid email address."),
+});
+export type ResendVerificationEmailInput = z.infer<typeof resendVerificationEmailSchema>;
+
 export const updatePasswordSchema = z
   .object({
     password: z.string().min(8, "Password must be at least 8 characters."),

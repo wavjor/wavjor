@@ -19,8 +19,30 @@ begin
 end;
 $$;
 
+-- profiles -------------------------------------------------------------------
+
+create table public.profiles (
+  id uuid primary key references auth.users (id) on delete cascade,
+  full_name text,
+  avatar_url text,
+  plan text not null default 'free',
+  stripe_customer_id text,
+  admin_role public.admin_role,
+  status public.profile_status not null default 'active',
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+
+comment on table public.profiles is 'One row per auth.users, extended with plan, RBAC role, and status.';
+comment on column public.profiles.admin_role is 'NULL = regular user. Non-null = staff role — see the capability matrix in the architecture doc.';
+
+create index profiles_admin_role_idx on public.profiles (admin_role) where admin_role is not null;
+
 -- security definer + bypasses RLS on the inner select, so checking "is this
 -- caller staff" from inside a profiles RLS policy doesn't recurse into itself.
+-- Defined after public.profiles (not alongside the other shared helpers
+-- above) since `language sql` functions are resolved against existing
+-- catalog objects at CREATE time, not lazily like plpgsql.
 create or replace function public.is_staff()
 returns boolean
 language sql
@@ -46,25 +68,6 @@ as $$
     where id = auth.uid() and admin_role = 'super_admin'
   );
 $$;
-
--- profiles -------------------------------------------------------------------
-
-create table public.profiles (
-  id uuid primary key references auth.users (id) on delete cascade,
-  full_name text,
-  avatar_url text,
-  plan text not null default 'free',
-  stripe_customer_id text,
-  admin_role public.admin_role,
-  status public.profile_status not null default 'active',
-  created_at timestamptz not null default now(),
-  updated_at timestamptz not null default now()
-);
-
-comment on table public.profiles is 'One row per auth.users, extended with plan, RBAC role, and status.';
-comment on column public.profiles.admin_role is 'NULL = regular user. Non-null = staff role — see the capability matrix in the architecture doc.';
-
-create index profiles_admin_role_idx on public.profiles (admin_role) where admin_role is not null;
 
 alter table public.profiles enable row level security;
 

@@ -2,11 +2,14 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import { CreditCard, Shield, User, type LucideIcon } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { PageHeader } from "@/components/ui/page-header";
 
-const tabs = [
-  { label: "Profile", href: "/settings/profile" },
-  { label: "Security", href: "/settings/security" },
+const tabs: Array<{ label: string; href: string; icon: LucideIcon }> = [
+  { label: "Profile", href: "/settings/profile", icon: User },
+  { label: "Billing & Plans", href: "/settings/billing", icon: CreditCard },
+  { label: "Security & Notifications", href: "/settings/security", icon: Shield },
 ];
 
 export default function SettingsLayout({ children }: { children: React.ReactNode }) {
@@ -14,23 +17,24 @@ export default function SettingsLayout({ children }: { children: React.ReactNode
 
   return (
     <div className="flex flex-col gap-6">
-      <div>
-        <h1 className="text-2xl font-semibold tracking-tight">Settings</h1>
-        <p className="text-muted-foreground">Manage your account.</p>
-      </div>
-      <nav className="flex gap-4 border-b">
-        {tabs.map((tab) => (
-          <Link
-            key={tab.href}
-            href={tab.href}
-            className={cn(
-              "text-muted-foreground hover:text-foreground border-b-2 border-transparent pb-2 text-sm font-medium",
-              pathname === tab.href && "border-foreground text-foreground",
-            )}
-          >
-            {tab.label}
-          </Link>
-        ))}
+      <PageHeader title="Settings" description="Manage your account, billing, and security preferences." />
+      <nav className="bg-muted inline-flex w-fit flex-wrap items-center gap-1 rounded-lg p-1">
+        {tabs.map((tab) => {
+          const active = pathname === tab.href;
+          return (
+            <Link
+              key={tab.href}
+              href={tab.href}
+              className={cn(
+                "text-foreground/70 hover:text-foreground inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-sm font-medium whitespace-nowrap transition-all",
+                active && "bg-card text-foreground shadow-sm",
+              )}
+            >
+              <tab.icon className="size-3.5 shrink-0" aria-hidden="true" />
+              {tab.label}
+            </Link>
+          );
+        })}
       </nav>
       {children}
     </div>

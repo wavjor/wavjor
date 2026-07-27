@@ -1,0 +1,89 @@
+"use client";
+
+import Link from "next/link";
+import { usePathname } from "next/navigation";
+import { cn } from "@/lib/utils";
+import { navItems } from "@/components/layout/nav-items";
+import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
+
+export function NavList({
+  collapsed = false,
+  onNavigate,
+  className,
+}: {
+  collapsed?: boolean;
+  onNavigate?: () => void;
+  className?: string;
+}) {
+  const pathname = usePathname();
+
+  const items = navItems.map((item) => {
+    const isActive = !item.comingSoon && pathname.startsWith(item.href);
+
+    const content = (
+      <>
+        {isActive && (
+          <span className="bg-primary animate-in fade-in zoom-in-50 absolute top-1/2 left-0 h-4 w-0.5 -translate-y-1/2 rounded-full duration-200" />
+        )}
+        <item.icon className="size-4 shrink-0" aria-hidden="true" />
+        {collapsed ? (
+          <span className="sr-only">{item.label}</span>
+        ) : (
+          <span className="flex flex-1 items-center justify-between gap-2">
+            {item.label}
+            {item.comingSoon && (
+              <span className="border-sidebar-border text-sidebar-foreground/40 rounded-full border px-1.5 py-0.5 text-[9px] font-medium tracking-wide uppercase">
+                Soon
+              </span>
+            )}
+          </span>
+        )}
+      </>
+    );
+
+    const sharedClassName = cn(
+      "relative flex items-center gap-2.5 rounded-md px-3 py-2 text-sm font-medium outline-none transition-colors duration-200",
+      collapsed && "justify-center px-0",
+    );
+
+    const element = item.comingSoon ? (
+      <span
+        key={item.href}
+        aria-disabled="true"
+        className={cn(sharedClassName, "text-sidebar-foreground/35 cursor-default")}
+      >
+        {content}
+      </span>
+    ) : (
+      <Link
+        key={item.href}
+        href={item.href}
+        onClick={onNavigate}
+        aria-current={isActive ? "page" : undefined}
+        className={cn(
+          sharedClassName,
+          "text-sidebar-foreground/60 hover:bg-sidebar-accent hover:text-sidebar-accent-foreground focus-visible:ring-sidebar-ring focus-visible:ring-3",
+          isActive && "bg-sidebar-accent text-sidebar-accent-foreground",
+        )}
+      >
+        {content}
+      </Link>
+    );
+
+    if (!collapsed) return element;
+
+    return (
+      <Tooltip key={item.href}>
+        <TooltipTrigger render={element} />
+        <TooltipContent side="right">
+          {item.label}
+          {item.comingSoon ? " · Coming soon" : ""}
+        </TooltipContent>
+      </Tooltip>
+    );
+  });
+
+  const nav = <nav className={cn("flex flex-col gap-0.5 p-3", className)}>{items}</nav>;
+
+  return collapsed ? <TooltipProvider>{nav}</TooltipProvider> : nav;
+}

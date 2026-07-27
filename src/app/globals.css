@@ -44,6 +44,9 @@
   --color-popover: var(--popover);
   --color-card-foreground: var(--card-foreground);
   --color-card: var(--card);
+  --shadow-md: var(--elevation-md);
+  --shadow-lg: var(--elevation-lg);
+  --shadow-glow: var(--glow);
   --radius-sm: calc(var(--radius) * 0.6);
   --radius-md: calc(var(--radius) * 0.8);
   --radius-lg: var(--radius);
@@ -51,90 +54,225 @@
   --radius-2xl: calc(var(--radius) * 1.8);
   --radius-3xl: calc(var(--radius) * 2.2);
   --radius-4xl: calc(var(--radius) * 2.6);
+  --animate-float: float 6s ease-in-out infinite;
+  --animate-glow-pulse: glow-pulse 4s ease-in-out infinite;
+  --animate-draw-line: draw-line 700ms ease-out forwards;
+  --animate-drift-slow: drift 30s ease-in-out infinite;
+  --animate-confidence-pulse: confidence-pulse 800ms ease-in-out;
+  --animate-word-in: word-in 0.5s ease-in-out forwards;
+  --animate-word-out: word-out 0.5s ease-in-out forwards;
+  --animate-shimmer-sweep: shimmer-sweep 3.5s ease-in-out infinite;
+}
+
+/*
+ * Motion system: interaction transitions stay in the 200-700ms band
+ * (applied inline via duration-* utilities at call sites); ambient/embedded
+ * animations (float, glow-pulse) stay in the 2-8s band so nothing reads as
+ * flashy or game-like. All of it is neutralized for prefers-reduced-motion
+ * by the base-layer rule below already.
+ */
+@keyframes glow-pulse {
+  0%,
+  100% {
+    opacity: 0.2;
+  }
+  50% {
+    opacity: 0.45;
+  }
+}
+
+@keyframes draw-line {
+  from {
+    stroke-dashoffset: 1000;
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+@keyframes float {
+  0%,
+  100% {
+    transform: translateY(0);
+  }
+  50% {
+    transform: translateY(-8px);
+  }
+}
+
+/* Near-imperceptible ambient drift for the Hero's background intelligence
+ * fragments — 20-40s loops, distinct from the 6s `float` used for the more
+ * visible marketing preview cards. Each fragment sets --drift-x/--drift-y
+ * inline for organic, non-uniform movement instead of one shared path. */
+@keyframes drift {
+  0%,
+  100% {
+    transform: translate(0, 0);
+  }
+  50% {
+    transform: translate(var(--drift-x, 14px), var(--drift-y, -12px));
+  }
+}
+
+/* A very subtle "still thinking" cue for the AI Confidence ring, synced to
+ * the Activity Panel's rotating Current Task — opacity only, no redraw of
+ * the ring's stroke, so it reads as a breath rather than a refresh. */
+@keyframes confidence-pulse {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.78;
+  }
+}
+
+/* Vertical slide+blur crossfade for the hero's cycling word (DynamicWord) —
+ * `word-in`/`word-out` play concurrently on two stacked elements so the
+ * outgoing word blurs/slides up while the incoming one blurs/slides in from
+ * below, instead of an instant swap. */
+@keyframes word-in {
+  from {
+    opacity: 0;
+    transform: translateY(15px);
+    filter: blur(4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+    filter: blur(0);
+  }
+}
+
+@keyframes word-out {
+  from {
+    opacity: 1;
+    transform: translateY(0);
+    filter: blur(0);
+  }
+  to {
+    opacity: 0;
+    transform: translateY(-15px);
+    filter: blur(4px);
+  }
+}
+
+/* Diagonal light-sheen sweep for the primary CTA — travels across during the
+ * first half of the cycle, then parks off-screen (opacity 0) for the second
+ * half so it reads as a periodic "shine" rather than a constant scroll. */
+@keyframes shimmer-sweep {
+  0% {
+    transform: translateX(-150%) skewX(-20deg);
+    opacity: 0;
+  }
+  10% {
+    opacity: 0.5;
+  }
+  35% {
+    opacity: 0.5;
+  }
+  50%,
+  100% {
+    transform: translateX(150%) skewX(-20deg);
+    opacity: 0;
+  }
 }
 
 /*
  * Wavjor brand palette.
- * Dark is the primary, enforced brand identity (see the `dark` class forced
- * on <html> in layout.tsx) — a considered navy ground with a teal brand
- * accent and a gold tier for premium/AI moments. Light tokens stay coherent
- * (same hue family, not neutral gray) as a fallback, not the featured look.
+ * Dark is the primary, default brand identity (see `defaultTheme="dark"` on
+ * the ThemeProvider in layout.tsx — light/system remain fully supported via
+ * the theme toggle). A deep midnight-navy ground (hue 258) carries an
+ * electric-blue primary (same hue family, pushed brighter/more saturated —
+ * so buttons/links/focus read as "the same blue, turned up") plus a
+ * distinct cyan/teal accent (hue ~192) for hover/highlight surfaces, a gold
+ * tier for AI moments, and green/red financial semantics. Light tokens stay
+ * coherent (same hue families, not neutral gray) as a fallback, not the
+ * featured look. `--ring`/`--sidebar-ring` are derived from primary via
+ * `color-mix()` instead of duplicated literals, so focus rings can never
+ * drift out of sync with the brand color.
  */
 :root {
-  --background: oklch(0.98 0.004 250);
-  --foreground: oklch(0.22 0.02 250);
+  --background: oklch(0.98 0.006 258);
+  --foreground: oklch(0.2 0.03 258);
   --card: oklch(1 0 0);
-  --card-foreground: oklch(0.22 0.02 250);
+  --card-foreground: oklch(0.2 0.03 258);
   --popover: oklch(1 0 0);
-  --popover-foreground: oklch(0.22 0.02 250);
-  --primary: oklch(0.52 0.1 195);
-  --primary-foreground: oklch(0.98 0.006 195);
-  --secondary: oklch(0.94 0.008 250);
-  --secondary-foreground: oklch(0.28 0.02 250);
-  --muted: oklch(0.94 0.008 250);
-  --muted-foreground: oklch(0.5 0.015 250);
-  --accent: oklch(0.92 0.02 195);
-  --accent-foreground: oklch(0.3 0.04 195);
-  --destructive: oklch(0.58 0.21 25);
-  --border: oklch(0.9 0.008 250);
-  --input: oklch(0.9 0.008 250);
-  --ring: oklch(0.52 0.1 195 / 0.5);
-  --chart-1: oklch(0.6 0.15 155);
-  --chart-2: oklch(0.6 0.19 24);
-  --chart-3: oklch(0.52 0.1 195);
+  --popover-foreground: oklch(0.2 0.03 258);
+  --primary: oklch(0.55 0.22 260);
+  --primary-foreground: oklch(0.98 0.012 260);
+  --secondary: oklch(0.94 0.01 258);
+  --secondary-foreground: oklch(0.28 0.03 258);
+  --muted: oklch(0.94 0.01 258);
+  --muted-foreground: oklch(0.5 0.02 258);
+  --accent: oklch(0.9 0.05 192);
+  --accent-foreground: oklch(0.3 0.09 192);
+  --destructive: oklch(0.58 0.21 24);
+  --border: oklch(0.9 0.01 258);
+  --input: oklch(0.9 0.01 258);
+  --ring: color-mix(in oklch, var(--primary) 50%, transparent);
+  --chart-1: oklch(0.58 0.18 155);
+  --chart-2: oklch(0.58 0.21 24);
+  --chart-3: oklch(0.55 0.12 195);
   --chart-4: oklch(0.65 0.13 85);
-  --chart-5: oklch(0.55 0.02 250);
-  --gold: oklch(0.72 0.12 85);
-  --gold-foreground: oklch(0.24 0.03 85);
-  --gain: oklch(0.6 0.15 155);
-  --loss: oklch(0.6 0.19 24);
+  --chart-5: oklch(0.55 0.025 258);
+  --gold: oklch(0.74 0.16 76);
+  --gold-foreground: oklch(0.22 0.04 76);
+  --gain: oklch(0.58 0.18 155);
+  --loss: oklch(0.58 0.21 24);
   --radius: 0.5rem;
-  --sidebar: oklch(0.96 0.006 250);
-  --sidebar-foreground: oklch(0.22 0.02 250);
-  --sidebar-primary: oklch(0.52 0.1 195);
-  --sidebar-primary-foreground: oklch(0.98 0.006 195);
-  --sidebar-accent: oklch(0.92 0.02 195);
-  --sidebar-accent-foreground: oklch(0.3 0.04 195);
-  --sidebar-border: oklch(0.9 0.008 250);
-  --sidebar-ring: oklch(0.52 0.1 195 / 0.5);
+  --sidebar: oklch(0.96 0.008 258);
+  --sidebar-foreground: oklch(0.22 0.03 258);
+  --sidebar-primary: oklch(0.55 0.22 260);
+  --sidebar-primary-foreground: oklch(0.98 0.012 260);
+  --sidebar-accent: oklch(0.9 0.05 192);
+  --sidebar-accent-foreground: oklch(0.3 0.09 192);
+  --sidebar-border: oklch(0.9 0.01 258);
+  --sidebar-ring: color-mix(in oklch, var(--sidebar-primary) 50%, transparent);
+  --elevation-md: 0 4px 16px -4px oklch(0.2 0.03 258 / 0.12), 0 2px 6px -3px oklch(0.2 0.03 258 / 0.08);
+  --elevation-lg: 0 12px 32px -8px oklch(0.2 0.03 258 / 0.16), 0 4px 12px -6px oklch(0.2 0.03 258 / 0.1);
+  --glow: 0 0 90px -30px color-mix(in oklch, var(--primary) 30%, transparent);
 }
 
 .dark {
-  --background: oklch(0.16 0.018 250);
-  --foreground: oklch(0.95 0.006 250);
-  --card: oklch(0.2 0.02 250);
-  --card-foreground: oklch(0.95 0.006 250);
-  --popover: oklch(0.2 0.02 250);
-  --popover-foreground: oklch(0.95 0.006 250);
-  --primary: oklch(0.72 0.13 195);
-  --primary-foreground: oklch(0.16 0.02 195);
-  --secondary: oklch(0.27 0.02 250);
-  --secondary-foreground: oklch(0.93 0.008 250);
-  --muted: oklch(0.24 0.016 250);
-  --muted-foreground: oklch(0.64 0.014 250);
-  --accent: oklch(0.27 0.03 195);
-  --accent-foreground: oklch(0.93 0.02 195);
-  --destructive: oklch(0.64 0.19 25);
+  --background: oklch(0.15 0.026 258);
+  --foreground: oklch(0.96 0.008 258);
+  --card: oklch(0.19 0.028 258);
+  --card-foreground: oklch(0.96 0.008 258);
+  --popover: oklch(0.19 0.028 258);
+  --popover-foreground: oklch(0.96 0.008 258);
+  --primary: oklch(0.64 0.21 260);
+  --primary-foreground: oklch(0.98 0.012 260);
+  --secondary: oklch(0.26 0.024 258);
+  --secondary-foreground: oklch(0.93 0.01 258);
+  --muted: oklch(0.23 0.02 258);
+  --muted-foreground: oklch(0.64 0.018 258);
+  --accent: oklch(0.26 0.06 192);
+  --accent-foreground: oklch(0.9 0.09 192);
+  --destructive: oklch(0.64 0.19 24);
   --border: oklch(1 0 0 / 10%);
   --input: oklch(1 0 0 / 14%);
-  --ring: oklch(0.72 0.13 195 / 0.5);
-  --chart-1: oklch(0.74 0.15 155);
-  --chart-2: oklch(0.66 0.19 24);
-  --chart-3: oklch(0.72 0.13 195);
+  --ring: color-mix(in oklch, var(--primary) 50%, transparent);
+  --chart-1: oklch(0.72 0.18 155);
+  --chart-2: oklch(0.64 0.21 24);
+  --chart-3: oklch(0.7 0.11 195);
   --chart-4: oklch(0.78 0.12 85);
-  --chart-5: oklch(0.6 0.03 250);
-  --gold: oklch(0.78 0.12 85);
-  --gold-foreground: oklch(0.2 0.03 85);
-  --gain: oklch(0.74 0.15 155);
-  --loss: oklch(0.66 0.19 24);
-  --sidebar: oklch(0.13 0.018 250);
-  --sidebar-foreground: oklch(0.93 0.008 250);
-  --sidebar-primary: oklch(0.72 0.13 195);
-  --sidebar-primary-foreground: oklch(0.16 0.02 195);
-  --sidebar-accent: oklch(0.22 0.03 195);
-  --sidebar-accent-foreground: oklch(0.93 0.02 195);
+  --chart-5: oklch(0.6 0.03 258);
+  --gold: oklch(0.8 0.17 78);
+  --gold-foreground: oklch(0.2 0.04 78);
+  --gain: oklch(0.72 0.18 155);
+  --loss: oklch(0.64 0.21 24);
+  --sidebar: oklch(0.12 0.026 258);
+  --sidebar-foreground: oklch(0.93 0.01 258);
+  --sidebar-primary: oklch(0.64 0.21 260);
+  --sidebar-primary-foreground: oklch(0.98 0.012 260);
+  --sidebar-accent: oklch(0.22 0.06 192);
+  --sidebar-accent-foreground: oklch(0.9 0.09 192);
   --sidebar-border: oklch(1 0 0 / 8%);
-  --sidebar-ring: oklch(0.72 0.13 195 / 0.5);
+  --sidebar-ring: color-mix(in oklch, var(--sidebar-primary) 50%, transparent);
+  --elevation-md: 0 4px 16px -4px oklch(0 0 0 / 0.4), 0 2px 6px -3px oklch(0 0 0 / 0.3);
+  --elevation-lg: 0 12px 32px -8px oklch(0 0 0 / 0.5), 0 4px 12px -6px oklch(0 0 0 / 0.35);
+  --glow: 0 0 140px -35px color-mix(in oklch, var(--primary) 45%, transparent);
 }
 
 @layer base {
@@ -147,4 +285,26 @@
   html {
     @apply font-sans;
   }
+
+  /* Global motion safety net: every animation/transition in the app (Base UI
+   * open/close transitions, sidebar width, theme fades, etc.) collapses to
+   * effectively instant for users who've asked the OS for reduced motion,
+   * instead of requiring every component to opt in individually. */
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+      animation-duration: 0.01ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: 0.01ms !important;
+      scroll-behavior: auto !important;
+    }
+  }
+}
+
+/* A soft matching text-shadow for gold ("AI-touched") text — flat gold text
+ * alone reads as plain yellow; this gives it the same glowing identity as
+ * the gold icon halos already used across the AI surfaces. */
+@utility text-glow-gold {
+  text-shadow: 0 0 16px color-mix(in oklch, var(--gold) 70%, transparent);
 }

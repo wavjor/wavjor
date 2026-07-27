@@ -4,10 +4,12 @@ export function Sparkline({
   data,
   className,
   strokeClassName = "text-primary",
+  animate = true,
 }: {
   data: number[];
   className?: string;
   strokeClassName?: string;
+  animate?: boolean;
 }) {
   if (data.length < 2) return null;
 
@@ -39,7 +41,8 @@ export function Sparkline({
         strokeWidth="1.5"
         strokeLinecap="round"
         strokeLinejoin="round"
-        className={strokeClassName}
+        className={cn(strokeClassName, animate && "animate-draw-line")}
+        style={animate ? { strokeDasharray: 1000, strokeDashoffset: 1000 } : undefined}
       />
     </svg>
   );

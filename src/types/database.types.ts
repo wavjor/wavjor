@@ -5,6 +5,9 @@
 
 export type AdminRole = "support" | "billing_admin" | "admin" | "super_admin";
 export type ProfileStatus = "active" | "suspended";
+export type AssetType = "equity" | "crypto" | "commodity" | "cash";
+export type AlertRuleCategory = "price" | "portfolio-risk";
+export type NotificationMethod = "push" | "email" | "sms";
 
 export type Database = {
   public: {
@@ -102,12 +105,180 @@ export type Database = {
         };
         Relationships: [];
       };
+      portfolios: {
+        Row: {
+          id: string;
+          user_id: string;
+          name: string;
+          cash_balance: number;
+          created_at: string;
+          updated_at: string;
+        };
+        Insert: {
+          id?: string;
+          user_id: string;
+          name?: string;
+          cash_balance?: number;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Update: {
+          id?: string;
+          user_id?: string;
+          name?: string;
+          cash_balance?: number;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Relationships: [];
+      };
+      portfolio_holdings: {
+        Row: {
+          id: string;
+          portfolio_id: string;
+          symbol: string;
+          name: string;
+          asset_type: AssetType;
+          quantity: number;
+          purchase_price: number;
+          current_price: number;
+          currency: "USD" | "TRY";
+          created_at: string;
+          updated_at: string;
+        };
+        Insert: {
+          id?: string;
+          portfolio_id: string;
+          symbol: string;
+          name: string;
+          asset_type: AssetType;
+          quantity: number;
+          purchase_price: number;
+          current_price?: number;
+          currency?: "USD" | "TRY";
+          created_at?: string;
+          updated_at?: string;
+        };
+        Update: {
+          id?: string;
+          portfolio_id?: string;
+          symbol?: string;
+          name?: string;
+          asset_type?: AssetType;
+          quantity?: number;
+          purchase_price?: number;
+          current_price?: number;
+          currency?: "USD" | "TRY";
+          created_at?: string;
+          updated_at?: string;
+        };
+        Relationships: [];
+      };
+      user_settings: {
+        Row: {
+          id: string;
+          user_id: string;
+          two_factor_enabled: boolean;
+          email_alerts_ai: boolean;
+          alert_preferences: Record<string, boolean>;
+          created_at: string;
+          updated_at: string;
+        };
+        Insert: {
+          id?: string;
+          user_id: string;
+          two_factor_enabled?: boolean;
+          email_alerts_ai?: boolean;
+          alert_preferences?: Record<string, boolean>;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Update: {
+          id?: string;
+          user_id?: string;
+          two_factor_enabled?: boolean;
+          email_alerts_ai?: boolean;
+          alert_preferences?: Record<string, boolean>;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Relationships: [];
+      };
+      watchlist_items: {
+        Row: {
+          id: string;
+          user_id: string;
+          symbol: string;
+          created_at: string;
+        };
+        Insert: {
+          id?: string;
+          user_id: string;
+          symbol: string;
+          created_at?: string;
+        };
+        Update: {
+          id?: string;
+          user_id?: string;
+          symbol?: string;
+          created_at?: string;
+        };
+        Relationships: [];
+      };
+      alert_rules: {
+        Row: {
+          id: string;
+          user_id: string;
+          category: AlertRuleCategory;
+          target_label: string;
+          metric_label: string;
+          notification_method: NotificationMethod;
+          enabled: boolean;
+          is_ai_generated: boolean;
+          last_triggered_at: string | null;
+          triggered_today: boolean;
+          created_at: string;
+          updated_at: string;
+        };
+        Insert: {
+          id?: string;
+          user_id: string;
+          category: AlertRuleCategory;
+          target_label: string;
+          metric_label: string;
+          notification_method?: NotificationMethod;
+          enabled?: boolean;
+          is_ai_generated?: boolean;
+          last_triggered_at?: string | null;
+          triggered_today?: boolean;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Update: {
+          id?: string;
+          user_id?: string;
+          category?: AlertRuleCategory;
+          target_label?: string;
+          metric_label?: string;
+          notification_method?: NotificationMethod;
+          enabled?: boolean;
+          is_ai_generated?: boolean;
+          last_triggered_at?: string | null;
+          triggered_today?: boolean;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Relationships: [];
+      };
     };
     Views: Record<string, never>;
     Functions: Record<string, never>;
     Enums: {
       admin_role: AdminRole;
       profile_status: ProfileStatus;
+      asset_type: AssetType;
+      alert_rule_category: AlertRuleCategory;
+      notification_method: NotificationMethod;
     };
     CompositeTypes: Record<string, never>;
   };
