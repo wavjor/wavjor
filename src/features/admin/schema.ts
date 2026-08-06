@@ -4,7 +4,9 @@ import { z } from "zod";
 // 'billing_admin' genuinely exist in the DB even though the ticket that
 // asked for this panel only mentioned user/admin/super_admin; null means
 // "no staff role" (a plain user).
-export const adminRoleSchema = z.enum(["support", "billing_admin", "admin", "super_admin"]).nullable();
+export const adminRoleSchema = z
+  .enum(["support", "billing_admin", "admin", "super_admin"])
+  .nullable();
 
 export const subscriptionPlanSchema = z.enum(["free", "pro", "enterprise"]);
 

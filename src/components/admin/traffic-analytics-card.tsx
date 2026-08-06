@@ -20,10 +20,10 @@ export function TrafficAnalyticsCard() {
           Live visitor & traffic metrics
         </CardTitle>
         <CardDescription>
-          Tracked via Vercel Analytics (pageview beacon active in the app shell). Aggregated
-          numbers aren&apos;t embedded here yet — that requires a Vercel Web Analytics API token
-          this project isn&apos;t configured with. View real-time and historical traffic directly
-          in the Vercel dashboard for now.
+          Tracked via Vercel Analytics (pageview beacon active in the app shell). Aggregated numbers
+          aren&apos;t embedded here yet — that requires a Vercel Web Analytics API token this
+          project isn&apos;t configured with. View real-time and historical traffic directly in the
+          Vercel dashboard for now.
         </CardDescription>
       </CardHeader>
       <CardContent>

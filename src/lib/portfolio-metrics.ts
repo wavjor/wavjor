@@ -37,6 +37,22 @@ function riskRatingFromDiversification(diversificationIndex: number): RiskLevel 
 }
 
 /**
+ * Extracted so any caller needing a single holding's USD value (not just
+ * `computePortfolioMetrics`'s own aggregate output) can convert consistently
+ * with it instead of re-deriving the same conversion inline — see
+ * `features/personal-intelligence/service.ts`.
+ */
+export function convertHoldingValueToUsd(
+  holding: PortfolioHolding,
+  nativeValue: number,
+  exchangeRates: Record<string, number> = {},
+): number {
+  if (holding.currency === "USD") return nativeValue;
+  const rate = exchangeRates[holding.currency];
+  return rate ? nativeValue / rate : nativeValue;
+}
+
+/**
  * Derives every top-level portfolio number from the live holdings list —
  * nothing here is stored state, it's recomputed on every render from
  * `usePortfolioStore`'s `holdings` (+ a static cash baseline, since cash
@@ -60,9 +76,7 @@ export function computePortfolioMetrics(
   exchangeRates: Record<string, number> = {},
 ): PortfolioMetrics {
   function toUsd(holding: PortfolioHolding, nativeValue: number): number {
-    if (holding.currency === "USD") return nativeValue;
-    const rate = exchangeRates[holding.currency];
-    return rate ? nativeValue / rate : nativeValue;
+    return convertHoldingValueToUsd(holding, nativeValue, exchangeRates);
   }
 
   const holdingsValue = holdings.reduce(
@@ -141,8 +155,18 @@ export function computeStressScenarios(
 
   const scenarios = [
     { id: "btc-drop", label: "If BTC drops 15%", dropPercent: 15, exposureValue: btcValue },
-    { id: "tech-pullback", label: "If tech sector pulls back 10%", dropPercent: 10, exposureValue: categoryValue("us-stock") },
-    { id: "crypto-pullback", label: "If crypto pulls back 20%", dropPercent: 20, exposureValue: categoryValue("crypto") },
+    {
+      id: "tech-pullback",
+      label: "If tech sector pulls back 10%",
+      dropPercent: 10,
+      exposureValue: categoryValue("us-stock"),
+    },
+    {
+      id: "crypto-pullback",
+      label: "If crypto pulls back 20%",
+      dropPercent: 20,
+      exposureValue: categoryValue("crypto"),
+    },
   ];
 
   return scenarios.map(({ id, label, dropPercent, exposureValue }) => {
@@ -193,7 +217,8 @@ export function computeSimulatedRebalance(
     const existingTarget = next[existingTargetIndex];
     const newShares = existingTarget.shares + additionalShares;
     const newAvgPrice =
-      (existingTarget.avgPrice * existingTarget.shares + target.price * additionalShares) / newShares;
+      (existingTarget.avgPrice * existingTarget.shares + target.price * additionalShares) /
+      newShares;
     next[existingTargetIndex] = {
       ...existingTarget,
       shares: newShares,

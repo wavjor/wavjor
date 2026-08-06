@@ -1,10 +1,15 @@
 import type { Metadata } from "next";
+import { LineChart, Receipt } from "lucide-react";
 import { PageHeader } from "@/components/ui/page-header";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { EmptyState } from "@/components/ui/empty-state";
 import { AddPositionButton } from "@/components/portfolio/add-position-button";
+import { PortfolioSwitcher } from "@/components/portfolio/portfolio-switcher";
 import { PortfolioMetrics } from "@/components/portfolio/portfolio-metrics";
 import { HoldingsTable } from "@/components/portfolio/holdings-table";
 import { AllocationBar } from "@/components/portfolio/allocation-bar";
 import { PortfolioInsightsPanel } from "@/components/portfolio/portfolio-insights";
+import { PortfolioIntelligenceInsights } from "@/components/portfolio/portfolio-intelligence-insights";
 
 export const metadata: Metadata = { title: "Portfolio Tracker" };
 
@@ -14,13 +19,47 @@ export default function PortfolioPage() {
       <PageHeader
         title="Portfolio Tracker"
         description="Your holdings, allocation, and AI-scored portfolio health."
-        action={<AddPositionButton />}
+        action={
+          <div className="flex items-center gap-2">
+            <PortfolioSwitcher />
+            <AddPositionButton />
+          </div>
+        }
       />
       <PortfolioMetrics />
       <HoldingsTable />
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
         <AllocationBar />
         <PortfolioInsightsPanel />
+      </div>
+      <PortfolioIntelligenceInsights />
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
+        <Card className="bg-card/70 shadow-md backdrop-blur-xl">
+          <CardHeader>
+            <CardTitle>Performance</CardTitle>
+            <CardDescription>How this portfolio&apos;s value has moved over time.</CardDescription>
+          </CardHeader>
+          <CardContent>
+            <EmptyState
+              icon={LineChart}
+              title="No performance history yet"
+              description="Performance history will appear as your portfolio builds history."
+            />
+          </CardContent>
+        </Card>
+        <Card className="bg-card/70 shadow-md backdrop-blur-xl">
+          <CardHeader>
+            <CardTitle>Transaction history</CardTitle>
+            <CardDescription>A record of every buy and sell.</CardDescription>
+          </CardHeader>
+          <CardContent>
+            <EmptyState
+              icon={Receipt}
+              title="Transaction history isn't tracked yet"
+              description="Individual buy/sell activity will appear here in a future update."
+            />
+          </CardContent>
+        </Card>
       </div>
     </div>
   );

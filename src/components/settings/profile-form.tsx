@@ -13,7 +13,13 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 
 const TIMEZONES = [
   { value: "UTC", label: "UTC — Coordinated Universal Time" },
@@ -91,13 +97,7 @@ export function ProfileForm({
               </AvatarFallback>
             </Avatar>
             <div className="flex flex-col gap-1.5">
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                disabled
-                className="w-fit gap-1.5"
-              >
+              <Button type="button" variant="outline" size="sm" disabled className="w-fit gap-1.5">
                 <Camera className="size-3.5" aria-hidden="true" />
                 Upload photo
               </Button>

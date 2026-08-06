@@ -13,7 +13,7 @@ import { trackFmpCall } from "@/lib/fmp-usage";
  * process; this just guarantees no *symbol/query* ever reaches FMP more
  * than once per 10 minutes even across process boundaries.
  */
-const FMP_REVALIDATE_SECONDS = 600;
+export const FMP_REVALIDATE_SECONDS = 600;
 
 export type MarketSentiment = "bullish" | "neutral" | "bearish";
 
@@ -24,6 +24,17 @@ export type MarketQuote = {
   changePercent: number;
   currency: "USD" | "TRY";
   sentiment: MarketSentiment;
+  /**
+   * Additive (Research Engine Phase 2B) — `false` only for a quote actually
+   * returned by a real FMP response; `true` for every simulated/baseline
+   * fallback path in this file (`getSimulatedQuote`, `POPULAR_SIMULATED_BASELINE`,
+   * `INDEX_SIMULATED_BASELINE`). Every existing consumer of `MarketQuote`
+   * predates this field and never reads it — it changes no existing
+   * behavior, it only lets a new caller (the Research Engine's market-data
+   * connector) distinguish real data from a graceful fallback, which this
+   * type previously had no way to express at all.
+   */
+  isSimulated: boolean;
 };
 
 export type AssetSearchResult = {
@@ -79,14 +90,41 @@ function currencyForCategory(category: AssetCategory): "USD" | "TRY" {
   return category === "bist" ? "TRY" : "USD";
 }
 
-function deriveSentiment(changePercent: number): MarketSentiment {
+export function deriveSentiment(changePercent: number): MarketSentiment {
   if (changePercent >= 1.5) return "bullish";
   if (changePercent <= -1.5) return "bearish";
   return "neutral";
 }
 
-/** No AI model — a deterministic 0-100 score from real change%/volume: 50 baseline, momentum swings it up to ±35, high volume adds a small confidence nudge. */
-function deriveAiScore(changePercent: number, volume: number): number {
+/**
+ * Real US (NYSE/NASDAQ) regular-session status, derived from the actual
+ * current time in America/New_York — replaces a hardcoded "always open"
+ * constant. Weekday + 9:30-16:00 ET only: there's no holiday calendar here,
+ * so the small number of NYSE holidays per year won't be reflected. That's
+ * an honest gap, not a fabrication — every input this uses (the real clock)
+ * is genuine, unlike the constant it replaces.
+ */
+export function isUsMarketSessionOpen(now: Date = new Date()): boolean {
+  const parts = new Intl.DateTimeFormat("en-US", {
+    timeZone: "America/New_York",
+    weekday: "short",
+    hour: "numeric",
+    minute: "numeric",
+    hour12: false,
+  }).formatToParts(now);
+
+  const weekday = parts.find((part) => part.type === "weekday")?.value;
+  const hour = Number(parts.find((part) => part.type === "hour")?.value ?? 0);
+  const minute = Number(parts.find((part) => part.type === "minute")?.value ?? 0);
+
+  if (weekday === "Sat" || weekday === "Sun") return false;
+
+  const minutesSinceMidnight = (hour % 24) * 60 + minute;
+  return minutesSinceMidnight >= 9 * 60 + 30 && minutesSinceMidnight < 16 * 60;
+}
+
+/** No AI model — a deterministic 0-100 score from real change%/volume: 50 baseline, momentum swings it up to ±35, high volume adds a small confidence nudge. Exported for reuse by the Asset Detail page's "AI Analysis" tab (`asset-ai-analysis.tsx`), same honest-derived-score spirit, not a second model. */
+export function deriveAiScore(changePercent: number, volume: number): number {
   const momentum = Math.max(-35, Math.min(35, changePercent * 4));
   const volumeBoost = volume > 10_000_000 ? 5 : 0;
   return Math.round(Math.max(0, Math.min(100, 50 + momentum + volumeBoost)));
@@ -170,6 +208,7 @@ async function fetchFmpQuotes(symbols: string[]): Promise<Map<string, MarketQuot
           changePercent,
           currency: ASSET_INDEX.get(symbol)?.currency ?? currencyForCategory(category),
           sentiment: deriveSentiment(changePercent),
+          isSimulated: false,
         } satisfies MarketQuote,
       };
     }),
@@ -212,6 +251,7 @@ function getSimulatedQuote(symbol: string): MarketQuote | null {
     changePercent,
     currency: asset?.currency ?? currencyForCategory(category),
     sentiment: deriveSentiment(changePercent),
+    isSimulated: true,
   };
 }
 
@@ -282,7 +322,9 @@ function searchMockAssets(query: string): AssetSearchResult[] {
   const q = query.trim().toLowerCase();
   if (!q) return [];
   return mockAssets
-    .filter((asset) => asset.symbol.toLowerCase().includes(q) || asset.name.toLowerCase().includes(q))
+    .filter(
+      (asset) => asset.symbol.toLowerCase().includes(q) || asset.name.toLowerCase().includes(q),
+    )
     .slice(0, 10)
     .map((asset) => ({
       symbol: asset.symbol,
@@ -391,7 +433,12 @@ export type LiveAssetSummary = {
   aiSentimentScore: number;
 };
 
-type CuratedSymbol = { symbol: string; name: string; currency: "USD" | "TRY"; category: AssetCategory };
+type CuratedSymbol = {
+  symbol: string;
+  name: string;
+  currency: "USD" | "TRY";
+  category: AssetCategory;
+};
 
 /**
  * `most-actives` (used for "all"/"us-stock") is a US-market endpoint —
@@ -467,9 +514,13 @@ type FmpFullQuote = {
   volume?: number;
 };
 
-async function fetchFullQuote(
-  fmpSymbol: string,
-): Promise<{ name: string; price: number; changePercent: number; marketCap: number; volume: number } | null> {
+async function fetchFullQuote(fmpSymbol: string): Promise<{
+  name: string;
+  price: number;
+  changePercent: number;
+  marketCap: number;
+  volume: number;
+} | null> {
   if (!serverEnv.VITE_FMP_API_KEY) return null;
   try {
     const url = `https://financialmodelingprep.com/stable/quote?symbol=${encodeURIComponent(fmpSymbol)}&apikey=${serverEnv.VITE_FMP_API_KEY}`;
@@ -683,7 +734,9 @@ const popularCache = new Map<string, { data: LiveAssetSummary[]; expiresAt: numb
  * (confirmed working); every other category uses a small curated list with
  * graceful per-symbol fallback — see `CURATED_POPULAR`'s comment for why.
  */
-export async function getPopularAssets(category: AssetCategory | "all" = "all"): Promise<LiveAssetSummary[]> {
+export async function getPopularAssets(
+  category: AssetCategory | "all" = "all",
+): Promise<LiveAssetSummary[]> {
   const cached = popularCache.get(category);
   if (cached && cached.expiresAt > Date.now()) {
     return cached.data;
@@ -698,7 +751,90 @@ export async function getPopularAssets(category: AssetCategory | "all" = "all"):
   return results;
 }
 
+type IndexDefinition = { symbol: string; name: string; fmpSymbol: string; currency: "USD" | "TRY" };
+
+/**
+ * Major indices for the Dashboard's Market Overview — a distinct concept
+ * from AssetCategory (this app has no "index" category anywhere else), so
+ * these live here rather than in CURATED_POPULAR. Real quotes via the same
+ * `fetchFullQuote()` used elsewhere in this file — index quotes haven't
+ * been confirmed to 402 on this plan the way BIST equities/most ETFs/most
+ * commodities/news do, so a real attempt is made first per symbol, same
+ * graceful-fallback shape as everything else in this file.
+ */
+const MAJOR_INDICES: IndexDefinition[] = [
+  { symbol: "SPX", name: "S&P 500", fmpSymbol: "^GSPC", currency: "USD" },
+  { symbol: "NDX", name: "Nasdaq 100", fmpSymbol: "^NDX", currency: "USD" },
+  { symbol: "DJI", name: "Dow Jones", fmpSymbol: "^DJI", currency: "USD" },
+  { symbol: "XU100", name: "BIST 100", fmpSymbol: "XU100.IS", currency: "TRY" },
+];
+
+/** Fallback baseline if FMP has no quote for an index — same tier as `FX_SIMULATED_BASELINE`/`POPULAR_SIMULATED_BASELINE`, clearly separated in code from the real-quote path above and never surfaced as "mock" in the UI. */
+const INDEX_SIMULATED_BASELINE: Record<string, { price: number; changePercent: number }> = {
+  SPX: { price: 5921.34, changePercent: 0.42 },
+  NDX: { price: 20734.11, changePercent: 0.68 },
+  DJI: { price: 42150.8, changePercent: 0.25 },
+  XU100: { price: 9842.15, changePercent: 1.24 },
+};
+
+const INDICES_CACHE_TTL_MS = 300_000;
+let indicesCache: { data: MarketQuote[]; expiresAt: number } | null = null;
+
+/**
+ * Powers the Dashboard's Market Overview. 300s cache (matches the "popular
+ * list" refresh rate, coarser than a live per-symbol quote) since indices
+ * are at-a-glance market context, not a precisely-timed price.
+ */
+export async function getMarketIndices(): Promise<MarketQuote[]> {
+  const now = Date.now();
+  if (indicesCache && indicesCache.expiresAt > now) {
+    return indicesCache.data;
+  }
+
+  const results = await Promise.all(
+    MAJOR_INDICES.map(async (index): Promise<MarketQuote | null> => {
+      const full = await fetchFullQuote(index.fmpSymbol);
+      if (full) {
+        return {
+          symbol: index.symbol,
+          name: index.name,
+          price: full.price,
+          changePercent: full.changePercent,
+          currency: index.currency,
+          sentiment: deriveSentiment(full.changePercent),
+          isSimulated: false,
+        };
+      }
+
+      const baseline = INDEX_SIMULATED_BASELINE[index.symbol];
+      if (!baseline) return null;
+      return {
+        symbol: index.symbol,
+        name: index.name,
+        price: baseline.price,
+        changePercent: baseline.changePercent,
+        currency: index.currency,
+        sentiment: deriveSentiment(baseline.changePercent),
+        isSimulated: true,
+      };
+    }),
+  );
+
+  const data = results.filter((result): result is MarketQuote => result !== null);
+  indicesCache = { data, expiresAt: now + INDICES_CACHE_TTL_MS };
+  return data;
+}
+
 export type AssetChartPoint = { date: string; price: number };
+
+export type AssetFinancials = {
+  revenue: number | null;
+  grossProfit: number | null;
+  operatingIncome: number | null;
+  netIncome: number | null;
+  ebitda: number | null;
+  freeCashFlow: number | null;
+};
 
 export type AssetDetailSummary = {
   symbol: string;
@@ -706,16 +842,34 @@ export type AssetDetailSummary = {
   price: number;
   changePercent: number;
   marketCap: number;
+  volume: number | null;
   currency: "USD" | "TRY";
   category: AssetCategory;
   sentiment: MarketSentiment;
   yearLow: number | null;
   yearHigh: number | null;
-  /** All four below are optional enrichment (ratios-ttm / financial-growth) — null when unavailable (e.g. crypto, or a 402'd symbol on this plan), never fabricated. */
+  /** Company profile fields — only present when the profile endpoint resolved (see `getAssetCore`); crypto/quote-fallback assets leave these null rather than fabricated. */
+  description: string | null;
+  sector: string | null;
+  industry: string | null;
+  country: string | null;
+  exchange: string | null;
+  website: string | null;
+  employees: number | null;
+  /** All below are optional enrichment (ratios-ttm / financial-growth) — null when unavailable (e.g. crypto, or a 402'd symbol on this plan), never fabricated. */
   peRatio: number | null;
   eps: number | null;
   profitMargin: number | null;
   revenueGrowth: number | null;
+  pbRatio: number | null;
+  roe: number | null;
+  roa: number | null;
+  debtToEquity: number | null;
+  currentRatio: number | null;
+  grossMargin: number | null;
+  operatingMargin: number | null;
+  /** Raw income-statement/cash-flow figures (`getAssetFinancials`) — a stock-only concept, null on crypto or a 402'd symbol, never a fabricated dollar figure. */
+  financials: AssetFinancials | null;
   chart: AssetChartPoint[];
 };
 
@@ -727,6 +881,14 @@ type FmpProfileEntry = {
   marketCap: number;
   currency: string;
   range: string;
+  volume?: number;
+  description?: string;
+  sector?: string;
+  industry?: string;
+  country?: string;
+  exchange?: string;
+  website?: string;
+  fullTimeEmployees?: string | number;
 };
 
 type FmpDetailQuoteEntry = {
@@ -737,6 +899,7 @@ type FmpDetailQuoteEntry = {
   marketCap?: number;
   yearLow?: number;
   yearHigh?: number;
+  volume?: number;
 };
 
 type AssetCore = {
@@ -747,7 +910,26 @@ type AssetCore = {
   currency: "USD" | "TRY";
   yearLow: number | null;
   yearHigh: number | null;
+  volume: number | null;
+  description: string | null;
+  sector: string | null;
+  industry: string | null;
+  country: string | null;
+  exchange: string | null;
+  website: string | null;
+  employees: number | null;
 };
+
+const EMPTY_PROFILE_FIELDS = {
+  volume: null,
+  description: null,
+  sector: null,
+  industry: null,
+  country: null,
+  exchange: null,
+  website: null,
+  employees: null,
+} as const;
 
 /**
  * Profile has richer fields (52-week range, currency) but doesn't cover
@@ -773,6 +955,10 @@ async function getAssetCore(fmpSymbol: string, category: AssetCategory): Promise
       const entry = Array.isArray(data) ? data[0] : null;
       if (entry && typeof entry.price === "number") {
         const [low, high] = entry.range?.split("-").map(Number) ?? [];
+        const employees =
+          typeof entry.fullTimeEmployees === "string"
+            ? Number(entry.fullTimeEmployees)
+            : (entry.fullTimeEmployees ?? null);
         return {
           name: entry.companyName || fmpSymbol,
           price: entry.price,
@@ -781,6 +967,14 @@ async function getAssetCore(fmpSymbol: string, category: AssetCategory): Promise
           currency: entry.currency === "TRY" ? "TRY" : "USD",
           yearLow: Number.isFinite(low) ? low : null,
           yearHigh: Number.isFinite(high) ? high : null,
+          volume: typeof entry.volume === "number" ? entry.volume : null,
+          description: entry.description || null,
+          sector: entry.sector || null,
+          industry: entry.industry || null,
+          country: entry.country || null,
+          exchange: entry.exchange || null,
+          website: entry.website || null,
+          employees: typeof employees === "number" && Number.isFinite(employees) ? employees : null,
         };
       }
     }
@@ -808,6 +1002,8 @@ async function getAssetCore(fmpSymbol: string, category: AssetCategory): Promise
       currency: currencyForCategory(category),
       yearLow: typeof entry.yearLow === "number" ? entry.yearLow : null,
       yearHigh: typeof entry.yearHigh === "number" ? entry.yearHigh : null,
+      ...EMPTY_PROFILE_FIELDS,
+      volume: typeof entry.volume === "number" ? entry.volume : null,
     };
   } catch {
     return null;
@@ -819,17 +1015,40 @@ type AssetRatios = {
   eps: number | null;
   profitMargin: number | null;
   revenueGrowth: number | null;
+  pbRatio: number | null;
+  roe: number | null;
+  roa: number | null;
+  debtToEquity: number | null;
+  currentRatio: number | null;
+  grossMargin: number | null;
+  operatingMargin: number | null;
+};
+
+const EMPTY_RATIOS: AssetRatios = {
+  peRatio: null,
+  eps: null,
+  profitMargin: null,
+  revenueGrowth: null,
+  pbRatio: null,
+  roe: null,
+  roa: null,
+  debtToEquity: null,
+  currentRatio: null,
+  grossMargin: null,
+  operatingMargin: null,
 };
 
 /**
  * Optional enrichment (TTM ratios + latest FY revenue growth) — a
  * stock-only concept, so crypto/invalid symbols naturally resolve to all
  * nulls here, not an error. Never gates `getAssetDetail`; a failure just
- * leaves these stats as "—" in the UI.
+ * leaves these stats as "—" in the UI. All fields below come from the
+ * *same* single `/stable/ratios-ttm` response already fetched for
+ * peRatio/eps/profitMargin — reading more fields off it is free, no extra
+ * FMP call.
  */
 async function getAssetRatios(fmpSymbol: string): Promise<AssetRatios> {
-  const empty: AssetRatios = { peRatio: null, eps: null, profitMargin: null, revenueGrowth: null };
-  if (!serverEnv.VITE_FMP_API_KEY) return empty;
+  if (!serverEnv.VITE_FMP_API_KEY) return EMPTY_RATIOS;
 
   const [ratiosResult, growthResult] = await Promise.allSettled([
     fetch(
@@ -859,12 +1078,97 @@ async function getAssetRatios(fmpSymbol: string): Promise<AssetRatios> {
   const eps = ratios?.netIncomePerShareTTM;
   const profitMargin = ratios?.netProfitMarginTTM;
   const revenueGrowth = growthEntry?.revenueGrowth;
+  const pbRatio = ratios?.priceToBookRatioTTM;
+  const roe = ratios?.returnOnEquityTTM;
+  const roa = ratios?.returnOnAssetsTTM;
+  const debtToEquity = ratios?.debtToEquityRatioTTM;
+  const currentRatio = ratios?.currentRatioTTM;
+  const grossMargin = ratios?.grossProfitMarginTTM;
+  const operatingMargin = ratios?.operatingProfitMarginTTM;
+
+  const num = (value: unknown): number | null => (typeof value === "number" ? value : null);
 
   return {
-    peRatio: typeof peRatio === "number" ? peRatio : null,
-    eps: typeof eps === "number" ? eps : null,
-    profitMargin: typeof profitMargin === "number" ? profitMargin : null,
-    revenueGrowth: typeof revenueGrowth === "number" ? revenueGrowth : null,
+    peRatio: num(peRatio),
+    eps: num(eps),
+    profitMargin: num(profitMargin),
+    revenueGrowth: num(revenueGrowth),
+    pbRatio: num(pbRatio),
+    roe: num(roe),
+    roa: num(roa),
+    debtToEquity: num(debtToEquity),
+    currentRatio: num(currentRatio),
+    grossMargin: num(grossMargin),
+    operatingMargin: num(operatingMargin),
+  };
+}
+
+type AssetFinancialsResponse = {
+  revenue?: number;
+  grossProfit?: number;
+  operatingIncome?: number;
+  netIncome?: number;
+  ebitda?: number;
+};
+
+type AssetCashFlowResponse = {
+  freeCashFlow?: number;
+};
+
+const EMPTY_FINANCIALS: AssetFinancials = {
+  revenue: null,
+  grossProfit: null,
+  operatingIncome: null,
+  netIncome: null,
+  ebitda: null,
+  freeCashFlow: null,
+};
+
+/**
+ * Optional enrichment — raw income-statement + cash-flow figures, a
+ * stock-only concept like `getAssetRatios` above (same graceful-null
+ * fallback, never gates `getAssetDetail`). Two endpoints, fetched in
+ * parallel and independently null-safe, since a plan that allows
+ * `ratios-ttm` doesn't necessarily allow these too — untested territory
+ * on this app's FMP plan, unlike the confirmed-working ratios/growth
+ * calls, so a failure here should never break the rest of the page.
+ */
+async function getAssetFinancials(fmpSymbol: string): Promise<AssetFinancials> {
+  if (!serverEnv.VITE_FMP_API_KEY) return EMPTY_FINANCIALS;
+
+  const [incomeResult, cashFlowResult] = await Promise.allSettled([
+    fetch(
+      `https://financialmodelingprep.com/stable/income-statement?symbol=${encodeURIComponent(fmpSymbol)}&limit=1&apikey=${serverEnv.VITE_FMP_API_KEY}`,
+      { signal: AbortSignal.timeout(5000), next: { revalidate: FMP_REVALIDATE_SECONDS } },
+    ).then((response) => {
+      trackFmpCall();
+      return response.ok ? response.json() : null;
+    }),
+    fetch(
+      `https://financialmodelingprep.com/stable/cash-flow-statement?symbol=${encodeURIComponent(fmpSymbol)}&limit=1&apikey=${serverEnv.VITE_FMP_API_KEY}`,
+      { signal: AbortSignal.timeout(5000), next: { revalidate: FMP_REVALIDATE_SECONDS } },
+    ).then((response) => {
+      trackFmpCall();
+      return response.ok ? response.json() : null;
+    }),
+  ]);
+
+  const incomeData = incomeResult.status === "fulfilled" ? incomeResult.value : null;
+  const incomeEntry = Array.isArray(incomeData) ? (incomeData[0] as AssetFinancialsResponse) : null;
+  const cashFlowData = cashFlowResult.status === "fulfilled" ? cashFlowResult.value : null;
+  const cashFlowEntry = Array.isArray(cashFlowData)
+    ? (cashFlowData[0] as AssetCashFlowResponse)
+    : null;
+
+  return {
+    revenue: typeof incomeEntry?.revenue === "number" ? incomeEntry.revenue : null,
+    grossProfit: typeof incomeEntry?.grossProfit === "number" ? incomeEntry.grossProfit : null,
+    operatingIncome:
+      typeof incomeEntry?.operatingIncome === "number" ? incomeEntry.operatingIncome : null,
+    netIncome: typeof incomeEntry?.netIncome === "number" ? incomeEntry.netIncome : null,
+    ebitda: typeof incomeEntry?.ebitda === "number" ? incomeEntry.ebitda : null,
+    freeCashFlow:
+      typeof cashFlowEntry?.freeCashFlow === "number" ? cashFlowEntry.freeCashFlow : null,
   };
 }
 
@@ -887,8 +1191,12 @@ async function getHistoricalPrices(fmpSymbol: string): Promise<AssetChartPoint[]
     const data = (await response.json()) as { date: string; price: number }[];
     if (!Array.isArray(data)) return [];
     // FMP returns the full history (years of daily bars), newest-first.
-    // The chart only needs a recent window, oldest-first (left-to-right).
-    const CHART_WINDOW_DAYS = 180;
+    // ~5 years of trading days — the same single call already returns this
+    // much history, so keeping more of it (was 180) costs zero extra FMP
+    // requests; the client-side timeframe selector (1W/1M/.../5Y) just
+    // slices this one array, never re-fetches. Oldest-first for the chart
+    // (left-to-right).
+    const CHART_WINDOW_DAYS = 1300;
     return data
       .filter((entry) => typeof entry.price === "number" && typeof entry.date === "string")
       .slice(0, CHART_WINDOW_DAYS)
@@ -897,6 +1205,22 @@ async function getHistoricalPrices(fmpSymbol: string): Promise<AssetChartPoint[]
   } catch {
     return [];
   }
+}
+
+/**
+ * Thin exported wrapper around the private `getHistoricalPrices(fmpSymbol)`
+ * above — resolves a bare app-facing symbol (e.g. "BTC", "THYAO") to its FMP
+ * form the same way `getAssetDetail()` does, so an external caller (the
+ * Intelligence Engine's historical-volatility evaluator) can fetch just the
+ * price series without paying for the full profile/ratios/financials bundle
+ * `getAssetDetail()` also does. Same empty-array-on-failure contract.
+ */
+export async function getHistoricalPricesForSymbol(symbol: string): Promise<AssetChartPoint[]> {
+  const normalized = symbol.trim().toUpperCase();
+  if (!normalized) return [];
+  const category = resolveCategory(normalized);
+  const fmpSymbol = toFmpSymbol(normalized, category);
+  return getHistoricalPrices(fmpSymbol);
 }
 
 const DETAIL_CACHE_TTL_MS = 120_000;
@@ -928,7 +1252,11 @@ export async function getAssetDetail(symbol: string): Promise<AssetDetailSummary
   const core = await getAssetCore(fmpSymbol, category);
   if (!core) return null;
 
-  const [ratios, chart] = await Promise.all([getAssetRatios(fmpSymbol), getHistoricalPrices(fmpSymbol)]);
+  const [ratios, chart, financials] = await Promise.all([
+    getAssetRatios(fmpSymbol),
+    getHistoricalPrices(fmpSymbol),
+    getAssetFinancials(fmpSymbol),
+  ]);
 
   const detail: AssetDetailSummary = {
     symbol: normalized,
@@ -936,12 +1264,21 @@ export async function getAssetDetail(symbol: string): Promise<AssetDetailSummary
     price: core.price,
     changePercent: core.changePercent,
     marketCap: core.marketCap,
+    volume: core.volume,
     currency: core.currency,
     category,
     sentiment: deriveSentiment(core.changePercent),
     yearLow: core.yearLow,
     yearHigh: core.yearHigh,
+    description: core.description,
+    sector: core.sector,
+    industry: core.industry,
+    country: core.country,
+    exchange: core.exchange,
+    website: core.website,
+    employees: core.employees,
     ...ratios,
+    financials,
     chart,
   };
 

@@ -26,7 +26,14 @@ export function formatPercent(value: number) {
 }
 
 export function formatCompactNumber(value: number) {
-  return new Intl.NumberFormat("en-US", { notation: "compact", maximumFractionDigits: 1 }).format(value);
+  return new Intl.NumberFormat("en-US", { notation: "compact", maximumFractionDigits: 1 }).format(
+    value,
+  );
+}
+
+/** Locale-pinned digit-grouping for plain counts (e.g. employee counts) — same "en-US" pin as every other formatter here, instead of a bare `.toLocaleString()` left to the runtime's default locale. */
+export function formatWholeNumber(value: number) {
+  return new Intl.NumberFormat("en-US").format(value);
 }
 
 /** "3 hr ago" style label for `alert_rules.last_triggered_at` — no evaluation engine sets this yet, so this mostly exists for when one does. */

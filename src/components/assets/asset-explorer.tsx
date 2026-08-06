@@ -9,9 +9,22 @@ import { Badge, badgeVariants } from "@/components/ui/badge";
 import { buttonVariants } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
 import { Input } from "@/components/ui/input";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/components/ui/table";
 import { cn, formatCompactNumber, formatCurrency, formatPercent } from "@/lib/utils";
 import { ASSET_CATEGORY_LABEL, type AssetCategory } from "@/lib/mock-assets-data";
 import type { MarketSentiment } from "@/lib/mock-dashboard-data";
@@ -202,7 +215,7 @@ export function AssetExplorer() {
         ))}
       </div>
 
-      <div className="bg-card/70 shadow-md overflow-hidden rounded-xl backdrop-blur-xl">
+      <div className="bg-card/70 overflow-hidden rounded-xl shadow-md backdrop-blur-xl">
         {!isLoading && filtered.length === 0 ? (
           <EmptyState
             icon={Search}
@@ -238,7 +251,9 @@ export function AssetExplorer() {
                           <p className="truncate text-sm font-semibold">{asset.symbol}</p>
                           <p className="text-muted-foreground truncate text-xs">{asset.name}</p>
                         </TableCell>
-                        <TableCell className="text-right font-medium">{formatPrice(asset)}</TableCell>
+                        <TableCell className="text-right font-medium">
+                          {formatPrice(asset)}
+                        </TableCell>
                         <TableCell className={cn("text-right font-medium", trendClass)}>
                           {formatPercent(asset.changePercent)}
                         </TableCell>

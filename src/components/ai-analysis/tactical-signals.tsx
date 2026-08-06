@@ -1,7 +1,14 @@
 "use client";
 
 import { useState } from "react";
-import { ArrowRight, PauseCircle, RefreshCw, Shield, Sparkles, type LucideIcon } from "lucide-react";
+import {
+  ArrowRight,
+  PauseCircle,
+  RefreshCw,
+  Shield,
+  Sparkles,
+  type LucideIcon,
+} from "lucide-react";
 import type { VariantProps } from "class-variance-authority";
 import { Badge, type badgeVariants } from "@/components/ui/badge";
 import { Card, CardContent } from "@/components/ui/card";
@@ -11,7 +18,11 @@ import { SignalDetailModal } from "@/components/ai-analysis/signal-detail-modal"
 
 const ACTION_TONE: Record<
   TacticalAction,
-  { icon: LucideIcon; badgeVariant: VariantProps<typeof badgeVariants>["variant"]; className: string }
+  {
+    icon: LucideIcon;
+    badgeVariant: VariantProps<typeof badgeVariants>["variant"];
+    className: string;
+  }
 > = {
   REBALANCE: { icon: RefreshCw, badgeVariant: "signal", className: "bg-primary/10 text-primary" },
   HEDGE: { icon: Shield, badgeVariant: "loss", className: "bg-loss/10 text-loss" },
@@ -32,7 +43,9 @@ export function TacticalSignals() {
     <div className="flex flex-col gap-3">
       <div className="flex items-center gap-2">
         <Sparkles className="text-gold size-4 shrink-0" aria-hidden="true" />
-        <h2 className="font-heading text-lg font-semibold">AI tactical signals &amp; rebalancing</h2>
+        <h2 className="font-heading text-lg font-semibold">
+          AI tactical signals &amp; rebalancing
+        </h2>
       </div>
       <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
         {mockTacticalSignals.map((signal) => {
@@ -45,7 +58,7 @@ export function TacticalSignals() {
                 setSelectedSignal(signal);
                 setIsModalOpen(true);
               }}
-              className="bg-card/70 hover:ring-gold/40 shadow-md backdrop-blur-xl transition-all duration-300 hover:shadow-lg cursor-pointer"
+              className="bg-card/70 hover:ring-gold/40 cursor-pointer shadow-md backdrop-blur-xl transition-all duration-300 hover:shadow-lg"
             >
               <CardContent className="flex flex-col gap-3 py-5">
                 <div className="flex items-center justify-between gap-2">

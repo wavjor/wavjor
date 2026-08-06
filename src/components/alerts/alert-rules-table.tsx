@@ -1,17 +1,25 @@
 "use client";
 
 import { toast } from "sonner";
-import { Bell, Mail, MessageSquare, Sparkles, Trash2, type LucideIcon } from "lucide-react";
+import { Bell, Mail, MessageSquare, Pencil, Sparkles, Trash2, type LucideIcon } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { buttonVariants } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { EmptyState } from "@/components/ui/empty-state";
 import { Switch } from "@/components/ui/switch";
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { cn } from "@/lib/utils";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/components/ui/table";
+import { cn, formatRelativeTime } from "@/lib/utils";
 import type { AlertRule, AlertRuleCategory, NotificationMethod } from "@/lib/mock-alerts-data";
 import { useAlertsStore } from "@/stores/alerts-store";
 import { removeAlertRule, toggleAlertRule } from "@/features/alerts/actions";
+import { CreateAlertModal } from "@/components/alerts/create-alert-modal";
 
 const NOTIFICATION_ICON: Record<NotificationMethod, LucideIcon> = {
   push: Bell,
@@ -63,7 +71,11 @@ function RuleGroup({ category, rules }: { category: AlertRuleCategory; rules: Al
       <CardContent className="px-0">
         {rules.length === 0 ? (
           <div className="px-6">
-            <EmptyState icon={Bell} title="No rules in this category" description="Create one to get started." />
+            <EmptyState
+              icon={Bell}
+              title="No alerts yet"
+              description="Create one to get started."
+            />
           </div>
         ) : (
           <Table>
@@ -71,19 +83,24 @@ function RuleGroup({ category, rules }: { category: AlertRuleCategory; rules: Al
               <TableRow className="border-border/30 hover:bg-transparent">
                 <TableHead>Rule</TableHead>
                 <TableHead className="hidden md:table-cell">Notify via</TableHead>
+                <TableHead className="hidden text-right lg:table-cell">Status</TableHead>
                 <TableHead className="hidden text-right sm:table-cell">Last triggered</TableHead>
+                <TableHead className="hidden text-right xl:table-cell">Created</TableHead>
                 <TableHead className="text-right">Active</TableHead>
-                <TableHead className="text-right">Remove</TableHead>
+                <TableHead className="text-right">Actions</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
               {rules.map((rule) => {
                 const NotifyIcon = NOTIFICATION_ICON[rule.notificationMethod];
+                const isEditable = rule.category === "price" && !rule.isAiGenerated;
                 return (
                   <TableRow key={rule.id} className="border-border/30">
                     <TableCell className="max-w-48 sm:max-w-none">
                       <div className="flex items-center gap-1.5">
-                        <p className="truncate text-sm font-semibold">{rule.targetLabel}</p>
+                        <p className="truncate text-sm font-semibold">
+                          {rule.alertName || rule.targetLabel}
+                        </p>
                         {rule.isAiGenerated && (
                           <Badge variant="ai" className="shrink-0">
                             <Sparkles className="size-3" aria-hidden="true" />
@@ -99,8 +116,20 @@ function RuleGroup({ category, rules }: { category: AlertRuleCategory; rules: Al
                         {rule.notificationMethod}
                       </span>
                     </TableCell>
+                    <TableCell className="hidden text-right lg:table-cell">
+                      {rule.symbol ? (
+                        <Badge variant={rule.conditionMet ? "signal" : "outline"}>
+                          {rule.conditionMet ? "Triggered" : "Watching"}
+                        </Badge>
+                      ) : (
+                        <span className="text-muted-foreground text-xs">—</span>
+                      )}
+                    </TableCell>
                     <TableCell className="text-muted-foreground hidden text-right text-xs sm:table-cell">
                       {rule.lastTriggered ?? "Never"}
+                    </TableCell>
+                    <TableCell className="text-muted-foreground hidden text-right text-xs xl:table-cell">
+                      {rule.createdAt ? formatRelativeTime(rule.createdAt) : "—"}
                     </TableCell>
                     <TableCell className="text-right">
                       <Switch
@@ -111,17 +140,33 @@ function RuleGroup({ category, rules }: { category: AlertRuleCategory; rules: Al
                       />
                     </TableCell>
                     <TableCell className="text-right">
-                      <button
-                        type="button"
-                        onClick={() => handleRemove(rule)}
-                        aria-label={`Delete alert for ${rule.targetLabel}`}
-                        className={cn(
-                          buttonVariants({ variant: "ghost", size: "icon-sm" }),
-                          "hover:bg-loss/10 hover:text-loss",
+                      <div className="flex items-center justify-end gap-1">
+                        {isEditable && (
+                          <CreateAlertModal
+                            editingRule={rule}
+                            trigger={
+                              <button
+                                type="button"
+                                aria-label={`Edit alert for ${rule.targetLabel}`}
+                                className={buttonVariants({ variant: "ghost", size: "icon-sm" })}
+                              >
+                                <Pencil className="size-3.5" aria-hidden="true" />
+                              </button>
+                            }
+                          />
                         )}
-                      >
-                        <Trash2 className="size-3.5" aria-hidden="true" />
-                      </button>
+                        <button
+                          type="button"
+                          onClick={() => handleRemove(rule)}
+                          aria-label={`Delete alert for ${rule.targetLabel}`}
+                          className={cn(
+                            buttonVariants({ variant: "ghost", size: "icon-sm" }),
+                            "hover:bg-loss/10 hover:text-loss",
+                          )}
+                        >
+                          <Trash2 className="size-3.5" aria-hidden="true" />
+                        </button>
+                      </div>
                     </TableCell>
                   </TableRow>
                 );

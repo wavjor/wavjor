@@ -56,10 +56,18 @@ export function AddSymbolPopover() {
       />
       <PopoverContent align="end" className="w-72 p-0">
         <Command shouldFilter={false}>
-          <CommandInput placeholder="Search by symbol or name..." value={query} onValueChange={setQuery} />
+          <CommandInput
+            placeholder="Search by symbol or name..."
+            value={query}
+            onValueChange={setQuery}
+          />
           <CommandList>
             <CommandEmpty>
-              {!query.trim() ? "Start typing to search." : isLoading ? "Searching..." : "No asset found."}
+              {!query.trim()
+                ? "Start typing to search."
+                : isLoading
+                  ? "Searching..."
+                  : "No asset found."}
             </CommandEmpty>
             <CommandGroup>
               {available.map((asset) => (

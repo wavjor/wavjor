@@ -1,6 +1,7 @@
 import { z } from "zod";
 
 export const savePositionSchema = z.object({
+  portfolioId: z.string().uuid(),
   symbol: z.string().min(1),
   name: z.string().min(1),
   assetType: z.enum(["equity", "crypto", "commodity", "cash"]),
@@ -8,10 +9,31 @@ export const savePositionSchema = z.object({
   purchasePrice: z.coerce.number().positive(),
   currentPrice: z.coerce.number().nonnegative(),
   currency: z.enum(["USD", "TRY"]),
+  /** "buy" merges with an existing holding for the same symbol (weighted-average cost); "edit" overwrites the row outright (the user is correcting a mistake, not adding shares). */
+  mode: z.enum(["buy", "edit"]),
 });
 export type SavePositionInput = z.infer<typeof savePositionSchema>;
 
 export const removePositionSchema = z.object({
+  portfolioId: z.string().uuid(),
   symbol: z.string().min(1),
 });
 export type RemovePositionInput = z.infer<typeof removePositionSchema>;
+
+export const sellPositionSchema = z.object({
+  portfolioId: z.string().uuid(),
+  symbol: z.string().min(1),
+  quantity: z.coerce.number().positive(),
+});
+export type SellPositionInput = z.infer<typeof sellPositionSchema>;
+
+export const setupPortfolioSchema = z.object({
+  name: z.string().min(1, "Enter a portfolio name.").max(100),
+});
+export type SetupPortfolioInput = z.infer<typeof setupPortfolioSchema>;
+
+export const createPortfolioSchema = z.object({
+  name: z.string().min(1, "Enter a portfolio name.").max(100),
+  description: z.string().max(500).optional(),
+});
+export type CreatePortfolioInput = z.infer<typeof createPortfolioSchema>;

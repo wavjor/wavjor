@@ -10,8 +10,14 @@ import { SystemHealthCard } from "@/components/admin/system-health-card";
 export const metadata: Metadata = { title: "Admin Overview · Wavjor" };
 
 export default async function AdminOverviewPage() {
-  const { totalUsers, planDistribution, staffCount, fmpDailyUsage, marketDataHealth } =
-    await getAdminOverviewStats();
+  const {
+    totalUsers,
+    planDistribution,
+    staffCount,
+    fmpDailyUsage,
+    marketDataHealth,
+    aiProviderStatus,
+  } = await getAdminOverviewStats();
 
   return (
     <div className="flex flex-col gap-8">
@@ -27,7 +33,11 @@ export default async function AdminOverviewPage() {
           description="Free vs. Pro vs. Enterprise, from the real profiles.plan column."
         />
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
-          <StatCard label="Total registered users" value={formatCompactNumber(totalUsers)} icon={Users} />
+          <StatCard
+            label="Total registered users"
+            value={formatCompactNumber(totalUsers)}
+            icon={Users}
+          />
           <StatCard
             label="Free plan"
             value={formatCompactNumber(planDistribution.free)}
@@ -55,8 +65,12 @@ export default async function AdminOverviewPage() {
             icon={Gauge}
             description="Global count across all users — per-user breakdown isn't tracked yet."
           />
-          <StatCard label="Staff accounts" value={formatCompactNumber(staffCount)} icon={ShieldCheck} />
-          <SystemHealthCard health={marketDataHealth} />
+          <StatCard
+            label="Staff accounts"
+            value={formatCompactNumber(staffCount)}
+            icon={ShieldCheck}
+          />
+          <SystemHealthCard health={marketDataHealth} aiProviderStatus={aiProviderStatus} />
         </div>
       </section>
     </div>

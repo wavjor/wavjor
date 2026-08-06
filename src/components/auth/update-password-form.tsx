@@ -7,10 +7,12 @@ import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { updatePasswordSchema, type UpdatePasswordInput } from "@/features/auth/schema";
 import { createClient } from "@/lib/supabase/client";
-import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
+import { PasswordInput } from "@/components/ui/password-input";
 import { Label } from "@/components/ui/label";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { AuthCardAccent } from "@/components/auth/auth-card-accent";
+import { AuthSubmitButton } from "@/components/auth/auth-submit-button";
+import { AUTH_CARD_CLASS, AUTH_FIELD_CLASS, AUTH_LABEL_CLASS } from "@/components/auth/auth-styles";
 
 /**
  * Unlike the other auth forms, this one calls Supabase directly from the
@@ -60,9 +62,10 @@ export function UpdatePasswordForm() {
   }
 
   return (
-    <Card>
-      <CardHeader>
-        <CardTitle>Set a new password</CardTitle>
+    <Card className={AUTH_CARD_CLASS}>
+      <AuthCardAccent />
+      <CardHeader className="items-center text-center">
+        <CardTitle className="text-2xl font-semibold tracking-tight">Set a new password</CardTitle>
         <CardDescription>Choose a new password for your account.</CardDescription>
       </CardHeader>
       <CardContent>
@@ -71,11 +74,13 @@ export function UpdatePasswordForm() {
         ) : (
           <form onSubmit={handleSubmit(onSubmit)} className="flex flex-col gap-5" noValidate>
             <div className="flex flex-col gap-2">
-              <Label htmlFor="password">New password</Label>
-              <Input
+              <Label htmlFor="password" className={AUTH_LABEL_CLASS}>
+                New password
+              </Label>
+              <PasswordInput
                 id="password"
-                type="password"
                 autoComplete="new-password"
+                className={AUTH_FIELD_CLASS}
                 {...register("password")}
               />
               {errors.password && (
@@ -83,20 +88,22 @@ export function UpdatePasswordForm() {
               )}
             </div>
             <div className="flex flex-col gap-2">
-              <Label htmlFor="confirmPassword">Confirm new password</Label>
-              <Input
+              <Label htmlFor="confirmPassword" className={AUTH_LABEL_CLASS}>
+                Confirm new password
+              </Label>
+              <PasswordInput
                 id="confirmPassword"
-                type="password"
                 autoComplete="new-password"
+                className={AUTH_FIELD_CLASS}
                 {...register("confirmPassword")}
               />
               {errors.confirmPassword && (
                 <p className="text-destructive text-sm">{errors.confirmPassword.message}</p>
               )}
             </div>
-            <Button type="submit" disabled={isPending} className="w-full">
-              {isPending ? "Updating..." : "Update password"}
-            </Button>
+            <AuthSubmitButton isPending={isPending} pendingLabel="Updating...">
+              Update password
+            </AuthSubmitButton>
           </form>
         )}
       </CardContent>

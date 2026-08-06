@@ -12,7 +12,10 @@ const DEBOUNCE_MS = 300;
  * of local `mockAssets` + live FMP results happens server-side in
  * `searchSymbols()`; this hook just owns the debounce/fetch/loading state.
  */
-export function useAssetSearch(query: string): { results: AssetSearchResult[]; isLoading: boolean } {
+export function useAssetSearch(query: string): {
+  results: AssetSearchResult[];
+  isLoading: boolean;
+} {
   const [results, setResults] = useState<AssetSearchResult[]>([]);
   const [isLoading, setIsLoading] = useState(false);
 

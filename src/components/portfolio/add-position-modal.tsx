@@ -71,6 +71,7 @@ export function AddPositionModal() {
   const editingSymbol = usePortfolioStore((state) => state.editingSymbol);
   const presetSymbol = usePortfolioStore((state) => state.presetSymbol);
   const holdings = usePortfolioStore((state) => state.holdings);
+  const activePortfolioId = usePortfolioStore((state) => state.activePortfolioId);
   const closeModal = usePortfolioStore((state) => state.closeModal);
   const saveHolding = usePortfolioStore((state) => state.saveHolding);
 
@@ -146,27 +147,24 @@ export function AddPositionModal() {
   function handleSubmit(event: FormEvent) {
     event.preventDefault();
     if (!resolvedAsset || !isValid) return;
+    if (!activePortfolioId) {
+      toast.error("No portfolio selected.");
+      return;
+    }
 
     const currentPrice = editingHolding?.currentPrice ?? buyPriceValue;
-    const holding = buildHolding({
-      symbol,
-      name: resolvedAsset.name,
-      shares: sharesValue,
-      avgPrice: buyPriceValue,
-      currentPrice,
-      currency: resolvedAsset.currency,
-      assetType: resolvedAsset.assetType,
-    });
 
     startTransition(async () => {
       const result = await savePosition({
-        symbol: holding.symbol,
-        name: holding.name,
-        assetType: holding.assetType,
-        quantity: holding.shares,
-        purchasePrice: holding.avgPrice,
-        currentPrice: holding.currentPrice,
-        currency: holding.currency,
+        portfolioId: activePortfolioId,
+        symbol,
+        name: resolvedAsset.name,
+        assetType: resolvedAsset.assetType,
+        quantity: sharesValue,
+        purchasePrice: buyPriceValue,
+        currentPrice,
+        currency: resolvedAsset.currency,
+        mode: isEditMode ? "edit" : "buy",
       });
 
       if ("error" in result) {
@@ -174,10 +172,26 @@ export function AddPositionModal() {
         return;
       }
 
-      saveHolding(holding);
-      toast.success(isEditMode ? `${holding.symbol} position updated` : `${holding.symbol} position added`, {
-        description: `${holding.shares} shares @ ${formatCurrency(holding.avgPrice, { currency: holding.currency })}`,
+      // `quantity`/`purchasePrice` reflect what the server actually stored
+      // — for a "buy" of a symbol already held, that's the merged
+      // weighted-average, not just what was typed into this form.
+      const holding = buildHolding({
+        symbol,
+        name: resolvedAsset.name,
+        shares: result.quantity,
+        avgPrice: result.purchasePrice,
+        currentPrice,
+        currency: resolvedAsset.currency,
+        assetType: resolvedAsset.assetType,
       });
+
+      saveHolding(holding);
+      toast.success(
+        isEditMode ? `${holding.symbol} position updated` : `${holding.symbol} position added`,
+        {
+          description: `${holding.shares} shares @ ${formatCurrency(holding.avgPrice, { currency: holding.currency })}`,
+        },
+      );
       closeModal();
     });
   }

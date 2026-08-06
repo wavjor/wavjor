@@ -1,11 +1,10 @@
 "use client";
 
-import { useEffect, useId, useRef, useState, type CSSProperties } from "react";
+import { useEffect, useId, useState, type CSSProperties } from "react";
 import {
   AlertTriangle,
   BrainCircuit,
   Check,
-  Clock,
   Gauge,
   Newspaper,
   Sparkles,
@@ -15,12 +14,9 @@ import {
 import { ExpandableSearch } from "@/components/search/expandable-search";
 import { cn } from "@/lib/utils";
 import {
-  mockAiActivity,
-  mockAiActivityTasks,
   mockAiBriefLines,
   mockAiIntelligenceFragments,
   mockAiOperatingCenter,
-  mockAiStatusRotation,
   type MarketSentiment,
 } from "@/lib/mock-dashboard-data";
 
@@ -29,57 +25,6 @@ const OUTLOOK_LABEL: Record<MarketSentiment, string> = {
   neutral: "Neutral",
   bearish: "Bearish",
 };
-
-function useRotatingIndex(length: number, intervalMs: number) {
-  const [index, setIndex] = useState(0);
-  useEffect(() => {
-    const id = setInterval(() => setIndex((current) => (current + 1) % length), intervalMs);
-    return () => clearInterval(id);
-  }, [length, intervalMs]);
-  return index;
-}
-
-function useLiveAgo(startSeconds: number) {
-  const [seconds, setSeconds] = useState(startSeconds);
-  useEffect(() => {
-    const id = setInterval(() => setSeconds((current) => current + 1), 1000);
-    return () => clearInterval(id);
-  }, []);
-  return seconds < 60 ? `${seconds} sec ago` : `${Math.floor(seconds / 60)} min ago`;
-}
-
-function usePrefersReducedMotion() {
-  const [reduced, setReduced] = useState(false);
-  useEffect(() => {
-    const query = window.matchMedia("(prefers-reduced-motion: reduce)");
-    setReduced(query.matches);
-    const handler = (event: MediaQueryListEvent) => setReduced(event.matches);
-    query.addEventListener("change", handler);
-    return () => query.removeEventListener("change", handler);
-  }, []);
-  return reduced;
-}
-
-function useCountUp(target: number, durationMs: number) {
-  const [value, setValue] = useState(0);
-  useEffect(() => {
-    if (durationMs <= 0) {
-      setValue(target);
-      return;
-    }
-    let raf = 0;
-    const start = performance.now();
-    function tick(now: number) {
-      const progress = Math.min((now - start) / durationMs, 1);
-      const eased = 1 - (1 - progress) ** 3;
-      setValue(Math.round(target * eased));
-      if (progress < 1) raf = requestAnimationFrame(tick);
-    }
-    raf = requestAnimationFrame(tick);
-    return () => cancelAnimationFrame(raf);
-  }, [target, durationMs]);
-  return value;
-}
 
 type Fragment = {
   id: number;
@@ -131,12 +76,15 @@ function BackgroundIntelligence({ pool }: { pool: string[] }) {
   }, [fragments]);
 
   return (
-    <div aria-hidden="true" className="pointer-events-none absolute inset-0 overflow-hidden rounded-3xl">
+    <div
+      aria-hidden="true"
+      className="pointer-events-none absolute inset-0 overflow-hidden rounded-3xl"
+    >
       {fragments?.map((fragment) => (
         <span
           key={fragment.id}
           className={cn(
-            "animate-drift-slow absolute text-xs font-medium whitespace-nowrap text-foreground blur-[20px] transition-opacity ease-out",
+            "animate-drift-slow text-foreground absolute text-xs font-medium whitespace-nowrap blur-[20px] transition-opacity ease-out",
             visible ? "opacity-[0.11] duration-[1400ms]" : "opacity-0 duration-0",
           )}
           style={
@@ -157,7 +105,13 @@ function BackgroundIntelligence({ pool }: { pool: string[] }) {
   );
 }
 
-function AIStatusWidget({ rotationIndex }: { rotationIndex: number }) {
+/**
+ * Honest availability signal, not a fake "currently scanning" claim: Ask
+ * Wavjor (the real, OpenAI-backed panel further down this page) is genuinely
+ * available whenever this renders — that's the one state this widget can
+ * actually vouch for, so that's all it says.
+ */
+function AIStatusWidget() {
   return (
     <div className="border-border/50 bg-card/50 absolute top-4 right-4 z-10 flex flex-col items-end gap-1 rounded-2xl border px-4 py-2.5 text-right backdrop-blur-md sm:top-6 sm:right-6">
       <span className="inline-flex items-center gap-1.5 text-xs font-semibold">
@@ -168,15 +122,9 @@ function AIStatusWidget({ rotationIndex }: { rotationIndex: number }) {
           />
           <span className="bg-gain relative inline-flex size-2 rounded-full" />
         </span>
-        AI Active
+        Wavjor AI
       </span>
-      <span className="text-muted-foreground text-[11px]">Live Intelligence Engine</span>
-      <span
-        key={rotationIndex}
-        className="animate-in fade-in text-primary/80 text-[11px] font-medium duration-700"
-      >
-        {mockAiStatusRotation[rotationIndex]}
-      </span>
+      <span className="text-muted-foreground text-[11px]">Ready to help</span>
     </div>
   );
 }
@@ -204,37 +152,24 @@ function ConclusionPill({
 
 /**
  * The Hero's visual anchor. Draws once on mount (stroke-dashoffset, no
- * replay), then gets a brief, opacity-only "still thinking" pulse whenever
- * `pulseSignal` changes (wired to the Activity Panel's rotating Current
- * Task) — deliberately not a `key` remount, so the drawn ring never resets.
+ * replay) — deliberately not a `key` remount, so the drawn ring never
+ * resets.
  */
-function ConfidenceRing({ value, pulseSignal }: { value: number; pulseSignal: number }) {
+function ConfidenceRing({ value }: { value: number }) {
   const gradientId = useId();
   const [drawn, setDrawn] = useState(false);
-  const [pulsing, setPulsing] = useState(false);
-  const isFirstSignal = useRef(true);
 
   useEffect(() => {
     const id = requestAnimationFrame(() => setDrawn(true));
     return () => cancelAnimationFrame(id);
   }, []);
 
-  useEffect(() => {
-    if (isFirstSignal.current) {
-      isFirstSignal.current = false;
-      return;
-    }
-    setPulsing(true);
-    const timeout = setTimeout(() => setPulsing(false), 800);
-    return () => clearTimeout(timeout);
-  }, [pulseSignal]);
-
   const radius = 26;
   const circumference = 2 * Math.PI * radius;
   const offset = circumference * (1 - (drawn ? value : 0) / 100);
 
   return (
-    <div className={cn("relative flex size-16 shrink-0 items-center justify-center", pulsing && "animate-confidence-pulse")}>
+    <div className="relative flex size-16 shrink-0 items-center justify-center">
       <span aria-hidden="true" className="bg-gold/10 absolute inset-0 rounded-full blur-xl" />
       <svg
         viewBox="0 0 64 64"
@@ -260,7 +195,7 @@ function ConfidenceRing({ value, pulseSignal }: { value: number; pulseSignal: nu
           style={{ strokeDasharray: circumference, strokeDashoffset: offset }}
         />
       </svg>
-      <span className="absolute text-sm font-semibold tabular-nums text-[color-mix(in_oklch,var(--gold)_85%,var(--muted-foreground)_15%)] drop-shadow-[0_0_15px_color-mix(in_oklch,var(--gold)_45%,transparent)]">
+      <span className="absolute text-sm font-semibold text-[color-mix(in_oklch,var(--gold)_85%,var(--muted-foreground)_15%)] tabular-nums drop-shadow-[0_0_15px_color-mix(in_oklch,var(--gold)_45%,transparent)]">
         {value}%
       </span>
     </div>
@@ -284,95 +219,38 @@ function CapabilityIndicator({
   );
 }
 
-function AIActivityPanel({
-  taskIndex,
-  updatedAgo,
-  marketsScanned,
-  newsProcessed,
-  signalsGenerated,
-  portfolioEvaluated,
-}: {
-  taskIndex: number;
-  updatedAgo: string;
-  marketsScanned: number;
-  newsProcessed: number;
-  signalsGenerated: number;
-  portfolioEvaluated: number;
-}) {
-  const metrics = [
-    { label: "Markets Scanned", value: marketsScanned },
-    { label: "News Processed", value: newsProcessed },
-    { label: "Signals Generated", value: signalsGenerated },
-    { label: "Portfolio Evaluated", value: portfolioEvaluated },
-  ];
-
-  return (
-    <div className="absolute top-28 -right-3 z-20 hidden w-60 lg:block xl:-right-8">
-      <div className="border-border/60 bg-card/70 relative overflow-hidden rounded-2xl border p-5 shadow-[0_3px_14px_-2px_rgba(0,0,0,0.5),0_36px_72px_-24px_rgba(0,0,0,0.6)] backdrop-blur-2xl">
-        <div
-          aria-hidden="true"
-          className="via-foreground/30 pointer-events-none absolute inset-x-0 top-0 h-px bg-linear-to-r from-transparent to-transparent"
-        />
-        <p className="font-heading text-[15px] font-bold tracking-tight">AI Activity</p>
-        <dl className="mt-3.5 flex flex-col gap-2.5">
-          {metrics.map((metric) => (
-            <div key={metric.label} className="flex items-center justify-between text-xs">
-              <dt className="text-muted-foreground">{metric.label}</dt>
-              <dd className="font-bold tabular-nums">{metric.value.toLocaleString()}</dd>
-            </div>
-          ))}
-        </dl>
-        <div className="border-border/50 mt-3.5 border-t pt-3">
-          <p className="text-muted-foreground text-[10px] font-semibold tracking-wide uppercase">
-            Current Task
-          </p>
-          <p
-            key={taskIndex}
-            className="animate-in fade-in text-primary mt-1 text-sm font-semibold duration-700"
-          >
-            {mockAiActivityTasks[taskIndex]}
-          </p>
-        </div>
-        <p className="text-muted-foreground mt-3 text-[10px]">Updated {updatedAgo}</p>
-      </div>
-    </div>
-  );
-}
-
 /**
  * The dashboard Hero, reimagined as an AI Operating Center rather than a
- * search-first SaaS hero: a compact (~460px), always-alive composition that
- * communicates the AI has already been working before the user arrived.
- * Client-only because the living status, ambient background, and Activity
- * Panel all depend on rotation/ticking/count-up state — page.tsx stays a
- * server component and just renders this as a leaf.
+ * search-first SaaS hero: a compact, always-alive composition anchored by
+ * the real Ask Wavjor entry point. Client-only because the ambient
+ * background depends on client-only randomization — page.tsx stays a server
+ * component and just renders this as a leaf.
+ *
+ * Deliberately does NOT show live-looking telemetry (scan counts, "updated
+ * N sec ago" clocks, a rotating "currently doing X" status) — none of that
+ * was ever backed by a real system, and showing fabricated numbers next to
+ * genuinely real data elsewhere on this dashboard risked users trusting it
+ * as if it were real. See `mockAiOperatingCenter`'s remaining fields
+ * (outlook/confidence/opportunities/risks) for the illustrative summary
+ * pills that are still mock — those are labeled and scoped separately, not
+ * touched by this pass.
  */
 export function AIOperatingCenter() {
-  const statusIndex = useRotatingIndex(mockAiStatusRotation.length, 4500);
-  const taskIndex = useRotatingIndex(mockAiActivityTasks.length, 5000);
-  const heroUpdatedAgo = useLiveAgo(24);
-  const activityUpdatedAgo = useLiveAgo(18);
-  const reducedMotion = usePrefersReducedMotion();
-  const countUpDuration = reducedMotion ? 0 : 1400;
-
-  const marketsScanned = useCountUp(mockAiActivity.marketsScanned, countUpDuration);
-  const newsProcessed = useCountUp(mockAiActivity.newsProcessed, countUpDuration);
-  const signalsGenerated = useCountUp(mockAiActivity.signalsGenerated, countUpDuration);
-  const portfolioEvaluated = useCountUp(mockAiActivity.portfolioEvaluated, countUpDuration);
-
   return (
     <section
       aria-label="AI Operating Center"
-      className="border-border/40 bg-card/40 shadow-elevation-md relative isolate mx-auto w-full max-w-5xl overflow-visible rounded-3xl border px-4 py-10 backdrop-blur-xl sm:px-8 lg:py-12"
+      className="border-border/40 bg-card/40 relative isolate mx-auto w-full max-w-5xl overflow-visible rounded-3xl border px-4 py-10 shadow-md backdrop-blur-xl sm:px-8 lg:py-12"
     >
       <BackgroundIntelligence pool={mockAiIntelligenceFragments} />
-      <AIStatusWidget rotationIndex={statusIndex} />
+      <AIStatusWidget />
 
       <div
         style={{ animationDelay: "260ms" }}
         className="animate-in fade-in slide-in-from-bottom-1 relative z-10 flex flex-col items-center gap-4 pt-10 text-center duration-1000 sm:pt-6"
       >
-        <h1 className="font-heading text-3xl font-semibold sm:text-4xl">Today&apos;s Intelligence</h1>
+        <h1 className="font-heading text-3xl font-semibold sm:text-4xl">
+          Today&apos;s Intelligence
+        </h1>
         <p className="text-muted-foreground max-w-md text-sm text-balance">
           We&apos;ve already analyzed today&apos;s markets and prepared your investment briefing.
         </p>
@@ -387,14 +265,14 @@ export function AIOperatingCenter() {
             </p>
           </div>
           <div className="flex flex-col items-center gap-1">
-            <ConfidenceRing value={mockAiOperatingCenter.confidenceScore} pulseSignal={taskIndex} />
+            <ConfidenceRing value={mockAiOperatingCenter.confidenceScore} />
             <span className="text-muted-foreground text-[10px] font-medium tracking-wide uppercase">
               AI Confidence
             </span>
           </div>
         </div>
 
-        <div className="mt-1 w-full max-w-lg opacity-85 transition-opacity duration-500 hover:opacity-100 focus-within:opacity-100">
+        <div className="mt-1 w-full max-w-lg opacity-85 transition-opacity duration-500 focus-within:opacity-100 hover:opacity-100">
           <ExpandableSearch
             icon={Sparkles}
             placeholder="Ask Wavjor AI about any stock, crypto, ETF or market..."
@@ -413,7 +291,6 @@ export function AIOperatingCenter() {
             label="Confidence"
             value={`${mockAiOperatingCenter.confidenceScore}%`}
           />
-          <ConclusionPill icon={Clock} label="Updated" value={heroUpdatedAgo} />
         </div>
 
         <div className="flex flex-wrap items-center justify-center gap-2">
@@ -431,15 +308,6 @@ export function AIOperatingCenter() {
           </CapabilityIndicator>
         </div>
       </div>
-
-      <AIActivityPanel
-        taskIndex={taskIndex}
-        updatedAgo={activityUpdatedAgo}
-        marketsScanned={marketsScanned}
-        newsProcessed={newsProcessed}
-        signalsGenerated={signalsGenerated}
-        portfolioEvaluated={portfolioEvaluated}
-      />
     </section>
   );
 }

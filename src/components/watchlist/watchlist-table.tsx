@@ -11,7 +11,14 @@ import { buttonVariants } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { EmptyState } from "@/components/ui/empty-state";
 import { Skeleton } from "@/components/ui/skeleton";
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/components/ui/table";
 import { cn, formatCurrency, formatPercent } from "@/lib/utils";
 import type { MarketQuote, MarketSentiment } from "@/lib/market-data";
 import { useWatchlistStore } from "@/stores/watchlist-store";
@@ -152,7 +159,9 @@ export function WatchlistTable() {
                     >
                       <TableCell className="max-w-32 sm:max-w-none">
                         <p className="truncate text-sm font-semibold">{symbol}</p>
-                        <p className="text-muted-foreground truncate text-xs">{quote?.name ?? "—"}</p>
+                        <p className="text-muted-foreground truncate text-xs">
+                          {quote?.name ?? "—"}
+                        </p>
                       </TableCell>
                       <TableCell className="text-right font-medium">
                         {quote ? formatCurrency(quote.price, { currency: quote.currency }) : "—"}

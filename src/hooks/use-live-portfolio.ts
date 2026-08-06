@@ -85,10 +85,7 @@ export function useLivePortfolio(): {
     [storedHoldings, quotes],
   );
 
-  const exchangeRates = useMemo(
-    () => ({ TRY: quotes.USDTRY?.price ?? FALLBACK_USDTRY }),
-    [quotes],
-  );
+  const exchangeRates = useMemo(() => ({ TRY: quotes.USDTRY?.price ?? FALLBACK_USDTRY }), [quotes]);
 
   const metrics = useMemo(
     () => computePortfolioMetrics(holdings, cashBalance, exchangeRates),

@@ -2,16 +2,21 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { toast } from "sonner";
-import { ArrowRight, Layers, Pencil, Trash2 } from "lucide-react";
+import { ArrowRight, Coins, Layers, Pencil, Trash2 } from "lucide-react";
 import { buttonVariants } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { EmptyState } from "@/components/ui/empty-state";
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/components/ui/table";
 import { cn, formatCurrency, formatPercent } from "@/lib/utils";
 import { usePortfolioStore } from "@/stores/portfolio-store";
 import { useLivePortfolio } from "@/hooks/use-live-portfolio";
-import { removePosition } from "@/features/portfolio/actions";
 import type { PortfolioHolding } from "@/lib/mock-portfolio-data";
 
 function formatShares(shares: number) {
@@ -29,7 +34,8 @@ export function HoldingsTable() {
   const router = useRouter();
   const { holdings, metrics, exchangeRates } = useLivePortfolio();
   const openEditModal = usePortfolioStore((state) => state.openEditModal);
-  const removeHolding = usePortfolioStore((state) => state.removeHolding);
+  const openSellModal = usePortfolioStore((state) => state.openSellModal);
+  const openRemoveConfirm = usePortfolioStore((state) => state.openRemoveConfirm);
   const { totalBalance } = metrics;
 
   function usdValue(holding: PortfolioHolding) {
@@ -37,16 +43,6 @@ export function HoldingsTable() {
     if (holding.currency === "USD") return nativeValue;
     const rate = exchangeRates[holding.currency];
     return rate ? nativeValue / rate : nativeValue;
-  }
-
-  async function handleRemove(holding: PortfolioHolding) {
-    const result = await removePosition({ symbol: holding.symbol });
-    if ("error" in result) {
-      toast.error(result.error);
-      return;
-    }
-    removeHolding(holding.symbol);
-    toast.success(`${holding.symbol} position removed`);
   }
 
   return (
@@ -107,7 +103,10 @@ export function HoldingsTable() {
                       {formatPercent(holding.totalReturnPercent)})
                     </TableCell>
                     <TableCell className="text-muted-foreground hidden text-right md:table-cell">
-                      {totalBalance > 0 ? ((usdValue(holding) / totalBalance) * 100).toFixed(1) : "0.0"}%
+                      {totalBalance > 0
+                        ? ((usdValue(holding) / totalBalance) * 100).toFixed(1)
+                        : "0.0"}
+                      %
                     </TableCell>
                     <TableCell className="text-right">
                       <div className="flex items-center justify-end gap-1">
@@ -126,7 +125,18 @@ export function HoldingsTable() {
                           type="button"
                           onClick={(event) => {
                             event.stopPropagation();
-                            handleRemove(holding);
+                            openSellModal(holding.symbol);
+                          }}
+                          aria-label={`Sell ${holding.symbol}`}
+                          className={buttonVariants({ variant: "ghost", size: "icon-sm" })}
+                        >
+                          <Coins className="size-3.5" aria-hidden="true" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={(event) => {
+                            event.stopPropagation();
+                            openRemoveConfirm(holding.symbol);
                           }}
                           aria-label={`Remove ${holding.symbol}`}
                           className={cn(

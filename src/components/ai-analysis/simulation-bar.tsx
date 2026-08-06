@@ -24,7 +24,10 @@ export function SimulationBar() {
   if (!simulation) return null;
 
   const realScore = computePortfolioMetrics(holdings, cashBalance).healthScore;
-  const simulatedScore = computePortfolioMetrics(simulation.simulatedHoldings, cashBalance).healthScore;
+  const simulatedScore = computePortfolioMetrics(
+    simulation.simulatedHoldings,
+    cashBalance,
+  ).healthScore;
   const delta = simulatedScore - realScore;
 
   function handleApply() {

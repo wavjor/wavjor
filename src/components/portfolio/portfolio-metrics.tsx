@@ -1,93 +1,49 @@
 "use client";
 
-import { useEffect, useState } from "react";
-import { HeartPulse, TrendingUp, Wallet } from "lucide-react";
+import { Layers, PiggyBank, TrendingUp, Wallet } from "lucide-react";
 import { StatCard } from "@/components/ui/stat-card";
 import { formatCurrency, formatPercent } from "@/lib/utils";
-import { mockPortfolioTrackerSummary } from "@/lib/mock-portfolio-data";
 import { useLivePortfolio } from "@/hooks/use-live-portfolio";
 
-/** A small, once-only drawn ring — local to this page, matching the same pattern used elsewhere (Hero, Portfolio Intelligence). */
-function HealthRing({ value }: { value: number }) {
-  const [drawn, setDrawn] = useState(false);
-  useEffect(() => {
-    const id = requestAnimationFrame(() => setDrawn(true));
-    return () => cancelAnimationFrame(id);
-  }, []);
-
-  const size = 36;
-  const strokeWidth = 4;
-  const radius = (size - strokeWidth * 2) / 2;
-  const circumference = 2 * Math.PI * radius;
-  const offset = circumference * (1 - (drawn ? value : 0) / 100);
-  const center = size / 2;
-
-  return (
-    <div
-      className="relative flex shrink-0 items-center justify-center"
-      style={{ width: size, height: size }}
-    >
-      <svg
-        viewBox={`0 0 ${size} ${size}`}
-        className="-rotate-90"
-        style={{ width: size, height: size }}
-        aria-hidden="true"
-      >
-        <circle cx={center} cy={center} r={radius} strokeWidth={strokeWidth} className="stroke-border/40 fill-none" />
-        <circle
-          cx={center}
-          cy={center}
-          r={radius}
-          strokeWidth={strokeWidth}
-          strokeLinecap="round"
-          className="stroke-gain fill-none transition-[stroke-dashoffset] duration-1000 ease-out"
-          style={{ strokeDasharray: circumference, strokeDashoffset: offset }}
-        />
-      </svg>
-    </div>
-  );
-}
-
+/**
+ * Every value here comes straight from `computePortfolioMetrics()` (via
+ * `useLivePortfolio`) — no hardcoded/mock figures. There used to be a
+ * fourth "Day P&L" card backed by a static mock baseline (no historical
+ * price snapshots exist to compute a real one) — dropped rather than shown
+ * as if it were real; see the Portfolio page's honest "Performance" empty
+ * state for the same reasoning.
+ */
 export function PortfolioMetrics() {
-  const { metrics } = useLivePortfolio();
-
-  // Day P&L has no dynamic source — holdings only track current price, not
-  // yesterday's close, so it stays on the static mock baseline.
-  const dayPnl = mockPortfolioTrackerSummary;
-  const isDayPositive = dayPnl.dayPnlPercent >= 0;
-  const isTotalPositive = metrics.totalPnlPercent >= 0;
-  const cardClassName = "bg-card/70 shadow-md backdrop-blur-xl transition-shadow duration-300 hover:shadow-lg";
+  const { holdings, metrics } = useLivePortfolio();
+  const isPositive = metrics.totalPnlValue >= 0;
+  const cardClassName =
+    "bg-card/70 shadow-md backdrop-blur-xl transition-shadow duration-300 hover:shadow-lg";
 
   return (
-    <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+    <div className="grid grid-cols-2 gap-4 sm:grid-cols-4">
       <StatCard
-        label="Total balance"
+        label="Total value"
         value={formatCurrency(metrics.totalBalance)}
         icon={Wallet}
         className={cardClassName}
       />
       <StatCard
-        label="Day P&L"
-        value={formatCurrency(dayPnl.dayPnlValue)}
-        icon={TrendingUp}
-        delta={{ value: formatPercent(dayPnl.dayPnlPercent), direction: isDayPositive ? "up" : "down" }}
+        label="Total invested"
+        value={formatCurrency(metrics.totalCostBasis)}
+        icon={PiggyBank}
         className={cardClassName}
       />
       <StatCard
         label="Total P&L"
         value={formatCurrency(metrics.totalPnlValue)}
         icon={TrendingUp}
-        delta={{ value: formatPercent(metrics.totalPnlPercent), direction: isTotalPositive ? "up" : "down" }}
+        delta={{
+          value: formatPercent(metrics.totalPnlPercent),
+          direction: isPositive ? "up" : "down",
+        }}
         className={cardClassName}
       />
-      <StatCard
-        label="AI health score"
-        value={`${metrics.healthScore}/100`}
-        icon={HeartPulse}
-        className={cardClassName}
-      >
-        <HealthRing value={metrics.healthScore} />
-      </StatCard>
+      <StatCard label="Holdings" value={holdings.length} icon={Layers} className={cardClassName} />
     </div>
   );
 }

@@ -146,10 +146,6 @@ export const mockPortfolioSummary: PortfolioSummary = {
   ],
 };
 
-export type MarketStatus = "open" | "closed";
-
-export const mockMarketStatus: MarketStatus = "open";
-
 export type MarketSentiment = "bullish" | "neutral" | "bearish";
 export type RiskLevel = "low" | "moderate" | "elevated";
 
@@ -172,26 +168,10 @@ export const AI_DISCLAIMER =
   "AI-generated insight for informational purposes only — not financial advice.";
 
 /**
- * Data for the dashboard Hero's "AI Operating Center" — a living-status
- * composition, not a single insight card. Rotation arrays and the fragment
- * pool are content, not behavior: the consuming component owns timing.
+ * Data for the dashboard Hero's "AI Operating Center" background texture.
+ * Ambient sentiment/mood words only — never a specific fabricated metric or
+ * timestamp, since those get read as real telemetry even at low opacity.
  */
-export const mockAiStatusRotation: string[] = [
-  "Scanning Markets",
-  "Processing Earnings",
-  "Evaluating Portfolio",
-  "Generating Signals",
-  "Analyzing Macro Trends",
-];
-
-export const mockAiActivityTasks: string[] = [
-  "Processing Global Markets",
-  "Generating AI Signals",
-  "Evaluating Portfolio",
-  "Analyzing Macro Trends",
-];
-
-/** Ambient background fragments — never rendered as full sentences with UI chrome, just scattered low-opacity text. */
 export const mockAiIntelligenceFragments: string[] = [
   "Bullish • 94%",
   "Confidence 91%",
@@ -200,26 +180,11 @@ export const mockAiIntelligenceFragments: string[] = [
   "Macro Risk Low",
   "Revenue Revision ↑",
   "Institutional Buying",
-  "Updated 12 sec ago",
   "Risk Medium",
   "AI Report Ready",
   "Momentum Positive",
   "News Summarized",
 ];
-
-export type AIActivityMetrics = {
-  marketsScanned: number;
-  newsProcessed: number;
-  signalsGenerated: number;
-  portfolioEvaluated: number;
-};
-
-export const mockAiActivity: AIActivityMetrics = {
-  marketsScanned: 3842,
-  newsProcessed: 417,
-  signalsGenerated: 28,
-  portfolioEvaluated: 1,
-};
 
 export type AIOperatingCenterSummary = {
   outlook: MarketSentiment;

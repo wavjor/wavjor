@@ -97,7 +97,9 @@ export function SignalDetailModal({
 
         <div className="border-border/50 bg-muted/30 flex items-center justify-between rounded-xl border p-3">
           <div className="flex flex-col gap-0.5">
-            <p className="text-muted-foreground text-xs font-semibold tracking-wide uppercase">Score impact</p>
+            <p className="text-muted-foreground text-xs font-semibold tracking-wide uppercase">
+              Score impact
+            </p>
             <div className="flex items-center gap-2 text-sm font-semibold tabular-nums">
               <span>{healthScore}</span>
               <ArrowRight className="text-muted-foreground size-3.5" aria-hidden="true" />

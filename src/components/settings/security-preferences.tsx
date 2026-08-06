@@ -95,7 +95,11 @@ export function SecurityPreferences({
     });
     if (!ok) return;
     setTriggers(nextTriggers);
-    toast.success(checked ? `${id === "ai-signal" ? "AI signal" : id} alerts enabled.` : "Alert category disabled.");
+    toast.success(
+      checked
+        ? `${id === "ai-signal" ? "AI signal" : id} alerts enabled.`
+        : "Alert category disabled.",
+    );
   }
 
   return (

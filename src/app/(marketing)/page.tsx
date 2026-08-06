@@ -66,16 +66,16 @@ export default function MarketingPage() {
             <div className="group relative">
               <span
                 aria-hidden="true"
-                className="from-gold to-[color-mix(in_oklch,var(--gold)_80%,white)] animate-glow-pulse pointer-events-none absolute -inset-1 rounded-full bg-linear-to-r opacity-40 blur-md transition-opacity duration-500 group-hover:opacity-80"
+                className="from-gold animate-glow-pulse pointer-events-none absolute -inset-1 rounded-full bg-linear-to-r to-[color-mix(in_oklch,var(--gold)_80%,white)] opacity-40 blur-md transition-opacity duration-500 group-hover:opacity-80"
               />
               <Button
                 size="lg"
                 render={<Link href="/signup" />}
-                className="from-gold via-[color-mix(in_oklch,var(--gold)_85%,white)] to-gold text-gold-foreground relative overflow-hidden bg-linear-to-r font-semibold shadow-lg transition-transform duration-300 hover:scale-[1.03] active:scale-[0.98]"
+                className="from-gold to-gold text-gold-foreground relative overflow-hidden bg-linear-to-r via-[color-mix(in_oklch,var(--gold)_85%,white)] font-semibold shadow-lg transition-transform duration-300 hover:scale-[1.03] active:scale-[0.98]"
               >
                 <span
                   aria-hidden="true"
-                  className="animate-shimmer-sweep via-white/50 pointer-events-none absolute inset-y-0 left-0 w-1/3 bg-linear-to-r from-transparent to-transparent"
+                  className="animate-shimmer-sweep pointer-events-none absolute inset-y-0 left-0 w-1/3 bg-linear-to-r from-transparent via-white/50 to-transparent"
                 />
                 <span className="relative">Get Early Access</span>
               </Button>
@@ -102,7 +102,9 @@ export default function MarketingPage() {
 
       <section id="pricing" className="mx-auto w-full max-w-5xl px-6 pb-24">
         <div className="mb-10 flex flex-col items-center gap-2 text-center">
-          <p className="text-muted-foreground text-xs font-medium tracking-widest uppercase">Pricing</p>
+          <p className="text-muted-foreground text-xs font-medium tracking-widest uppercase">
+            Pricing
+          </p>
           <h2 className={cn("font-heading text-3xl font-bold", GRADIENT_HEADING)}>
             Start free, upgrade for the AI engine
           </h2>
@@ -121,7 +123,10 @@ export default function MarketingPage() {
               <CardContent className="flex flex-col gap-4">
                 <ul className="flex flex-col gap-2">
                   {STANDARD_FEATURES.map((feature) => (
-                    <li key={feature} className="text-muted-foreground flex items-center gap-2 text-sm">
+                    <li
+                      key={feature}
+                      className="text-muted-foreground flex items-center gap-2 text-sm"
+                    >
                       <Check className="text-gain size-4 shrink-0" aria-hidden="true" />
                       {feature}
                     </li>
@@ -135,7 +140,7 @@ export default function MarketingPage() {
           </RevealOnScroll>
 
           <RevealOnScroll delay={150}>
-            <Card className="ring-gold/40 bg-linear-to-br from-gold/[0.06] via-card to-card relative shadow-lg ring-2">
+            <Card className="ring-gold/40 from-gold/[0.06] via-card to-card relative bg-linear-to-br shadow-lg ring-2">
               <Badge variant="ai" className="absolute -top-3 left-1/2 -translate-x-1/2">
                 Recommended
               </Badge>

@@ -4,24 +4,41 @@ import { resolveSession } from "@/lib/session";
 import { AppSidebar } from "@/components/layout/app-sidebar";
 import { AppTopbar } from "@/components/layout/app-topbar";
 import { AddPositionModal } from "@/components/portfolio/add-position-modal";
+import { SellPositionModal } from "@/components/portfolio/sell-position-modal";
+import { RemovePositionDialog } from "@/components/portfolio/remove-position-dialog";
 import { AppDataHydrator } from "@/components/layout/app-data-hydrator";
 import { buildHolding, mockHoldings, type PortfolioHolding } from "@/lib/mock-portfolio-data";
 import { formatRelativeTime } from "@/lib/utils";
 import { mockAlertRules, type AlertRule } from "@/lib/mock-alerts-data";
+import { mockNotifications, type AppNotification } from "@/lib/mock-notifications-data";
+import type { PortfolioSummary } from "@/stores/portfolio-store";
 
 const DEV_PREVIEW_WATCHLIST = ["NVDA", "BTC", "AAPL"];
 
 export default async function AppLayout({ children }: { children: React.ReactNode }) {
-  const { email, holdings, cashBalance, watchlistSymbols, alertRules, isPreview, isAdmin } =
-    await loadShellData();
+  const {
+    email,
+    holdings,
+    cashBalance,
+    portfolios,
+    activePortfolioId,
+    watchlistSymbols,
+    alertRules,
+    notifications,
+    isPreview,
+    isAdmin,
+  } = await loadShellData();
 
   return (
     <div className="flex min-h-svh">
       <AppDataHydrator
         holdings={holdings}
         cashBalance={cashBalance}
+        portfolios={portfolios}
+        activePortfolioId={activePortfolioId}
         watchlistSymbols={watchlistSymbols}
         alertRules={alertRules}
+        notifications={notifications}
       />
       <AppSidebar isAdmin={isAdmin} />
       <div className="flex min-w-0 flex-1 flex-col">
@@ -29,26 +46,30 @@ export default async function AppLayout({ children }: { children: React.ReactNod
         <main className="flex-1 overflow-y-auto p-4 md:p-6">{children}</main>
       </div>
       <AddPositionModal />
+      <SellPositionModal />
+      <RemovePositionDialog />
     </div>
   );
 }
 
 /**
  * One combined fetch for the whole authenticated shell: the signed-in
- * user's email (topbar) plus their real portfolio/watchlist/alerts (hydrates
- * the three Zustand stores so every page under the shell sees the same real
- * data instead of each one fetching independently). A real session always
- * wins — dev-preview's demo data only shows up when `resolveSession()`
- * finds no real user at all (see `lib/session.ts`).
+ * user's email (topbar) plus their real portfolio/watchlist/alerts/
+ * notifications (hydrates the Zustand stores so every page under the shell
+ * sees the same real data instead of each one fetching independently). A
+ * real session always wins — dev-preview's demo data only shows up when
+ * `resolveSession()` finds no real user at all (see `lib/session.ts`).
  */
 async function loadShellData(): Promise<{
   email: string;
   holdings: PortfolioHolding[];
   cashBalance: number;
+  portfolios: PortfolioSummary[];
+  activePortfolioId: string | null;
   watchlistSymbols: string[];
   alertRules: AlertRule[];
+  notifications: AppNotification[];
   isPreview: boolean;
-  /** Drives the sidebar's "Admin Panel" link — real `profiles.admin_role IN ('admin', 'super_admin')` check, never true for the dev-preview demo user (no real profile row). */
   isAdmin: boolean;
 }> {
   const { user, isPreview, supabase } = await resolveSession();
@@ -58,8 +79,13 @@ async function loadShellData(): Promise<{
       email: DEV_PREVIEW_USER.email,
       holdings: mockHoldings,
       cashBalance: 6242.5,
+      portfolios: [
+        { id: "preview", name: "Main Portfolio", description: null, cashBalance: 6242.5 },
+      ],
+      activePortfolioId: "preview",
       watchlistSymbols: DEV_PREVIEW_WATCHLIST,
       alertRules: mockAlertRules,
+      notifications: mockNotifications,
       isPreview: true,
       isAdmin: false,
     };
@@ -72,24 +98,58 @@ async function loadShellData(): Promise<{
     redirect("/login");
   }
 
-  const [{ data: portfolio }, { data: watchlistRows }, { data: alertRows }, { data: profile }] =
-    await Promise.all([
-      supabase.from("portfolios").select("id, cash_balance").eq("user_id", user.id).maybeSingle(),
-      supabase.from("watchlist_items").select("symbol").eq("user_id", user.id),
-      supabase.from("alert_rules").select("*").eq("user_id", user.id),
-      supabase.from("profiles").select("admin_role").eq("id", user.id).maybeSingle(),
-    ]);
+  const [
+    { data: portfolioRows },
+    { data: watchlistRows },
+    { data: alertRows },
+    { data: notificationRows },
+    { data: profile },
+  ] = await Promise.all([
+    supabase
+      .from("portfolios")
+      .select("id, name, description, cash_balance")
+      .eq("user_id", user.id)
+      .order("created_at", { ascending: true }),
+    supabase.from("watchlist_items").select("symbol").eq("user_id", user.id),
+    supabase.from("alert_rules").select("*").eq("user_id", user.id),
+    supabase
+      .from("notifications")
+      .select("*")
+      .eq("user_id", user.id)
+      .order("created_at", { ascending: false })
+      .limit(50),
+    supabase
+      .from("profiles")
+      .select("admin_role, onboarding_complete")
+      .eq("id", user.id)
+      .maybeSingle(),
+  ]);
   const isAdmin = profile?.admin_role === "admin" || profile?.admin_role === "super_admin";
+
+  // Belt and suspenders, same as the !user check above: middleware already
+  // bounces an incomplete-onboarding user to /onboarding, but this shell
+  // renders authenticated app UI and shouldn't trust that alone.
+  if (!profile?.onboarding_complete) {
+    redirect("/onboarding");
+  }
+
+  const portfolios: PortfolioSummary[] = (portfolioRows ?? []).map((row) => ({
+    id: row.id,
+    name: row.name,
+    description: row.description,
+    cashBalance: Number(row.cash_balance),
+  }));
+  const activePortfolio = portfolios[0] ?? null;
 
   let holdings: PortfolioHolding[] = [];
   let cashBalance = 0;
 
-  if (portfolio) {
-    cashBalance = Number(portfolio.cash_balance);
+  if (activePortfolio) {
+    cashBalance = activePortfolio.cashBalance;
     const { data: holdingRows } = await supabase
       .from("portfolio_holdings")
       .select("*")
-      .eq("portfolio_id", portfolio.id);
+      .eq("portfolio_id", activePortfolio.id);
 
     holdings = (holdingRows ?? []).map((row) =>
       buildHolding({
@@ -116,14 +176,34 @@ async function loadShellData(): Promise<{
     lastTriggered: row.last_triggered_at ? formatRelativeTime(row.last_triggered_at) : null,
     triggeredToday: row.triggered_today,
     isAiGenerated: row.is_ai_generated,
+    createdAt: row.created_at,
+    symbol: row.symbol,
+    alertType: row.alert_type,
+    targetValue: row.target_value === null ? null : Number(row.target_value),
+    alertName: row.alert_name,
+    conditionMet: row.condition_met,
+  }));
+
+  const notifications: AppNotification[] = (notificationRows ?? []).map((row) => ({
+    id: row.id,
+    type: row.type,
+    title: row.title,
+    message: row.message,
+    symbol: row.symbol,
+    alertRuleId: row.alert_rule_id,
+    read: row.read,
+    createdAt: row.created_at,
   }));
 
   return {
     email: user.email ?? "",
     holdings,
     cashBalance,
+    portfolios,
+    activePortfolioId: activePortfolio?.id ?? null,
     watchlistSymbols,
     alertRules,
+    notifications,
     isPreview: false,
     isAdmin,
   };

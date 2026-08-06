@@ -21,14 +21,23 @@ function AIEngineVisual() {
         className="relative flex shrink-0 items-center justify-center"
         style={{ width: GAUGE_SIZE, height: GAUGE_SIZE }}
       >
-        <span aria-hidden="true" className="bg-gold/20 animate-glow-pulse absolute inset-0 rounded-full blur-xl" />
+        <span
+          aria-hidden="true"
+          className="bg-gold/20 animate-glow-pulse absolute inset-0 rounded-full blur-xl"
+        />
         <svg
           viewBox={`0 0 ${GAUGE_SIZE} ${GAUGE_SIZE}`}
           className="relative -rotate-90"
           style={{ width: GAUGE_SIZE, height: GAUGE_SIZE }}
           aria-hidden="true"
         >
-          <circle cx={CENTER} cy={CENTER} r={RADIUS} strokeWidth={STROKE_WIDTH} className="stroke-border/30 fill-none" />
+          <circle
+            cx={CENTER}
+            cy={CENTER}
+            r={RADIUS}
+            strokeWidth={STROKE_WIDTH}
+            className="stroke-border/30 fill-none"
+          />
           <circle
             cx={CENTER}
             cy={CENTER}
@@ -98,9 +107,12 @@ function StressTestVisual() {
 
 function SmartAlertsVisual() {
   return (
-    <div className="border-gold/20 bg-linear-to-br from-gold/[0.08] via-card to-card flex items-center gap-3 rounded-xl border p-3">
+    <div className="border-gold/20 from-gold/[0.08] via-card to-card flex items-center gap-3 rounded-xl border bg-linear-to-br p-3">
       <span className="relative flex size-8 shrink-0 items-center justify-center">
-        <span aria-hidden="true" className="bg-gold/25 animate-glow-pulse absolute inset-0 rounded-full blur-md" />
+        <span
+          aria-hidden="true"
+          className="bg-gold/25 animate-glow-pulse absolute inset-0 rounded-full blur-md"
+        />
         <span className="bg-gold/15 text-gold shadow-glow relative flex size-8 items-center justify-center rounded-full">
           <Bell className="size-4" aria-hidden="true" />
         </span>
@@ -123,25 +135,29 @@ const FEATURES: Array<{
   {
     icon: BrainCircuit,
     title: "AI Portfolio Engine",
-    description: "Deep HHI concentration scoring and tactical rebalancing signals, continuously reading your portfolio.",
+    description:
+      "Deep HHI concentration scoring and tactical rebalancing signals, continuously reading your portfolio.",
     Visual: AIEngineVisual,
   },
   {
     icon: Layers,
     title: "Multi-Asset Sync",
-    description: "US equities, BIST, crypto, and commodities — tracked side by side under one roof.",
+    description:
+      "US equities, BIST, crypto, and commodities — tracked side by side under one roof.",
     Visual: MultiAssetVisual,
   },
   {
     icon: Flame,
     title: "Interactive Stress Testing",
-    description: "Run real-time \"what-if\" scenarios and see the exact dollar impact before it happens.",
+    description:
+      'Run real-time "what-if" scenarios and see the exact dollar impact before it happens.',
     Visual: StressTestVisual,
   },
   {
     icon: Bell,
     title: "Smart AI Alerts",
-    description: "AI-generated and custom rules, watching your portfolio and the market around the clock.",
+    description:
+      "AI-generated and custom rules, watching your portfolio and the market around the clock.",
     Visual: SmartAlertsVisual,
   },
 ];

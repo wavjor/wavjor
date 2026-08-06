@@ -66,7 +66,10 @@ function CommandDialog({
 
 function CommandInput({ className, ...props }: ComponentProps<typeof CommandPrimitive.Input>) {
   return (
-    <div data-slot="command-input-wrapper" className="border-border/60 flex h-12 items-center gap-2 border-b px-3">
+    <div
+      data-slot="command-input-wrapper"
+      className="border-border/60 flex h-12 items-center gap-2 border-b px-3"
+    >
       <SearchIcon className="text-muted-foreground size-4 shrink-0" aria-hidden="true" />
       <CommandPrimitive.Input
         data-slot="command-input"
@@ -110,7 +113,10 @@ function CommandGroup({ className, ...props }: ComponentProps<typeof CommandPrim
   );
 }
 
-function CommandSeparator({ className, ...props }: ComponentProps<typeof CommandPrimitive.Separator>) {
+function CommandSeparator({
+  className,
+  ...props
+}: ComponentProps<typeof CommandPrimitive.Separator>) {
   return (
     <CommandPrimitive.Separator
       data-slot="command-separator"
@@ -137,7 +143,10 @@ function CommandShortcut({ className, ...props }: ComponentProps<"span">) {
   return (
     <span
       data-slot="command-shortcut"
-      className={cn("text-muted-foreground ml-auto text-[10px] tracking-widest uppercase", className)}
+      className={cn(
+        "text-muted-foreground ml-auto text-[10px] tracking-widest uppercase",
+        className,
+      )}
       {...props}
     />
   );

@@ -8,33 +8,34 @@ import { cn } from "@/lib/utils";
 
 export type ExpandableSearchProps = {
   placeholder?: string;
+  /** Only rendered if the caller supplies real data — no hardcoded fallback, so this never fabricates a "Recent Searches"/"Trending" list. */
   recentSearches?: string[];
   trending?: string[];
   footerHint?: string;
   className?: string;
   /** Leading icon — defaults to a search glyph, override for non-search framings (e.g. an AI command bar). */
   icon?: LucideIcon;
+  /** Fires on Enter. Optional — a caller with nowhere real to send the query can omit it, but then shouldn't promise "Press Enter to..." in `footerHint`. */
+  onSubmit?: (query: string) => void;
 };
 
-const DEFAULT_RECENT_SEARCHES = ["Apple", "Bitcoin", "Tesla"];
-const DEFAULT_TRENDING = ["BTC", "AAPL", "NVDA", "ETH", "GOLD", "TSLA"];
-
 /**
- * A search field that reveals an inline suggestions panel on focus/click,
- * and closes on Escape, outside click, or blur. Meant to become the shared
- * search entry point for Markets, AI Analysis, and Asset Explorer later —
- * `recentSearches`/`trending`/`footerHint` are already props rather than
- * hardcoded so those future call sites can supply real data. Presentational
- * only for now: no query state, no filtering, no result wiring.
+ * A search field that reveals an inline suggestions panel on focus/click
+ * (only when `recentSearches`/`trending` are actually supplied), and closes
+ * on Escape, outside click, or blur. No internal query/filtering state of
+ * its own — a caller passing `onSubmit` is responsible for doing something
+ * real with the typed text on Enter.
  */
 export function ExpandableSearch({
   placeholder = "Search stocks, crypto, ETFs...",
-  recentSearches = DEFAULT_RECENT_SEARCHES,
-  trending = DEFAULT_TRENDING,
-  footerHint = "Press Enter to analyze",
+  recentSearches,
+  trending,
+  footerHint,
   className,
   icon: Icon = Search,
+  onSubmit,
 }: ExpandableSearchProps) {
+  const [query, setQuery] = useState("");
   const [open, setOpen] = useState(false);
   const containerRef = useRef<HTMLDivElement>(null);
   const panelId = useId();
@@ -72,7 +73,7 @@ export function ExpandableSearch({
     <div ref={containerRef} className={cn("relative w-full", className)}>
       <div
         className={cn(
-          "border-border/60 bg-input/10 backdrop-blur-sm hover:border-primary/40 hover:bg-input/20 focus-within:border-primary/40 focus-within:shadow-glow focus-within:ring-3 focus-within:ring-ring/50 flex w-full items-center gap-3 rounded-2xl border px-4 py-3 transition-all duration-300",
+          "border-border/60 bg-input/10 hover:border-primary/40 hover:bg-input/20 focus-within:border-primary/40 focus-within:shadow-glow focus-within:ring-ring/50 flex w-full items-center gap-3 rounded-2xl border px-4 py-3 backdrop-blur-sm transition-all duration-300 focus-within:ring-3",
           open && "border-primary/40 bg-input/20",
         )}
       >
@@ -100,35 +101,42 @@ export function ExpandableSearch({
           aria-label="Search suggestions"
           className="bg-popover/90 animate-in fade-in-0 zoom-in-95 slide-in-from-top-1 absolute inset-x-0 top-full z-20 mt-1.5 gap-3 p-4 text-left shadow-lg backdrop-blur-xl duration-200"
         >
-          <div className="flex flex-col gap-2">
-            <span className="text-muted-foreground text-xs font-medium tracking-wide uppercase">
-              Recent Searches
-            </span>
-            <ul className="flex flex-col gap-1">
-              {recentSearches.map((label) => (
-                <li
-                  key={label}
-                  className="text-foreground/90 flex items-center gap-2 rounded-md px-2 py-1.5 text-sm"
-                >
-                  <History className="text-muted-foreground size-3.5 shrink-0" aria-hidden="true" />
-                  {label}
-                </li>
-              ))}
-            </ul>
-          </div>
-
-          <div className="flex flex-col gap-2">
-            <span className="text-muted-foreground text-xs font-medium tracking-wide uppercase">
-              Trending
-            </span>
-            <div className="flex flex-wrap items-center gap-2">
-              {trending.map((symbol) => (
-                <Badge key={symbol} variant="outline">
-                  {symbol}
-                </Badge>
-              ))}
+          {recentSearches && recentSearches.length > 0 && (
+            <div className="flex flex-col gap-2">
+              <span className="text-muted-foreground text-xs font-medium tracking-wide uppercase">
+                Recent Searches
+              </span>
+              <ul className="flex flex-col gap-1">
+                {recentSearches.map((label) => (
+                  <li
+                    key={label}
+                    className="text-foreground/90 flex items-center gap-2 rounded-md px-2 py-1.5 text-sm"
+                  >
+                    <History
+                      className="text-muted-foreground size-3.5 shrink-0"
+                      aria-hidden="true"
+                    />
+                    {label}
+                  </li>
+                ))}
+              </ul>
             </div>
-          </div>
+          )}
+
+          {trending && trending.length > 0 && (
+            <div className="flex flex-col gap-2">
+              <span className="text-muted-foreground text-xs font-medium tracking-wide uppercase">
+                Trending
+              </span>
+              <div className="flex flex-wrap items-center gap-2">
+                {trending.map((symbol) => (
+                  <Badge key={symbol} variant="outline">
+                    {symbol}
+                  </Badge>
+                ))}
+              </div>
+            </div>
+          )}
 
           <div className="text-muted-foreground border-t pt-3 text-xs">{footerHint}</div>
         </Card>

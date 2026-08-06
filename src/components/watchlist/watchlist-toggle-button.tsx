@@ -55,7 +55,10 @@ export function WatchlistToggleButton({
         aria-pressed={isWatched}
         className={buttonVariants({ variant: "ghost", size: "icon-sm" })}
       >
-        <Star className={cn("size-3.5", isWatched && "fill-primary text-primary")} aria-hidden="true" />
+        <Star
+          className={cn("size-3.5", isWatched && "fill-primary text-primary")}
+          aria-hidden="true"
+        />
       </button>
     );
   }

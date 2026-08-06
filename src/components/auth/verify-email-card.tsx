@@ -9,6 +9,7 @@ import { resendVerificationEmail } from "@/features/auth/actions";
 import { createClient } from "@/lib/supabase/client";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { AuthAlert } from "@/components/auth/auth-alert";
 
 const RESEND_COOLDOWN_SECONDS = 60;
 const SESSION_POLL_INTERVAL_MS = 5000;
@@ -164,6 +165,7 @@ export function VerifyEmailCard({ email }: { email: string }) {
           </p>
         </CardHeader>
         <CardContent className="flex flex-col gap-3">
+          <AuthAlert variant="success">Verification email sent — check your inbox.</AuthAlert>
           <div className="flex flex-col items-center gap-2">
             <Button
               type="button"

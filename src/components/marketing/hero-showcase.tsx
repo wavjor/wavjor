@@ -24,7 +24,15 @@ const TACTICAL_SIGNALS = [
   },
 ];
 
-function PanelHeader({ icon: Icon, label, live }: { icon: LucideIcon; label: string; live?: boolean }) {
+function PanelHeader({
+  icon: Icon,
+  label,
+  live,
+}: {
+  icon: LucideIcon;
+  label: string;
+  live?: boolean;
+}) {
   return (
     <div className="flex items-center justify-between gap-2">
       <span className="text-muted-foreground inline-flex items-center gap-1.5 text-xs font-medium tracking-wide uppercase">
@@ -76,7 +84,9 @@ export function HeroShowcase() {
         <div className="border-border/50 bg-card/70 animate-float absolute -top-6 right-[28%] flex rotate-3 items-center gap-2 rounded-xl border px-3 py-2 shadow-lg backdrop-blur-sm [animation-delay:1.4s]">
           <span className="flex flex-col leading-tight">
             <span className="text-[10px] font-semibold">NVDA Rebalance Signal</span>
-            <span className="text-gold text-glow-gold text-[9px] font-medium">89% AI Confidence</span>
+            <span className="text-gold text-glow-gold text-[9px] font-medium">
+              89% AI Confidence
+            </span>
           </span>
         </div>
       </div>
@@ -91,7 +101,10 @@ export function HeroShowcase() {
               className="relative flex shrink-0 items-center justify-center"
               style={{ width: GAUGE_SIZE, height: GAUGE_SIZE }}
             >
-              <span aria-hidden="true" className="bg-gold/20 absolute -inset-8 rounded-full blur-3xl" />
+              <span
+                aria-hidden="true"
+                className="bg-gold/20 absolute -inset-8 rounded-full blur-3xl"
+              />
               <svg
                 viewBox={`0 0 ${GAUGE_SIZE} ${GAUGE_SIZE}`}
                 className="relative -rotate-90 drop-shadow-[0_0_20px_color-mix(in_oklch,var(--gold)_60%,transparent)]"
@@ -116,7 +129,7 @@ export function HeroShowcase() {
                 />
               </svg>
               <div className="absolute flex flex-col items-center">
-                <span className="text-3xl font-bold tabular-nums text-[color-mix(in_oklch,var(--gold)_90%,var(--muted-foreground)_10%)] drop-shadow-[0_0_20px_color-mix(in_oklch,var(--gold)_60%,transparent)]">
+                <span className="text-3xl font-bold text-[color-mix(in_oklch,var(--gold)_90%,var(--muted-foreground)_10%)] tabular-nums drop-shadow-[0_0_20px_color-mix(in_oklch,var(--gold)_60%,transparent)]">
                   {GAUGE_VALUE}
                 </span>
                 <span className="text-muted-foreground text-[9px] font-medium tracking-wide uppercase">
@@ -157,12 +170,14 @@ export function HeroShowcase() {
           <div className="mt-4 flex flex-col gap-1">
             <span className="text-sm font-semibold">If BTC drops 15%</span>
             <span className="text-loss text-3xl font-bold tabular-nums">-$3,245</span>
-            <span className="text-loss text-xs font-semibold tabular-nums">-2.6% of portfolio value</span>
+            <span className="text-loss text-xs font-semibold tabular-nums">
+              -2.6% of portfolio value
+            </span>
           </div>
         </div>
 
         {/* Side bottom — Smart Alert Trigger, gold ambient glow */}
-        <div className="border-gold/20 bg-linear-to-br from-gold/[0.08] via-card to-card relative overflow-hidden rounded-2xl border p-5 shadow-xl shadow-black/20 backdrop-blur-xl">
+        <div className="border-gold/20 from-gold/[0.08] via-card to-card relative overflow-hidden rounded-2xl border bg-linear-to-br p-5 shadow-xl shadow-black/20 backdrop-blur-xl">
           <div
             aria-hidden="true"
             className="bg-gold/25 pointer-events-none absolute -right-8 -bottom-8 size-32 rounded-full blur-2xl"
@@ -174,7 +189,9 @@ export function HeroShowcase() {
             </span>
             <div>
               <p className="text-sm font-semibold">Tech concentration above 50%</p>
-              <p className="text-gold text-glow-gold mt-0.5 text-xs font-semibold">AI alert triggered</p>
+              <p className="text-gold text-glow-gold mt-0.5 text-xs font-semibold">
+                AI alert triggered
+              </p>
             </div>
           </div>
         </div>

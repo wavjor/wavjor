@@ -82,12 +82,20 @@ export function AssetCombobox({
       </PopoverTrigger>
       <PopoverContent align="start" className="w-(--anchor-width) p-0">
         <Command shouldFilter={false}>
-          <CommandInput placeholder="Search by symbol or name..." value={query} onValueChange={setQuery} />
+          <CommandInput
+            placeholder="Search by symbol or name..."
+            value={query}
+            onValueChange={setQuery}
+          />
           <CommandList>
             <CommandEmpty>{isLoading ? "Searching..." : "No asset found."}</CommandEmpty>
             <CommandGroup>
               {options.map((asset) => (
-                <CommandItem key={asset.symbol} value={asset.symbol} onSelect={() => handleSelect(asset)}>
+                <CommandItem
+                  key={asset.symbol}
+                  value={asset.symbol}
+                  onSelect={() => handleSelect(asset)}
+                >
                   <Check
                     className={cn("size-3.5", asset.symbol === value ? "opacity-100" : "opacity-0")}
                     aria-hidden="true"

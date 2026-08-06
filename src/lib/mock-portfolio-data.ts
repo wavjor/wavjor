@@ -215,7 +215,10 @@ export const mockTacticalSignals: TacticalSignal[] = [
     ],
     relatedSymbol: "NVDA",
     trimPercent: 10,
-    steps: ["Allocate proceeds into a broad-market ETF (e.g. SPY)", "Re-check sector concentration next quarter"],
+    steps: [
+      "Allocate proceeds into a broad-market ETF (e.g. SPY)",
+      "Re-check sector concentration next quarter",
+    ],
     projectedScoreDelta: 8,
   },
   {
@@ -232,7 +235,10 @@ export const mockTacticalSignals: TacticalSignal[] = [
     ],
     relatedSymbol: "BTC",
     trimPercent: 12,
-    steps: ["Consider a stablecoin allocation for the freed capital", "Re-evaluate exposure after the next volatility event"],
+    steps: [
+      "Consider a stablecoin allocation for the freed capital",
+      "Re-evaluate exposure after the next volatility event",
+    ],
     projectedScoreDelta: 4,
   },
   {

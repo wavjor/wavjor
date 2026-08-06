@@ -7,7 +7,10 @@ function formatTickerPrice(ticker: MarketTicker) {
   if (ticker.assetClass === "crypto" || ticker.assetClass === "commodity") {
     return `$${ticker.price.toLocaleString("en-US", { maximumFractionDigits: 2 })}`;
   }
-  return ticker.price.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  return ticker.price.toLocaleString("en-US", {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  });
 }
 
 /**
@@ -25,7 +28,9 @@ export function MarketPulse({ className }: { className?: string }) {
     >
       <CardHeader>
         <CardTitle>Market pulse</CardTitle>
-        <CardDescription>Global indices, crypto and commodities — demo data for now.</CardDescription>
+        <CardDescription>
+          Global indices, crypto and commodities — demo data for now.
+        </CardDescription>
       </CardHeader>
       <CardContent>
         <div className="grid grid-cols-2 gap-x-4 gap-y-5 sm:grid-cols-3 lg:grid-cols-5">

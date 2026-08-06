@@ -28,15 +28,14 @@ export function StatCard({
 }) {
   const direction = delta?.direction ?? "flat";
   const trendClass =
-    direction === "up"
-      ? "text-gain"
-      : direction === "down"
-        ? "text-loss"
-        : "text-muted-foreground";
-  const TrendIcon = direction === "up" ? ArrowUpRight : direction === "down" ? ArrowDownRight : Minus;
+    direction === "up" ? "text-gain" : direction === "down" ? "text-loss" : "text-muted-foreground";
+  const TrendIcon =
+    direction === "up" ? ArrowUpRight : direction === "down" ? ArrowDownRight : Minus;
 
   return (
-    <Card className={cn("transition-all duration-300 hover:shadow-lg hover:ring-primary/20", className)}>
+    <Card
+      className={cn("hover:ring-primary/20 transition-all duration-300 hover:shadow-lg", className)}
+    >
       <CardHeader>
         <div className="flex items-center justify-between gap-2">
           <CardDescription>{label}</CardDescription>

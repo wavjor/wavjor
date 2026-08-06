@@ -1,6 +1,7 @@
 import "server-only";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { getMarketDataHealth, type MarketDataHealth } from "@/lib/market-data";
+import { getAiProviderStatus, type AiProviderStatus } from "@/features/ai-analysis/service";
 import type { AdminRole, ProfileStatus, SubscriptionPlan } from "@/types/database.types";
 
 export type AdminUserRow = {
@@ -64,6 +65,7 @@ export type AdminOverviewStats = {
   staffCount: number;
   fmpDailyUsage: { date: string; count: number } | null;
   marketDataHealth: MarketDataHealth;
+  aiProviderStatus: AiProviderStatus;
 };
 
 /**
@@ -93,7 +95,10 @@ export async function getAdminOverviewStats(): Promise<AdminOverviewStats> {
   const usageValue = usageRow?.value as { date?: string; count?: number } | null | undefined;
   if (usageValue?.date && typeof usageValue.count === "number") {
     const today = new Date().toISOString().slice(0, 10);
-    fmpDailyUsage = { date: usageValue.date, count: usageValue.date === today ? usageValue.count : 0 };
+    fmpDailyUsage = {
+      date: usageValue.date,
+      count: usageValue.date === today ? usageValue.count : 0,
+    };
   }
 
   return {
@@ -102,5 +107,6 @@ export async function getAdminOverviewStats(): Promise<AdminOverviewStats> {
     staffCount,
     fmpDailyUsage,
     marketDataHealth: getMarketDataHealth(),
+    aiProviderStatus: getAiProviderStatus(),
   };
 }

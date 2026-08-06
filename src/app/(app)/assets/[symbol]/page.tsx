@@ -1,31 +1,22 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { ArrowLeft, Newspaper, Zap } from "lucide-react";
-import { Badge, type badgeVariants } from "@/components/ui/badge";
+import { ArrowLeft } from "lucide-react";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { StatCard } from "@/components/ui/stat-card";
-import { EmptyState } from "@/components/ui/empty-state";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { AssetHeader } from "@/components/assets/asset-header";
 import { AssetPriceChart } from "@/components/assets/asset-price-chart";
+import { AssetFinancialsTable } from "@/components/assets/asset-financials-table";
+import { AssetRatiosGrid } from "@/components/assets/asset-ratios-grid";
+import { AssetCompanyInfo } from "@/components/assets/asset-company-info";
+import { AssetAiAnalysis } from "@/components/assets/asset-ai-analysis";
 import { AssetNotFound } from "@/components/assets/asset-not-found";
-import { AddToPortfolioButton } from "@/components/assets/add-to-portfolio-button";
-import { WatchlistToggleButton } from "@/components/watchlist/watchlist-toggle-button";
-import { cn, formatCompactNumber, formatCurrency, formatPercent } from "@/lib/utils";
-import { getAssetDetail, type MarketSentiment } from "@/lib/market-data";
-import type { VariantProps } from "class-variance-authority";
-
-type BadgeVariant = VariantProps<typeof badgeVariants>["variant"];
-
-const SENTIMENT_LABEL: Record<MarketSentiment, string> = {
-  bullish: "Bullish",
-  neutral: "Neutral",
-  bearish: "Bearish",
-};
-
-const SENTIMENT_TONE: Record<MarketSentiment, BadgeVariant> = {
-  bullish: "profit",
-  neutral: "outline",
-  bearish: "loss",
-};
+import { NewsList } from "@/components/news/news-list";
+import { formatCompactNumber, formatCurrency, formatPercent } from "@/lib/utils";
+import { getAssetDetail } from "@/lib/market-data";
+import { getNewsForSymbol } from "@/lib/news-data";
+import { analyzeAsset } from "@/features/ai-analysis/service";
+import type { AiAnalysisResult } from "@/features/ai-analysis/types";
 
 type PageParams = { params: Promise<{ symbol: string }> };
 
@@ -35,6 +26,16 @@ export async function generateMetadata({ params }: PageParams): Promise<Metadata
   return { title: detail ? `${detail.symbol} · ${detail.name}` : "Asset not found" };
 }
 
+/**
+ * One `getAssetDetail()` call (quote/profile + ratios + financials + chart,
+ * all cached together for 120s) and one `getNewsForSymbol()` call feed
+ * every tab below — no tab does its own fetch, so switching tabs is a
+ * pure client-side visibility toggle (`Tabs`), never a new request. A
+ * failure in any one enrichment (financials/ratios/company profile) only
+ * ever shows as "—"/an empty state in that section — none of them can
+ * take the Chart or the rest of the page down with them, since
+ * `getAssetDetail()` resolves each independently and never throws.
+ */
 export default async function AssetDetailPage({ params }: PageParams) {
   const { symbol } = await params;
   const detail = await getAssetDetail(symbol);
@@ -43,9 +44,8 @@ export default async function AssetDetailPage({ params }: PageParams) {
     return <AssetNotFound />;
   }
 
-  const isPositive = detail.changePercent >= 0;
-  const trendClass = isPositive ? "text-gain" : "text-loss";
-  const changeValue = (detail.price * detail.changePercent) / 100;
+  const news = await getNewsForSymbol(detail.symbol, 6);
+  const analysis = await getAssetAnalysis(detail);
 
   return (
     <div className="flex flex-col gap-6">
@@ -57,124 +57,135 @@ export default async function AssetDetailPage({ params }: PageParams) {
         Back to Asset Explorer
       </Link>
 
-      <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
-        <div className="flex flex-col gap-1">
-          <div className="flex items-center gap-2">
-            <h1 className="font-heading text-2xl font-bold">{detail.name}</h1>
-            <Badge variant="outline">{detail.symbol}</Badge>
-          </div>
-          <div className="flex flex-wrap items-baseline gap-2">
-            <span className="text-3xl font-bold tabular-nums">
-              {formatCurrency(detail.price, { currency: detail.currency })}
-            </span>
-            <span className={cn("text-sm font-semibold tabular-nums", trendClass)}>
-              {formatCurrency(changeValue, { currency: detail.currency })} (
-              {formatPercent(detail.changePercent)})
-            </span>
-          </div>
-        </div>
-        <div className="flex flex-col items-start gap-3 sm:items-end">
-          <div className="flex flex-wrap items-center gap-2">
-            <AddToPortfolioButton symbol={detail.symbol} />
-            <WatchlistToggleButton symbol={detail.symbol} />
-          </div>
-          <div className="border-border/40 bg-card/70 flex flex-col items-start gap-1.5 rounded-xl border p-4 backdrop-blur-xl sm:items-end">
-            <span className="text-muted-foreground text-xs font-medium tracking-wide uppercase">
-              Sentiment
-            </span>
-            <Badge variant={SENTIMENT_TONE[detail.sentiment]} className="text-sm">
-              {SENTIMENT_LABEL[detail.sentiment]}
-            </Badge>
-          </div>
-        </div>
-      </div>
+      <AssetHeader detail={detail} />
 
-      <Card className="bg-card/70 shadow-md backdrop-blur-xl">
-        <CardHeader>
-          <CardTitle>Price chart</CardTitle>
-          <CardDescription>Live daily pricing from Financial Modeling Prep.</CardDescription>
-        </CardHeader>
-        <CardContent>
-          <AssetPriceChart data={detail.chart} currentPrice={detail.price} currency={detail.currency} />
-        </CardContent>
-      </Card>
+      <Tabs defaultValue="overview">
+        <TabsList>
+          <TabsTrigger value="overview">Overview</TabsTrigger>
+          <TabsTrigger value="financials">Financials</TabsTrigger>
+          <TabsTrigger value="ratios">Ratios</TabsTrigger>
+          <TabsTrigger value="news">News</TabsTrigger>
+        </TabsList>
 
-      <Card className="bg-card/70 shadow-md backdrop-blur-xl">
-        <CardHeader>
-          <CardTitle className="flex items-center gap-2">
-            <Zap className="text-gold size-4 shrink-0" aria-hidden="true" />
-            Why is it moving?
-          </CardTitle>
-          <CardDescription>AI-generated movement analysis for {detail.symbol}.</CardDescription>
-        </CardHeader>
-        <CardContent>
-          <EmptyState
-            icon={Zap}
-            title="Not connected yet"
-            description="AI-generated movement analysis will appear here once this feature is connected."
-          />
-        </CardContent>
-      </Card>
+        <TabsContent value="overview" className="flex flex-col gap-6">
+          <Card className="bg-card/70 shadow-md backdrop-blur-xl transition-shadow duration-300 hover:shadow-lg">
+            <CardHeader>
+              <CardTitle>Price chart</CardTitle>
+              <CardDescription>Live daily pricing from Financial Modeling Prep.</CardDescription>
+            </CardHeader>
+            <CardContent>
+              <AssetPriceChart
+                data={detail.chart}
+                currentPrice={detail.price}
+                currency={detail.currency}
+              />
+            </CardContent>
+          </Card>
 
-      <div>
-        <h2 className="text-muted-foreground mb-3 text-xs font-semibold tracking-wide uppercase">
-          Financials &amp; ratios
-        </h2>
-        <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-6">
-          <StatCard label="P/E ratio" value={detail.peRatio !== null ? detail.peRatio.toFixed(1) : "—"} />
-          <StatCard
-            label="EPS"
-            value={detail.eps !== null ? formatCurrency(detail.eps, { currency: detail.currency }) : "—"}
-          />
-          <StatCard label="Market cap" value={formatCompactNumber(detail.marketCap)} />
-          <StatCard
-            label="52W range"
-            value={
-              detail.yearLow !== null && detail.yearHigh !== null
-                ? `${detail.yearLow.toFixed(0)}–${detail.yearHigh.toFixed(0)}`
-                : "—"
-            }
-          />
-          <StatCard
-            label="Revenue growth"
-            value={detail.revenueGrowth !== null ? formatPercent(detail.revenueGrowth * 100) : "—"}
-          />
-          <StatCard
-            label="Profit margin"
-            value={detail.profitMargin !== null ? `${(detail.profitMargin * 100).toFixed(1)}%` : "—"}
-          />
-        </div>
-      </div>
-
-      <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
-        <Card className="bg-card/70 shadow-md backdrop-blur-xl">
-          <CardHeader>
-            <CardTitle>Related news</CardTitle>
-            <CardDescription>AI-curated headlines for {detail.symbol}.</CardDescription>
-          </CardHeader>
-          <CardContent>
-            <EmptyState
-              icon={Newspaper}
-              title="No news yet"
-              description="Headlines will appear here once this is connected."
+          <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-6">
+            <StatCard
+              label="P/E ratio"
+              value={detail.peRatio !== null ? detail.peRatio.toFixed(1) : "—"}
             />
-          </CardContent>
-        </Card>
-
-        <Card className="bg-card/70 shadow-md backdrop-blur-xl">
-          <CardHeader>
-            <CardTitle>Smart alerts</CardTitle>
-            <CardDescription>AI-triggered alerts for {detail.symbol}.</CardDescription>
-          </CardHeader>
-          <CardContent>
-            <EmptyState
-              icon={Zap}
-              title="No active alerts"
-              description="AI-triggered alerts for this asset will appear here."
+            <StatCard
+              label="EPS"
+              value={
+                detail.eps !== null
+                  ? formatCurrency(detail.eps, { currency: detail.currency })
+                  : "—"
+              }
             />
-          </CardContent>
-        </Card>
-      </div>
+            <StatCard label="Market cap" value={formatCompactNumber(detail.marketCap)} />
+            <StatCard
+              label="52W range"
+              value={
+                detail.yearLow !== null && detail.yearHigh !== null
+                  ? `${detail.yearLow.toFixed(0)}–${detail.yearHigh.toFixed(0)}`
+                  : "—"
+              }
+            />
+            <StatCard
+              label="Revenue growth"
+              value={
+                detail.revenueGrowth !== null ? formatPercent(detail.revenueGrowth * 100) : "—"
+              }
+            />
+            <StatCard
+              label="Profit margin"
+              value={
+                detail.profitMargin !== null ? `${(detail.profitMargin * 100).toFixed(1)}%` : "—"
+              }
+            />
+          </div>
+
+          <AssetAiAnalysis analysis={analysis} />
+          <AssetCompanyInfo detail={detail} />
+
+          <Card className="bg-card/70 shadow-md backdrop-blur-xl transition-shadow duration-300 hover:shadow-lg">
+            <CardHeader>
+              <CardTitle>Recent news</CardTitle>
+              <CardDescription>Latest headlines for {detail.symbol}.</CardDescription>
+            </CardHeader>
+            <CardContent>
+              <NewsList
+                items={news.slice(0, 3)}
+                emptyDescription="Headlines will appear here once available."
+              />
+            </CardContent>
+          </Card>
+        </TabsContent>
+
+        <TabsContent value="financials">
+          <AssetFinancialsTable financials={detail.financials} currency={detail.currency} />
+        </TabsContent>
+
+        <TabsContent value="ratios">
+          <AssetRatiosGrid detail={detail} />
+        </TabsContent>
+
+        <TabsContent value="news">
+          <Card className="bg-card/70 shadow-md backdrop-blur-xl transition-shadow duration-300 hover:shadow-lg">
+            <CardHeader>
+              <CardTitle>Related news</CardTitle>
+              <CardDescription>Headlines for {detail.symbol}.</CardDescription>
+            </CardHeader>
+            <CardContent>
+              <NewsList items={news} emptyDescription="No headlines available right now." />
+            </CardContent>
+          </Card>
+        </TabsContent>
+      </Tabs>
     </div>
   );
+}
+
+/**
+ * `analyzeAsset()` (the deterministic provider today) has no realistic
+ * failure mode — no I/O, no external call — but the interface is designed
+ * so a future OpenAI provider *can* throw (rate limit, network, quota), so
+ * this stays defensive: a failure renders the AI section's own "Analysis
+ * unavailable" state instead of taking down the rest of the page.
+ */
+async function getAssetAnalysis(
+  detail: NonNullable<Awaited<ReturnType<typeof getAssetDetail>>>,
+): Promise<AiAnalysisResult | null> {
+  try {
+    return await analyzeAsset({
+      symbol: detail.symbol,
+      name: detail.name,
+      price: detail.price,
+      changePercent: detail.changePercent,
+      currency: detail.currency,
+      volume: detail.volume,
+      peRatio: detail.peRatio,
+      revenueGrowth: detail.revenueGrowth,
+      profitMargin: detail.profitMargin,
+      debtToEquity: detail.debtToEquity,
+      currentRatio: detail.currentRatio,
+      revenue: detail.financials?.revenue ?? null,
+      netIncome: detail.financials?.netIncome ?? null,
+    });
+  } catch {
+    return null;
+  }
 }

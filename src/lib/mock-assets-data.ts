@@ -153,7 +153,10 @@ export const mockAssets: AssetDetail[] = [
     recommendationConfidence: 62,
     movementSummary:
       "Apple is trading in a tight range as investors weigh steady iPhone demand against slower services growth in China.",
-    bullishFactors: ["Services revenue at an all-time high margin", "Buyback program continues to support EPS"],
+    bullishFactors: [
+      "Services revenue at an all-time high margin",
+      "Buyback program continues to support EPS",
+    ],
     bearishFactors: ["China iPhone shipments softened", "AI feature rollout lagging competitors"],
     financials: {
       peRatio: 31.2,
@@ -209,7 +212,10 @@ export const mockAssets: AssetDetail[] = [
     recommendationConfidence: 84,
     movementSummary:
       "Microsoft extends gains as Azure growth accelerates and enterprise Copilot adoption broadens across its customer base.",
-    bullishFactors: ["Azure growth reaccelerated to 33% YoY", "Copilot seat adoption ahead of guidance"],
+    bullishFactors: [
+      "Azure growth reaccelerated to 33% YoY",
+      "Copilot seat adoption ahead of guidance",
+    ],
     bearishFactors: ["Capex spend on AI infrastructure is pressuring near-term margins"],
     financials: {
       peRatio: 35.6,
@@ -258,7 +264,10 @@ export const mockAssets: AssetDetail[] = [
     movementSummary:
       "Tesla is under pressure after delivery numbers missed estimates and management flagged softer demand in key markets.",
     bullishFactors: ["Energy storage deployments hit a new record", "FSD v13 rollout expanding"],
-    bearishFactors: ["Q3 deliveries missed consensus by 4%", "Price cuts continue to compress automotive margin"],
+    bearishFactors: [
+      "Q3 deliveries missed consensus by 4%",
+      "Price cuts continue to compress automotive margin",
+    ],
     financials: {
       peRatio: 72.1,
       eps: 3.45,
@@ -313,7 +322,10 @@ export const mockAssets: AssetDetail[] = [
     recommendationConfidence: 75,
     movementSummary:
       "Turkish Airlines rallies as passenger traffic sets a new monthly record and cargo revenue continues to outperform guidance.",
-    bullishFactors: ["Passenger load factor at a record high", "Cargo division revenue up double digits"],
+    bullishFactors: [
+      "Passenger load factor at a record high",
+      "Cargo division revenue up double digits",
+    ],
     bearishFactors: [
       "Fuel costs remain a persistent margin risk",
       "Lira volatility complicates dollar-cost forecasting",
@@ -368,7 +380,10 @@ export const mockAssets: AssetDetail[] = [
       "ETF inflows remain net positive for a ninth straight week",
       "On-chain data shows accumulation by long-term holders",
     ],
-    bearishFactors: ["Leverage in futures markets remains elevated", "Short-term momentum indicators are flattening"],
+    bearishFactors: [
+      "Leverage in futures markets remains elevated",
+      "Short-term momentum indicators are flattening",
+    ],
     financials: {
       peRatio: null,
       eps: null,
@@ -401,7 +416,8 @@ export const mockAssets: AssetDetail[] = [
       {
         id: "btc-alert-1",
         title: "Momentum consolidating",
-        description: "Price action has tightened into a narrow range — AI flags reduced volatility.",
+        description:
+          "Price action has tightened into a narrow range — AI flags reduced volatility.",
         severity: "info",
         triggeredAt: "1 hr ago",
       },
@@ -423,7 +439,10 @@ export const mockAssets: AssetDetail[] = [
     recommendationConfidence: 70,
     movementSummary:
       "Ethereum extends its weekly gain as staking yields and Layer-2 activity both trend higher into the network upgrade.",
-    bullishFactors: ["L2 transaction volume up 40% month-over-month", "Staking participation rate at a new high"],
+    bullishFactors: [
+      "L2 transaction volume up 40% month-over-month",
+      "Staking participation rate at a new high",
+    ],
     bearishFactors: [
       "Gas fees spiked during peak congestion",
       "Regulatory clarity on staking is still pending in some jurisdictions",
@@ -474,8 +493,14 @@ export const mockAssets: AssetDetail[] = [
     recommendationConfidence: 65,
     movementSummary:
       "The S&P 500 ETF is tracking broad market gains as megacap technology names offset softer performance in defensive sectors.",
-    bullishFactors: ["Breadth improving as more sectors participate in the rally", "Forward earnings estimates revised higher"],
-    bearishFactors: ["Valuation remains stretched versus historical average", "Concentration risk in top 10 holdings persists"],
+    bullishFactors: [
+      "Breadth improving as more sectors participate in the rally",
+      "Forward earnings estimates revised higher",
+    ],
+    bearishFactors: [
+      "Valuation remains stretched versus historical average",
+      "Concentration risk in top 10 holdings persists",
+    ],
     financials: {
       peRatio: 24.8,
       eps: null,
@@ -522,8 +547,14 @@ export const mockAssets: AssetDetail[] = [
     recommendationConfidence: 66,
     movementSummary:
       "Gold edges higher as safe-haven demand persists alongside expectations for a slower pace of rate cuts.",
-    bullishFactors: ["Central bank gold purchases remain near record levels", "Softening real yields support non-yielding assets"],
-    bearishFactors: ["A stronger dollar could cap further upside", "ETF outflows ticked up in the prior week"],
+    bullishFactors: [
+      "Central bank gold purchases remain near record levels",
+      "Softening real yields support non-yielding assets",
+    ],
+    bearishFactors: [
+      "A stronger dollar could cap further upside",
+      "ETF outflows ticked up in the prior week",
+    ],
     financials: {
       peRatio: null,
       eps: null,

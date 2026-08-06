@@ -116,7 +116,9 @@ function IntelligenceRing({
   const offset = circumference * (1 - (drawn ? value : 0) / 100);
   const center = size / 2;
   const textClass =
-    tone === "gain" ? "text-gain" : "text-[color-mix(in_oklch,var(--gold)_85%,var(--muted-foreground)_15%)]";
+    tone === "gain"
+      ? "text-gain"
+      : "text-[color-mix(in_oklch,var(--gold)_85%,var(--muted-foreground)_15%)]";
 
   return (
     <div
@@ -136,7 +138,8 @@ function IntelligenceRing({
         viewBox={`0 0 ${size} ${size}`}
         className={cn(
           "relative -rotate-90",
-          tone === "gold" && "drop-shadow-[0_0_15px_color-mix(in_oklch,var(--gold)_35%,transparent)]",
+          tone === "gold" &&
+            "drop-shadow-[0_0_15px_color-mix(in_oklch,var(--gold)_35%,transparent)]",
         )}
         style={{ width: size, height: size }}
         aria-hidden="true"
@@ -150,7 +153,13 @@ function IntelligenceRing({
             </linearGradient>
           </defs>
         )}
-        <circle cx={center} cy={center} r={radius} strokeWidth={strokeWidth} className="stroke-border/40 fill-none" />
+        <circle
+          cx={center}
+          cy={center}
+          r={radius}
+          strokeWidth={strokeWidth}
+          className="stroke-border/40 fill-none"
+        />
         <circle
           cx={center}
           cy={center}
@@ -169,7 +178,8 @@ function IntelligenceRing({
         className={cn(
           "absolute font-semibold tabular-nums",
           textClass,
-          tone === "gold" && "drop-shadow-[0_0_15px_color-mix(in_oklch,var(--gold)_35%,transparent)]",
+          tone === "gold" &&
+            "drop-shadow-[0_0_15px_color-mix(in_oklch,var(--gold)_35%,transparent)]",
           size >= 56 ? "text-base" : "text-[11px]",
         )}
       >
@@ -185,14 +195,16 @@ function ConfidenceMeter({ value, label = "Confidence" }: { value: number; label
   return (
     <div className="w-full max-w-40">
       <div className="flex items-baseline justify-between">
-        <span className="text-muted-foreground text-[10px] font-medium tracking-wide uppercase">{label}</span>
-        <span className="text-xs font-semibold tabular-nums text-[color-mix(in_oklch,var(--gold)_85%,var(--muted-foreground)_15%)] drop-shadow-[0_0_15px_color-mix(in_oklch,var(--gold)_35%,transparent)]">
+        <span className="text-muted-foreground text-[10px] font-medium tracking-wide uppercase">
+          {label}
+        </span>
+        <span className="text-xs font-semibold text-[color-mix(in_oklch,var(--gold)_85%,var(--muted-foreground)_15%)] tabular-nums drop-shadow-[0_0_15px_color-mix(in_oklch,var(--gold)_35%,transparent)]">
           {value}%
         </span>
       </div>
       <div className="bg-border/40 mt-1.5 h-1.5 w-full overflow-hidden rounded-full">
         <div
-          className="from-[color-mix(in_oklch,var(--gold)_55%,white)] via-gold to-[color-mix(in_oklch,var(--gold)_88%,black)] shadow-[0_0_15px_color-mix(in_oklch,var(--gold)_35%,transparent)] h-full rounded-full bg-linear-to-r transition-[width] duration-1000 ease-out"
+          className="via-gold h-full rounded-full bg-linear-to-r from-[color-mix(in_oklch,var(--gold)_55%,white)] to-[color-mix(in_oklch,var(--gold)_88%,black)] shadow-[0_0_15px_color-mix(in_oklch,var(--gold)_35%,transparent)] transition-[width] duration-1000 ease-out"
           style={{ width: drawn ? `${value}%` : "0%" }}
         />
       </div>
@@ -270,7 +282,8 @@ function LastScanned({ value }: { value: string }) {
   return <p className="text-muted-foreground/70 mt-auto pt-4 text-[10px]">Last scanned {value}</p>;
 }
 
-const DETAIL_CLASS = "flex h-full flex-col items-center gap-3 text-center lg:items-start lg:text-left";
+const DETAIL_CLASS =
+  "flex h-full flex-col items-center gap-3 text-center lg:items-start lg:text-left";
 
 /**
  * The Portfolio section, reimagined as one continuous AI briefing surface
@@ -297,7 +310,7 @@ export function PortfolioIntelligence() {
   )?.sparkline;
 
   return (
-    <Card className="bg-card/70 shadow-md gap-0 py-0 backdrop-blur-xl transition-shadow duration-300 hover:shadow-lg">
+    <Card className="bg-card/70 gap-0 py-0 shadow-md backdrop-blur-xl transition-shadow duration-300 hover:shadow-lg">
       <CardHeader className="gap-1.5 pt-6 pb-0">
         <CardTitle className="flex items-center gap-2 text-xl font-semibold">
           <Sparkles className="text-gold size-4 shrink-0" aria-hidden="true" />
@@ -315,7 +328,9 @@ export function PortfolioIntelligence() {
           <div className="flex flex-col items-center gap-1.5 sm:items-start">
             <BlockLabel icon={HeartPulse}>Portfolio Health</BlockLabel>
             <p className="text-xl font-bold">{metrics.healthLevel}</p>
-            <p className="text-muted-foreground max-w-md text-sm leading-relaxed">{healthExplanation}</p>
+            <p className="text-muted-foreground max-w-md text-sm leading-relaxed">
+              {healthExplanation}
+            </p>
             <p className="text-muted-foreground/70 text-[10px]">Live — updated just now</p>
           </div>
         </div>
@@ -344,7 +359,11 @@ export function PortfolioIntelligence() {
               </div>
             </div>
             {opportunitySparkline && (
-              <Sparkline data={opportunitySparkline} strokeClassName="text-gain" className="h-8 w-full max-w-40" />
+              <Sparkline
+                data={opportunitySparkline}
+                strokeClassName="text-gain"
+                className="h-8 w-full max-w-40"
+              />
             )}
             <p className="text-muted-foreground max-w-64 text-xs leading-relaxed">
               {topOpportunity.explanation}

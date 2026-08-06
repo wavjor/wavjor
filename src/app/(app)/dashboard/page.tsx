@@ -1,107 +1,146 @@
 import type { Metadata } from "next";
-import { Newspaper, Plus } from "lucide-react";
+import { Suspense } from "react";
+import Link from "next/link";
 import { DEV_PREVIEW_PROFILE } from "@/lib/dev-preview";
 import { resolveSession } from "@/lib/session";
-import { mockMarketOverview, mockMarketStatus } from "@/lib/mock-dashboard-data";
-import { PageHeader } from "@/components/ui/page-header";
-import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
+import { getMarketIndices, isUsMarketSessionOpen } from "@/lib/market-data";
+import { getLatestNews } from "@/lib/news-data";
+import { buildEnvironmentSignals, strongestEnvironmentSignal } from "@/lib/environment-signals";
+import { buttonVariants } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { EmptyState } from "@/components/ui/empty-state";
-import { MarketOverviewCard } from "@/components/dashboard/market-overview-card";
-import { MarketPulse } from "@/components/dashboard/market-pulse";
+import { NewsList } from "@/components/news/news-list";
+import { NewsSkeleton } from "@/components/news/news-skeleton";
+import { DashboardAmbient } from "@/components/dashboard/dashboard-ambient";
+import { DashboardHeader } from "@/components/dashboard/dashboard-header";
+import { PortfolioCommand } from "@/components/dashboard/portfolio-command";
+import { IntelligenceSurface } from "@/components/dashboard/intelligence-surface";
+import { MarketShifts } from "@/components/dashboard/market-shifts";
+import { NextConsideration } from "@/components/dashboard/next-consideration";
+import { WavjorWatching } from "@/components/dashboard/wavjor-watching";
+import { DashboardWatchlistCard } from "@/components/dashboard/dashboard-watchlist-card";
+import { PersonalMarketInsightsCard } from "@/components/dashboard/personal-market-insights-card";
 import { AIInsightCard } from "@/components/dashboard/ai-insight-card";
-import { AIOperatingCenter } from "@/components/dashboard/ai-operating-center";
-import { PortfolioIntelligence } from "@/components/dashboard/portfolio-intelligence";
-import { PortfolioPerformanceChart } from "@/components/dashboard/portfolio-performance-chart";
-import { SmartAlerts } from "@/components/dashboard/smart-alerts";
-import { AllocationBar } from "@/components/portfolio/allocation-bar";
+import { QuickActions } from "@/components/dashboard/quick-actions";
+import { AskWavjorFloatingButton } from "@/components/ai/ask-wavjor-floating-button";
+import { cn } from "@/lib/utils";
+import {
+  runAlertCheckForSession,
+  runPersonalAlertCheckForSession,
+} from "@/features/alerts/trigger-engine";
 
 export const metadata: Metadata = { title: "Dashboard" };
 
-export default async function DashboardPage() {
-  const displayName = await getDisplayName();
+const REVEAL = "animate-in fade-in slide-in-from-bottom-2 duration-700";
 
-  const marketsOpen = mockMarketStatus === "open";
+export default async function DashboardPage() {
+  const [displayName, instruments] = await Promise.all([
+    getDisplayName(),
+    getMarketIndices(),
+    runAlertCheckForSession(),
+    runPersonalAlertCheckForSession(),
+  ]);
+
+  const environmentSignals = buildEnvironmentSignals(instruments);
+  const marketHighlight = strongestEnvironmentSignal(environmentSignals);
+  const marketsOpen = isUsMarketSessionOpen();
+  const directionPhrase =
+    !marketHighlight || marketHighlight.direction === "neutral"
+      ? "holding steady with the market"
+      : marketHighlight.direction === "up"
+        ? "trending higher with the market"
+        : "pulling back with the market";
+  const subtitle = marketsOpen
+    ? `Markets are open — your portfolio is ${directionPhrase} today.`
+    : "Markets are closed. Here's what changed while you were away.";
 
   return (
-    <div className="flex flex-col">
-      <div className="animate-in fade-in slide-in-from-bottom-1 flex flex-col gap-4 duration-500">
-        <PageHeader
-          title={`Welcome back${displayName ? `, ${displayName}` : ""}`}
-          description="Your AI has already reviewed the markets — here's today's briefing."
-          action={
-            <div className="flex items-center gap-3">
-              <Badge variant={marketsOpen ? "profit" : "outline"}>
-                {marketsOpen ? "Markets open" : "Markets closed"}
-              </Badge>
-              <Button disabled>
-                <Plus className="size-4" aria-hidden="true" />
-                New alert
-              </Button>
-            </div>
-          }
-        />
+    <div className="relative">
+      <DashboardAmbient />
 
-        <AIOperatingCenter />
-      </div>
-
-      <div
-        style={{ animationDelay: "80ms" }}
-        className="animate-in fade-in slide-in-from-bottom-1 mt-10 duration-500"
-      >
-        <PortfolioIntelligence />
-      </div>
-
-      <div
-        style={{ animationDelay: "160ms" }}
-        className="animate-in fade-in slide-in-from-bottom-1 mt-8 grid grid-cols-1 gap-6 duration-500 lg:grid-cols-5"
-      >
-        <PortfolioPerformanceChart className="lg:col-span-3" />
-        <AIInsightCard className="lg:col-span-2" />
-      </div>
-
-      <div
-        style={{ animationDelay: "190ms" }}
-        className="animate-in fade-in slide-in-from-bottom-1 mt-8 duration-500"
-      >
-        <AllocationBar />
-      </div>
-
-      <div
-        style={{ animationDelay: "220ms" }}
-        className="animate-in fade-in slide-in-from-bottom-1 mt-8 duration-500"
-      >
-        <MarketPulse />
-      </div>
-
-      <div
-        style={{ animationDelay: "280ms" }}
-        className="animate-in fade-in slide-in-from-bottom-1 mt-12 grid grid-cols-1 gap-6 duration-500 lg:grid-cols-5"
-      >
-        <MarketOverviewCard
-          instruments={mockMarketOverview}
-          title="Watchlist"
-          description="Your tracked instruments — demo data for now."
-        />
-        <div className="col-span-full flex flex-col gap-6 lg:col-span-2">
-          <Card className="bg-card/70 shadow-md backdrop-blur-xl transition-shadow duration-300 hover:shadow-lg">
-            <CardHeader>
-              <CardTitle>News</CardTitle>
-              <CardDescription>AI-curated market headlines.</CardDescription>
-            </CardHeader>
-            <CardContent>
-              <EmptyState
-                icon={Newspaper}
-                title="No news yet"
-                description="Relevant market headlines will appear here once this is connected."
-              />
-            </CardContent>
-          </Card>
-          <SmartAlerts />
+      <div className="relative mx-auto flex w-full max-w-[1180px] flex-col gap-14">
+        <div className={REVEAL}>
+          <DashboardHeader name={displayName} subtitle={subtitle} />
         </div>
+
+        <div style={{ animationDelay: "120ms" }} className={REVEAL}>
+          <PortfolioCommand />
+        </div>
+
+        <div style={{ animationDelay: "240ms" }} className={REVEAL}>
+          <IntelligenceSurface />
+        </div>
+
+        <div
+          style={{ animationDelay: "360ms" }}
+          className={cn(REVEAL, "grid grid-cols-1 gap-10 lg:grid-cols-2")}
+        >
+          <MarketShifts instruments={instruments} />
+          <NextConsideration />
+        </div>
+
+        <div style={{ animationDelay: "440ms" }} className={REVEAL}>
+          <WavjorWatching />
+        </div>
+
+        <div className="border-border/40 flex flex-col gap-1 border-t pt-8">
+          <p className="text-muted-foreground text-xs font-semibold tracking-[0.14em] uppercase">
+            More for you
+          </p>
+        </div>
+
+        <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
+          <DashboardWatchlistCard />
+          <PersonalMarketInsightsCard />
+        </div>
+
+        <AIInsightCard />
+
+        <Suspense fallback={<NewsSectionFallback />}>
+          <NewsSection />
+        </Suspense>
+
+        <QuickActions />
       </div>
+
+      <AskWavjorFloatingButton />
     </div>
+  );
+}
+
+async function NewsSection() {
+  const news = await getLatestNews(6);
+  return (
+    <Card className="bg-card/70 shadow-md backdrop-blur-xl transition-shadow duration-300 hover:shadow-lg">
+      <CardHeader className="flex flex-row items-start justify-between gap-4">
+        <div className="flex flex-col gap-1.5">
+          <CardTitle>Market news</CardTitle>
+          <CardDescription>Latest market headlines.</CardDescription>
+        </div>
+        <Link
+          href="/news"
+          className={cn(buttonVariants({ variant: "ghost", size: "sm" }), "shrink-0")}
+        >
+          View all
+        </Link>
+      </CardHeader>
+      <CardContent>
+        <NewsList items={news} emptyDescription="No market headlines available right now." />
+      </CardContent>
+    </Card>
+  );
+}
+
+function NewsSectionFallback() {
+  return (
+    <Card className="bg-card/70 shadow-md backdrop-blur-xl">
+      <CardHeader>
+        <CardTitle>Market news</CardTitle>
+        <CardDescription>Latest market headlines.</CardDescription>
+      </CardHeader>
+      <CardContent>
+        <NewsSkeleton count={6} />
+      </CardContent>
+    </Card>
   );
 }
 
@@ -111,11 +150,15 @@ async function getDisplayName() {
   if (isPreview) return DEV_PREVIEW_PROFILE.full_name;
   if (!user) return null;
 
-  const { data: profile } = await supabase
-    .from("profiles")
-    .select("full_name")
-    .eq("id", user.id)
-    .single();
+  try {
+    const { data: profile } = await supabase
+      .from("profiles")
+      .select("full_name")
+      .eq("id", user.id)
+      .single();
 
-  return profile?.full_name || user.email;
+    return profile?.full_name || user.email || null;
+  } catch {
+    return user.email ?? null;
+  }
 }

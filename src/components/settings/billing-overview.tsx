@@ -91,7 +91,7 @@ export function BillingOverview() {
       </Card>
 
       {plan === "standard" && (
-        <Card className="ring-gold/40 bg-linear-to-br from-gold/[0.06] via-card to-card relative shadow-lg ring-2 backdrop-blur-xl">
+        <Card className="ring-gold/40 from-gold/[0.06] via-card to-card relative bg-linear-to-br shadow-lg ring-2 backdrop-blur-xl">
           <Badge variant="ai" className="absolute -top-3 left-1/2 -translate-x-1/2">
             Recommended
           </Badge>
@@ -117,7 +117,7 @@ export function BillingOverview() {
             </ul>
             <Button
               onClick={() => setConfirmOpen(true)}
-              className="from-gold via-[color-mix(in_oklch,var(--gold)_85%,white)] to-gold text-gold-foreground relative w-fit overflow-hidden bg-linear-to-r font-semibold shadow-lg"
+              className="from-gold to-gold text-gold-foreground relative w-fit overflow-hidden bg-linear-to-r via-[color-mix(in_oklch,var(--gold)_85%,white)] font-semibold shadow-lg"
             >
               Upgrade to Pro
             </Button>

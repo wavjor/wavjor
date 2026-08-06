@@ -2,6 +2,7 @@ import Link from "next/link";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { WavjorLogo } from "@/components/brand";
+import { MarketingMobileNav } from "@/components/marketing/marketing-mobile-nav";
 
 type NavLink = { label: string; href: string; badge?: boolean };
 
@@ -39,18 +40,19 @@ export default function MarketingLayout({ children }: { children: React.ReactNod
               </a>
             ))}
           </nav>
+          <MarketingMobileNav links={NAV_LINKS} />
           <div className="group relative ml-auto shrink-0 md:ml-0">
             <span
               aria-hidden="true"
-              className="from-gold to-[color-mix(in_oklch,var(--gold)_80%,white)] animate-glow-pulse pointer-events-none absolute -inset-1 rounded-full bg-linear-to-r opacity-40 blur-md transition-opacity duration-500 group-hover:opacity-80"
+              className="from-gold animate-glow-pulse pointer-events-none absolute -inset-1 rounded-full bg-linear-to-r to-[color-mix(in_oklch,var(--gold)_80%,white)] opacity-40 blur-md transition-opacity duration-500 group-hover:opacity-80"
             />
             <Button
               render={<Link href="/signup" />}
-              className="from-gold via-[color-mix(in_oklch,var(--gold)_85%,white)] to-gold text-gold-foreground relative overflow-hidden bg-linear-to-r font-semibold shadow-lg transition-transform duration-300 hover:scale-[1.03] active:scale-[0.98]"
+              className="from-gold to-gold text-gold-foreground relative overflow-hidden bg-linear-to-r via-[color-mix(in_oklch,var(--gold)_85%,white)] font-semibold shadow-lg transition-transform duration-300 hover:scale-[1.03] active:scale-[0.98]"
             >
               <span
                 aria-hidden="true"
-                className="animate-shimmer-sweep via-white/50 pointer-events-none absolute inset-y-0 left-0 w-1/3 bg-linear-to-r from-transparent to-transparent"
+                className="animate-shimmer-sweep pointer-events-none absolute inset-y-0 left-0 w-1/3 bg-linear-to-r from-transparent via-white/50 to-transparent"
               />
               <span className="relative">Get Early Access</span>
             </Button>

@@ -2,9 +2,34 @@
 
 import { useState, useTransition } from "react";
 import { toast } from "sonner";
+import { Users } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/components/ui/table";
+import { EmptyState } from "@/components/ui/empty-state";
+import {
+  AlertDialog,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
+import { Button } from "@/components/ui/button";
 import { updateUserPlan, updateUserRole, updateUserStatus } from "@/features/admin/actions";
 import type { AdminUserRow } from "@/features/admin/data";
 import type { AdminRole, ProfileStatus, SubscriptionPlan } from "@/types/database.types";
@@ -56,6 +81,11 @@ export function UsersTable({
   const [rows, setRows] = useState(users);
   const [pendingId, setPendingId] = useState<string | null>(null);
   const [, startTransition] = useTransition();
+  const [confirmAction, setConfirmAction] = useState<
+    | { kind: "role"; userId: string; email: string; adminRole: AdminRole | null; label: string }
+    | { kind: "status"; userId: string; email: string; status: ProfileStatus; label: string }
+    | null
+  >(null);
 
   function handleRoleChange(userId: string, value: string) {
     const adminRole = valueToRole(value);
@@ -100,8 +130,26 @@ export function UsersTable({
     });
   }
 
+  function handleConfirm() {
+    if (!confirmAction) return;
+    if (confirmAction.kind === "role") {
+      handleRoleChange(confirmAction.userId, roleToValue(confirmAction.adminRole));
+    } else {
+      handleStatusChange(confirmAction.userId, confirmAction.status);
+    }
+    setConfirmAction(null);
+  }
+
+  if (rows.length === 0) {
+    return (
+      <div className="bg-card/70 overflow-hidden rounded-xl shadow-md backdrop-blur-xl">
+        <EmptyState icon={Users} title="No users yet" description="No accounts have signed up." />
+      </div>
+    );
+  }
+
   return (
-    <div className="bg-card/70 shadow-md overflow-hidden rounded-xl backdrop-blur-xl">
+    <div className="bg-card/70 overflow-hidden rounded-xl shadow-md backdrop-blur-xl">
       <Table>
         <TableHeader>
           <TableRow className="border-border/30 hover:bg-transparent">
@@ -137,7 +185,18 @@ export function UsersTable({
                   {canEditRoles && !isSelf ? (
                     <Select
                       value={roleToValue(user.adminRole)}
-                      onValueChange={(value) => handleRoleChange(user.id, value as string)}
+                      onValueChange={(value) =>
+                        setConfirmAction({
+                          kind: "role",
+                          userId: user.id,
+                          email: user.email,
+                          adminRole: valueToRole(value as string),
+                          label:
+                            ROLE_OPTIONS.find((option) => option.value === value)?.label ??
+                            value ??
+                            "",
+                        })
+                      }
                       disabled={isPending}
                     >
                       <SelectTrigger className="w-36">
@@ -153,8 +212,8 @@ export function UsersTable({
                     </Select>
                   ) : (
                     <Badge variant={user.adminRole ? "signal" : "outline"}>
-                      {ROLE_OPTIONS.find((option) => option.value === roleToValue(user.adminRole))?.label ??
-                        "User"}
+                      {ROLE_OPTIONS.find((option) => option.value === roleToValue(user.adminRole))
+                        ?.label ?? "User"}
                     </Badge>
                   )}
                 </TableCell>
@@ -179,7 +238,22 @@ export function UsersTable({
                 <TableCell>
                   <Select
                     value={user.status}
-                    onValueChange={(value) => handleStatusChange(user.id, value as ProfileStatus)}
+                    onValueChange={(value) => {
+                      const status = value as ProfileStatus;
+                      // Suspending locks the account out — confirm. Reactivating undoes
+                      // exactly that, so it's the "harmless" direction and fires immediately.
+                      if (status === "suspended") {
+                        setConfirmAction({
+                          kind: "status",
+                          userId: user.id,
+                          email: user.email,
+                          status,
+                          label: "Suspended",
+                        });
+                      } else {
+                        handleStatusChange(user.id, status);
+                      }
+                    }}
                     disabled={isPending || isSelf}
                   >
                     <SelectTrigger className="w-28">
@@ -199,6 +273,35 @@ export function UsersTable({
           })}
         </TableBody>
       </Table>
+      <AlertDialog
+        open={Boolean(confirmAction)}
+        onOpenChange={(open) => !open && setConfirmAction(null)}
+      >
+        <AlertDialogContent>
+          {confirmAction && (
+            <>
+              <AlertDialogHeader>
+                <AlertDialogTitle>
+                  {confirmAction.kind === "role"
+                    ? "Change this user's role?"
+                    : "Suspend this user?"}
+                </AlertDialogTitle>
+                <AlertDialogDescription>
+                  {confirmAction.kind === "role"
+                    ? `${confirmAction.email} will be set to "${confirmAction.label}". This changes what they can access in Wavjor.`
+                    : `${confirmAction.email} will lose access to their account immediately. You can reactivate them later.`}
+                </AlertDialogDescription>
+              </AlertDialogHeader>
+              <AlertDialogFooter>
+                <AlertDialogCancel>Cancel</AlertDialogCancel>
+                <Button variant="destructive" onClick={handleConfirm}>
+                  {confirmAction.kind === "role" ? "Change role" : "Suspend user"}
+                </Button>
+              </AlertDialogFooter>
+            </>
+          )}
+        </AlertDialogContent>
+      </AlertDialog>
     </div>
   );
 }

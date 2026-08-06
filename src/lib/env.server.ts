@@ -8,9 +8,27 @@ const serverEnvSchema = z.object({
   // in .env.local; kept as-is to avoid a needless rename. Optional: the
   // Market Data Service falls back to simulated quotes when this is unset.
   VITE_FMP_API_KEY: z.string().min(1).optional(),
+  // Selects the AI Analysis Engine's provider (features/ai-analysis/service.ts).
+  // Defaults to "deterministic" — the only provider actually implemented —
+  // so leaving this unset (or misconfigured) never breaks the app.
+  // "openai" is scaffolded but throws until a future phase implements it.
+  AI_PROVIDER: z.enum(["deterministic", "openai"]).default("deterministic"),
+  // Both optional — the deterministic provider (default) needs neither.
+  // OPENAI_API_KEY is required only once AI_PROVIDER=openai is actually
+  // selected; `lib/openai-client.ts` throws a clean, caught error if it's
+  // missing at that point rather than crashing here at parse time.
+  // OPENAI_CHAT_MODEL is Ask Wavjor's single source of truth for which
+  // OpenAI model to call — `lib/openai-client.ts`'s `OPENAI_DEFAULT_MODEL`
+  // is the only fallback if this is unset; no other file should hardcode a
+  // model name.
+  OPENAI_API_KEY: z.string().min(1).optional(),
+  OPENAI_CHAT_MODEL: z.string().min(1).optional(),
 });
 
 export const serverEnv = serverEnvSchema.parse({
   SUPABASE_SERVICE_ROLE_KEY: process.env.SUPABASE_SERVICE_ROLE_KEY,
   VITE_FMP_API_KEY: process.env.VITE_FMP_API_KEY,
+  AI_PROVIDER: process.env.AI_PROVIDER,
+  OPENAI_API_KEY: process.env.OPENAI_API_KEY,
+  OPENAI_CHAT_MODEL: process.env.OPENAI_CHAT_MODEL,
 });

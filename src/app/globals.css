@@ -15,6 +15,10 @@
   --color-gold-foreground: var(--gold-foreground);
   --color-gain: var(--gain);
   --color-loss: var(--loss);
+  --color-intelligence: var(--intelligence);
+  --color-intelligence-foreground: var(--intelligence-foreground);
+  --color-opportunity: var(--opportunity);
+  --color-opportunity-foreground: var(--opportunity-foreground);
   --color-sidebar-ring: var(--sidebar-ring);
   --color-sidebar-border: var(--sidebar-border);
   --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
@@ -62,6 +66,7 @@
   --animate-word-in: word-in 0.5s ease-in-out forwards;
   --animate-word-out: word-out 0.5s ease-in-out forwards;
   --animate-shimmer-sweep: shimmer-sweep 3.5s ease-in-out infinite;
+  --animate-ambient-breathe: ambient-breathe 10s ease-in-out infinite;
 }
 
 /*
@@ -220,6 +225,10 @@
   --gold-foreground: oklch(0.22 0.04 76);
   --gain: oklch(0.58 0.18 155);
   --loss: oklch(0.58 0.21 24);
+  --intelligence: oklch(0.75 0.14 200);
+  --intelligence-foreground: oklch(0.22 0.04 200);
+  --opportunity: oklch(0.68 0.15 305);
+  --opportunity-foreground: oklch(0.22 0.05 305);
   --radius: 0.5rem;
   --sidebar: oklch(0.96 0.008 258);
   --sidebar-foreground: oklch(0.22 0.03 258);
@@ -229,8 +238,10 @@
   --sidebar-accent-foreground: oklch(0.3 0.09 192);
   --sidebar-border: oklch(0.9 0.01 258);
   --sidebar-ring: color-mix(in oklch, var(--sidebar-primary) 50%, transparent);
-  --elevation-md: 0 4px 16px -4px oklch(0.2 0.03 258 / 0.12), 0 2px 6px -3px oklch(0.2 0.03 258 / 0.08);
-  --elevation-lg: 0 12px 32px -8px oklch(0.2 0.03 258 / 0.16), 0 4px 12px -6px oklch(0.2 0.03 258 / 0.1);
+  --elevation-md:
+    0 4px 16px -4px oklch(0.2 0.03 258 / 0.12), 0 2px 6px -3px oklch(0.2 0.03 258 / 0.08);
+  --elevation-lg:
+    0 12px 32px -8px oklch(0.2 0.03 258 / 0.16), 0 4px 12px -6px oklch(0.2 0.03 258 / 0.1);
   --glow: 0 0 90px -30px color-mix(in oklch, var(--primary) 30%, transparent);
 }
 
@@ -262,6 +273,10 @@
   --gold-foreground: oklch(0.2 0.04 78);
   --gain: oklch(0.72 0.18 155);
   --loss: oklch(0.64 0.21 24);
+  --intelligence: oklch(0.82 0.14 200);
+  --intelligence-foreground: oklch(0.15 0.03 200);
+  --opportunity: oklch(0.74 0.15 305);
+  --opportunity-foreground: oklch(0.18 0.05 305);
   --sidebar: oklch(0.12 0.026 258);
   --sidebar-foreground: oklch(0.93 0.01 258);
   --sidebar-primary: oklch(0.64 0.21 260);
@@ -307,4 +322,32 @@
  * the gold icon halos already used across the AI surfaces. */
 @utility text-glow-gold {
   text-shadow: 0 0 16px color-mix(in oklch, var(--gold) 70%, transparent);
+}
+
+/* Wavjor Intelligence's signature glow — the cyan identity color for the
+ * Dashboard's intelligence surfaces, kept deliberately restrained (8-10%
+ * alpha, per the Dashboard rebuild's own "intelligence is active, not a
+ * gaming RGB effect" direction) rather than the punchier gold glow above. */
+@utility shadow-glow-intelligence {
+  box-shadow: 0 0 50px -10px color-mix(in oklch, var(--intelligence) 12%, transparent);
+}
+
+@utility text-glow-intelligence {
+  text-shadow: 0 0 20px color-mix(in oklch, var(--intelligence) 45%, transparent);
+}
+
+/* A very slow, barely-perceptible ambient breathe for the Dashboard's
+ * background glow fields — distinct from `glow-pulse` (4s, used for small
+ * icon halos): large-surface ambience needs a much longer period or it reads
+ * as blinking rather than atmosphere. */
+@keyframes ambient-breathe {
+  0%,
+  100% {
+    opacity: 0.5;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 0.85;
+    transform: scale(1.05);
+  }
 }

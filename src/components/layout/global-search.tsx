@@ -53,7 +53,9 @@ export function GlobalSearch() {
   const q = query.trim().toLowerCase();
   const watchlistMatches = mockMarketOverview.filter(
     (instrument) =>
-      !q || instrument.symbol.toLowerCase().includes(q) || instrument.name.toLowerCase().includes(q),
+      !q ||
+      instrument.symbol.toLowerCase().includes(q) ||
+      instrument.name.toLowerCase().includes(q),
   );
   const navMatches = navItems.filter((item) => !q || item.label.toLowerCase().includes(q));
 

@@ -17,7 +17,10 @@ export default function SettingsLayout({ children }: { children: React.ReactNode
 
   return (
     <div className="flex flex-col gap-6">
-      <PageHeader title="Settings" description="Manage your account, billing, and security preferences." />
+      <PageHeader
+        title="Settings"
+        description="Manage your account, billing, and security preferences."
+      />
       <nav className="bg-muted inline-flex w-fit flex-wrap items-center gap-1 rounded-lg p-1">
         {tabs.map((tab) => {
           const active = pathname === tab.href;

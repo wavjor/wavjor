@@ -1,34 +1,81 @@
 "use client";
 
-import { AlertTriangle, HeartPulse, Info, TrendingUp, type LucideIcon } from "lucide-react";
+import { useEffect, useState } from "react";
+import { AlertTriangle, HeartPulse, Rocket, Sparkles, TrendingUp } from "lucide-react";
+import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { cn } from "@/lib/utils";
-import { mockPortfolioInsights, type PortfolioInsightSeverity } from "@/lib/mock-portfolio-data";
-import { computePortfolioMetrics, type PortfolioHealthLevel } from "@/lib/portfolio-metrics";
-import { usePortfolioStore } from "@/stores/portfolio-store";
-
-const SEVERITY_TONE: Record<PortfolioInsightSeverity, { icon: LucideIcon; className: string }> = {
-  risk: { icon: AlertTriangle, className: "bg-loss/10 text-loss" },
-  opportunity: { icon: TrendingUp, className: "bg-gain/10 text-gain" },
-  info: { icon: Info, className: "bg-primary/10 text-primary" },
-};
-
-const HEALTH_LEVEL_DESCRIPTION: Record<PortfolioHealthLevel, string> = {
-  Excellent: "Well diversified across asset classes with low concentration risk.",
-  Good: "Solid diversification with some concentration in your top holdings.",
-  Fair: "Moderate concentration risk — consider broadening your allocation.",
-  "Needs attention": "High concentration risk — a few positions dominate your portfolio.",
-};
+import { EmptyState } from "@/components/ui/empty-state";
+import { Skeleton } from "@/components/ui/skeleton";
+import { analyzePortfolioAction } from "@/features/ai-analysis/actions";
+import type { AiAnalysisResult } from "@/features/ai-analysis/types";
 
 /**
- * The health-score line is fully live (recomputed from the store). The
- * three insight cards below stay on curated mock text — generating those
- * from live holdings would be a much fuzzier task than this pass asked for.
+ * Was static `mockPortfolioInsights` (3 hardcoded cards) plus a real
+ * health-score line computed inline. Now fully real: goes through the same
+ * `AiProvider` abstraction as Asset Detail and the Dashboard's AI Insight
+ * card via `analyzePortfolioAction()`, and `keyFactors`/`risks` replace the
+ * old mock cards outright. Phase 6: that action derives holdings from the
+ * database itself now, so this component no longer reads/passes client-side
+ * portfolio state.
  */
 export function PortfolioInsightsPanel() {
-  const holdings = usePortfolioStore((state) => state.holdings);
-  const cashBalance = usePortfolioStore((state) => state.cashBalance);
-  const { healthScore, healthLevel } = computePortfolioMetrics(holdings, cashBalance);
+  const [analysis, setAnalysis] = useState<AiAnalysisResult | null>(null);
+  const [hasError, setHasError] = useState(false);
+  const [isLoading, setIsLoading] = useState(true);
+
+  useEffect(() => {
+    let cancelled = false;
+    setIsLoading(true);
+    analyzePortfolioAction().then((result) => {
+      if (cancelled) return;
+      if ("error" in result) {
+        setHasError(true);
+      } else {
+        setAnalysis(result.analysis);
+        setHasError(false);
+      }
+      setIsLoading(false);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  if (isLoading) {
+    return (
+      <Card className="bg-card/70 shadow-md backdrop-blur-xl">
+        <CardHeader>
+          <Skeleton className="h-5 w-44" />
+          <Skeleton className="h-4 w-56" />
+        </CardHeader>
+        <CardContent className="flex flex-col gap-3">
+          <Skeleton className="h-4 w-full" />
+          <Skeleton className="h-4 w-5/6" />
+          <Skeleton className="h-4 w-2/3" />
+        </CardContent>
+      </Card>
+    );
+  }
+
+  if (hasError || !analysis) {
+    return (
+      <Card className="bg-card/70 shadow-md backdrop-blur-xl">
+        <CardHeader>
+          <CardTitle className="flex items-center gap-2">
+            <HeartPulse className="text-gain size-4 shrink-0" aria-hidden="true" />
+            AI portfolio optimizer
+          </CardTitle>
+        </CardHeader>
+        <CardContent>
+          <EmptyState
+            icon={Sparkles}
+            title="Analysis unavailable"
+            description="Portfolio analysis couldn't be generated right now."
+          />
+        </CardContent>
+      </Card>
+    );
+  }
 
   return (
     <Card className="bg-card/70 shadow-md backdrop-blur-xl transition-shadow duration-300 hover:shadow-lg">
@@ -37,33 +84,47 @@ export function PortfolioInsightsPanel() {
           <HeartPulse className="text-gain size-4 shrink-0" aria-hidden="true" />
           AI portfolio optimizer
         </CardTitle>
-        <CardDescription>
-          Health score {healthScore}/100 ({healthLevel}) — {HEALTH_LEVEL_DESCRIPTION[healthLevel]}
-        </CardDescription>
+        <CardDescription>{analysis.summary}</CardDescription>
       </CardHeader>
       <CardContent>
         <div className="divide-border/30 divide-y">
-          {mockPortfolioInsights.map((insight) => {
-            const tone = SEVERITY_TONE[insight.severity];
-            const Icon = tone.icon;
-            return (
-              <div key={insight.id} className="flex items-start gap-3 py-3 first:pt-0 last:pb-0">
-                <span
-                  className={cn(
-                    "flex size-8 shrink-0 items-center justify-center rounded-full",
-                    tone.className,
-                  )}
-                >
-                  <Icon className="size-4" aria-hidden="true" />
-                </span>
-                <div className="flex flex-col gap-0.5">
-                  <p className="text-sm font-semibold">{insight.title}</p>
-                  <p className="text-muted-foreground text-xs leading-relaxed">{insight.description}</p>
-                </div>
-              </div>
-            );
-          })}
+          {analysis.keyFactors.map((factor) => (
+            <div key={factor} className="flex items-start gap-3 py-3 first:pt-0 last:pb-0">
+              <span className="bg-gain/10 text-gain flex size-8 shrink-0 items-center justify-center rounded-full">
+                <TrendingUp className="size-4" aria-hidden="true" />
+              </span>
+              <p className="text-sm leading-relaxed">{factor}</p>
+            </div>
+          ))}
+          {analysis.risks.map((risk) => (
+            <div key={risk} className="flex items-start gap-3 py-3 first:pt-0 last:pb-0">
+              <span className="bg-loss/10 text-loss flex size-8 shrink-0 items-center justify-center rounded-full">
+                <AlertTriangle className="size-4" aria-hidden="true" />
+              </span>
+              <p className="text-sm leading-relaxed">{risk}</p>
+            </div>
+          ))}
+          {analysis.catalysts.map((catalyst) => (
+            <div key={catalyst} className="flex items-start gap-3 py-3 first:pt-0 last:pb-0">
+              <span className="bg-gold/10 text-gold flex size-8 shrink-0 items-center justify-center rounded-full">
+                <Rocket className="size-4" aria-hidden="true" />
+              </span>
+              <p className="text-sm leading-relaxed">{catalyst}</p>
+            </div>
+          ))}
         </div>
+        {analysis.relatedAssets.length > 0 && (
+          <div className="mt-3 flex flex-wrap items-center gap-1.5">
+            <span className="text-muted-foreground text-xs font-semibold tracking-wide uppercase">
+              Related
+            </span>
+            {analysis.relatedAssets.map((symbol) => (
+              <Badge key={symbol} variant="outline" className="text-[10px]">
+                {symbol}
+              </Badge>
+            ))}
+          </div>
+        )}
       </CardContent>
     </Card>
   );

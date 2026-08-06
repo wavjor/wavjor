@@ -38,7 +38,10 @@ function HealthGauge({ value }: { value: number }) {
   const center = size / 2;
 
   return (
-    <div className="relative flex shrink-0 items-center justify-center" style={{ width: size, height: size }}>
+    <div
+      className="relative flex shrink-0 items-center justify-center"
+      style={{ width: size, height: size }}
+    >
       <span aria-hidden="true" className="bg-gold/20 absolute inset-0 rounded-full blur-2xl" />
       <svg
         viewBox={`0 0 ${size} ${size}`}
@@ -46,7 +49,13 @@ function HealthGauge({ value }: { value: number }) {
         style={{ width: size, height: size }}
         aria-hidden="true"
       >
-        <circle cx={center} cy={center} r={radius} strokeWidth={strokeWidth} className="stroke-border/30 fill-none" />
+        <circle
+          cx={center}
+          cy={center}
+          r={radius}
+          strokeWidth={strokeWidth}
+          className="stroke-border/30 fill-none"
+        />
         <circle
           cx={center}
           cy={center}
@@ -59,7 +68,9 @@ function HealthGauge({ value }: { value: number }) {
       </svg>
       <div className="absolute flex flex-col items-center">
         <span className="text-gold text-glow-gold text-3xl font-bold tabular-nums">{value}</span>
-        <span className="text-muted-foreground text-[10px] font-medium tracking-wide uppercase">/ 100</span>
+        <span className="text-muted-foreground text-[10px] font-medium tracking-wide uppercase">
+          / 100
+        </span>
       </div>
     </div>
   );
@@ -115,7 +126,9 @@ export function AIHealthHero() {
           </div>
           <p className="font-heading text-2xl font-bold">{metrics.healthLevel}</p>
           <div className="flex flex-wrap items-center justify-center gap-2 sm:justify-start">
-            <Badge variant={RISK_VARIANT[metrics.riskRating]}>{RISK_LABEL[metrics.riskRating]}</Badge>
+            <Badge variant={RISK_VARIANT[metrics.riskRating]}>
+              {RISK_LABEL[metrics.riskRating]}
+            </Badge>
             <Badge variant="outline">Diversification {metrics.diversificationIndex}/100</Badge>
           </div>
           <p
