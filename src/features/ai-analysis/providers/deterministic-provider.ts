@@ -14,9 +14,27 @@ import type {
   IntelligenceStoryExplainInput,
   PersonalIntelligenceContext,
   PortfolioAnalysisInput,
+  ReasoningExplainConclusionSummary,
+  ReasoningExplainInput,
   ResearchExplainInput,
 } from "@/features/ai-analysis/types";
 import type { PersonalSummaryItem } from "@/features/personal-intelligence/types";
+
+/** Shared causal-language phrasing for the Reasoning Engine presenter — mirrors `ReasoningExplainConclusionSummary.causalLanguageTier`'s own closed vocabulary, never a stronger/weaker restatement. */
+const CAUSAL_LANGUAGE_LABEL: Record<
+  ReasoningExplainConclusionSummary["causalLanguageTier"],
+  string
+> = {
+  CAUSED_BY: "caused by",
+  LIKELY_CONTRIBUTED_TO: "likely contributed to",
+  CONSISTENT_WITH: "consistent with",
+  MAY_BE_RELATED_TO: "may be related to",
+  INSUFFICIENT_EVIDENCE: "insufficient evidence to link to",
+};
+
+function reasoningConclusionSentence(conclusion: ReasoningExplainConclusionSummary): string {
+  return `${conclusion.statement} (${CAUSAL_LANGUAGE_LABEL[conclusion.causalLanguageTier]} the evidence, ${conclusion.status.toLowerCase()}).`;
+}
 
 function momentumLabel(changePercent: number): string {
   const magnitude = Math.abs(changePercent);
@@ -750,6 +768,90 @@ export const deterministicProvider: AiProvider = {
       ...contradictionLines,
       ...hypothesisLines,
       missingLine,
+    ]
+      .filter((part): part is string => Boolean(part && part.trim().length > 0))
+      .join(" ");
+
+    return {
+      explanation,
+      generatedAt: new Date().toISOString(),
+      provider: "deterministic",
+      model: null,
+    };
+  },
+
+  /**
+   * Reasoning Engine (Phase 4C) AI Reasoning Presenter, deterministic side —
+   * same no-reasoning, state-the-real-facts-as-is approach as
+   * `explainResearchResult` above. Every sentence is built only from fields
+   * already on `input`; nothing here strengthens a causal-language tier,
+   * resolves a competing explanation, or adds a scenario/evidence `input`
+   * doesn't already state. This is the required fallback (see
+   * `AiProvider.explainReasoningResult`'s own doc comment) — fully
+   * functional on its own, never a degraded stub.
+   */
+  async explainReasoningResult(input: ReasoningExplainInput): Promise<AiExplanation> {
+    const statusSentence: Record<ReasoningExplainInput["status"], string> = {
+      COMPLETED: "Wavjor's reasoning on this finished with a clear conclusion.",
+      PARTIAL: "Wavjor's reasoning on this reached a partial conclusion — coverage is incomplete.",
+      INSUFFICIENT_EVIDENCE:
+        "There isn't enough evidence yet for Wavjor to determine a likely cause.",
+      CONFLICTING_EVIDENCE:
+        "Wavjor found a real, unresolved disagreement in the evidence for this.",
+      NO_REASONING_NEEDED: "Wavjor didn't find an open question here worth reasoning about.",
+      FAILED: "Wavjor couldn't complete reasoning on this.",
+      EXPIRED: "Wavjor's prior reasoning on this has expired.",
+      CANCELLED: "Wavjor's reasoning on this was cancelled before finishing.",
+    };
+
+    const primaryLine = input.primaryConclusion
+      ? `Primary conclusion: ${reasoningConclusionSentence(input.primaryConclusion)}`
+      : input.alternativeConclusions.length > 0
+        ? "Current evidence supports multiple explanations, without a single primary conclusion."
+        : "Evidence is insufficient to determine a likely cause.";
+
+    const alternativeLines = input.alternativeConclusions.map(
+      (conclusion) => `Also possible: ${reasoningConclusionSentence(conclusion)}`,
+    );
+
+    const unresolvedLine =
+      input.unresolvedQuestions.length > 0
+        ? `Still unresolved: ${input.unresolvedQuestions.join(" ")}`
+        : null;
+
+    const scenarioLines = input.scenarios.map(
+      (scenario) =>
+        `${scenario.kind} scenario (${scenario.userImpact.toLowerCase()} impact): ${scenario.conditions.join("; ")}`,
+    );
+
+    const uncertaintyLine =
+      input.uncertaintyLevel !== "LOW"
+        ? `Uncertainty is ${input.uncertaintyLevel.toLowerCase()}: ${input.uncertaintyReasons.join(" ")}`
+        : null;
+
+    const missingLine =
+      input.missingEvidenceTypes.length > 0
+        ? `Still missing: ${input.missingEvidenceTypes.join(", ")}.`
+        : null;
+
+    const nextConsiderationLine = input.nextConsideration
+      ? `Next, Wavjor suggests watching: ${input.nextConsideration.headline} — ${input.nextConsideration.rationale}`
+      : null;
+
+    const researchNeededLine = input.researchNeeded
+      ? `More research could help: ${input.researchNeeded.reason}`
+      : null;
+
+    const explanation = [
+      statusSentence[input.status],
+      primaryLine,
+      ...alternativeLines,
+      unresolvedLine,
+      ...scenarioLines,
+      uncertaintyLine,
+      missingLine,
+      nextConsiderationLine,
+      researchNeededLine,
     ]
       .filter((part): part is string => Boolean(part && part.trim().length > 0))
       .join(" ");

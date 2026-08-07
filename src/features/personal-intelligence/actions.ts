@@ -1,6 +1,7 @@
 "use server";
 
 import { resolveSession } from "@/lib/session";
+import { DEV_PREVIEW_USER } from "@/lib/dev-preview";
 import {
   getForwardConsiderations,
   getPersonalIntelligenceContext,
@@ -13,6 +14,7 @@ import {
 } from "@/features/personal-intelligence/service";
 import { explainPersonalIntelligenceAction } from "@/features/ai-analysis/actions";
 import { buildIntelligenceContextSummaries } from "@/features/intelligence-engine/service";
+import { getCompressedMemoryForUser } from "@/features/memory-engine/integration";
 import type {
   ForwardConsideration,
   ForwardConsiderationsInput,
@@ -202,9 +204,19 @@ export async function getPersonalAiBriefingAction(): Promise<
     if (!personalContextInput) {
       return { error: "Not authenticated." };
     }
+    // Phase 4C — same "same memory context as the cache fingerprint" reasoning
+    // as `ai-chat/actions.ts`'s `sendChatMessageAction`: `buildIntelligenceContextSummaries`
+    // now peeks the Reasoning Engine's cache keyed partly on memory fact
+    // content, so this must be the real memory for the current user/preview,
+    // fetched before that call rather than in parallel with it.
+    const memoryUserId = user ? user.id : DEV_PREVIEW_USER.id;
+    const compressedMemory = await getCompressedMemoryForUser(
+      memoryUserId,
+      new Date().toISOString(),
+    );
     const [baseContext, intelligenceSummaries] = await Promise.all([
       getPersonalIntelligenceContext(personalContextInput),
-      buildIntelligenceContextSummaries(personalContextInput),
+      buildIntelligenceContextSummaries(personalContextInput, compressedMemory),
     ]);
     return await explainPersonalIntelligenceAction({ ...baseContext, ...intelligenceSummaries });
   } catch (error) {

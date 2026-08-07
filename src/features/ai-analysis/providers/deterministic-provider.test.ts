@@ -10,6 +10,7 @@ import type {
   AssetAnalysisInput,
   PersonalIntelligenceContext,
   PortfolioAnalysisInput,
+  ReasoningExplainInput,
 } from "@/features/ai-analysis/types";
 import { buildHolding } from "@/lib/mock-portfolio-data";
 
@@ -445,6 +446,126 @@ describe("deterministicProvider.explainResearchResult (Phase 2C.3 AI Research Pr
       evidenceSummary: "Budget exhausted.",
     });
     expect(aiExplanationSchema.safeParse(failed).success).toBe(true);
+  });
+});
+
+describe("deterministicProvider.explainReasoningResult (Phase 4C AI Reasoning Presenter — required deterministic fallback)", () => {
+  const BASE_INPUT: ReasoningExplainInput = {
+    headline: "AAPL is down 4% today",
+    status: "COMPLETED",
+    primaryConclusion: {
+      statement: "Broad sector rotation, not company-specific news.",
+      causalLanguageTier: "CONSISTENT_WITH",
+      status: "SUPPORTED",
+    },
+    alternativeConclusions: [
+      {
+        statement: "An earnings-related move.",
+        causalLanguageTier: "MAY_BE_RELATED_TO",
+        status: "PLAUSIBLE",
+      },
+    ],
+    unresolvedQuestions: [],
+    scenarios: [],
+    confidenceTier: "MODERATE",
+    uncertaintyLevel: "LOW",
+    uncertaintyReasons: [],
+    timeHorizon: "SHORT_TERM",
+    missingEvidenceTypes: [],
+    nextConsideration: null,
+    researchNeeded: null,
+  };
+
+  it("is a fully functional, schema-valid response with zero AI/network involvement", async () => {
+    const result = await deterministicProvider.explainReasoningResult(BASE_INPUT);
+    expect(aiExplanationSchema.safeParse(result).success).toBe(true);
+    expect(result.provider).toBe("deterministic");
+    expect(result.model).toBeNull();
+  });
+
+  it("returns ONLY prose (AiExplanation) — never a field that could be mistaken for status/confidence/scenarios/conclusions", async () => {
+    const result = await deterministicProvider.explainReasoningResult(BASE_INPUT);
+    expect(Object.keys(result).sort()).toEqual(
+      ["explanation", "generatedAt", "model", "provider"].sort(),
+    );
+  });
+
+  it("states the real primary conclusion verbatim, never strengthening its causal-language tier", async () => {
+    const result = await deterministicProvider.explainReasoningResult(BASE_INPUT);
+    expect(result.explanation).toContain("Broad sector rotation, not company-specific news.");
+    expect(result.explanation).toContain("consistent with");
+    expect(result.explanation.toLowerCase()).not.toMatch(/\bcaused by\b/);
+  });
+
+  it("reports an honest 'multiple explanations' fallback when there is no primary conclusion — never fabricates one", async () => {
+    const result = await deterministicProvider.explainReasoningResult({
+      ...BASE_INPUT,
+      status: "CONFLICTING_EVIDENCE",
+      primaryConclusion: null,
+    });
+    expect(result.explanation).toContain("multiple explanations");
+  });
+
+  it("reports an honest 'insufficient evidence' fallback when there is no primary conclusion and no alternatives", async () => {
+    const result = await deterministicProvider.explainReasoningResult({
+      ...BASE_INPUT,
+      status: "INSUFFICIENT_EVIDENCE",
+      primaryConclusion: null,
+      alternativeConclusions: [],
+    });
+    expect(result.explanation).toContain("Evidence is insufficient");
+  });
+
+  it("presents alternative conclusions as competing, carrying their own real causal tier/status through unchanged", async () => {
+    const result = await deterministicProvider.explainReasoningResult(BASE_INPUT);
+    expect(result.explanation).toContain("An earnings-related move.");
+    expect(result.explanation).toContain("may be related to");
+    expect(result.explanation).toContain("plausible");
+  });
+
+  it("is honest about missing evidence and unresolved questions rather than papering over the gap", async () => {
+    const result = await deterministicProvider.explainReasoningResult({
+      ...BASE_INPUT,
+      status: "PARTIAL",
+      missingEvidenceTypes: ["macro"],
+      unresolvedQuestions: ["Is this sector-wide or company-specific?"],
+    });
+    expect(result.explanation).toContain("macro");
+    expect(result.explanation).toContain("Is this sector-wide or company-specific?");
+  });
+
+  it("mentions a real research-needed notice honestly, without triggering anything itself", async () => {
+    const result = await deterministicProvider.explainReasoningResult({
+      ...BASE_INPUT,
+      researchNeeded: { reason: "No independent source has confirmed this yet." },
+    });
+    expect(result.explanation).toContain("No independent source has confirmed this yet.");
+  });
+
+  it("never outputs a BUY/SELL trade instruction", async () => {
+    const result = await deterministicProvider.explainReasoningResult(BASE_INPUT);
+    expect(result.explanation).not.toMatch(/\b(buy|sell|strong buy|strong sell)\b/i);
+  });
+
+  it("degrades gracefully for every result status without crashing", async () => {
+    const statuses: ReasoningExplainInput["status"][] = [
+      "COMPLETED",
+      "PARTIAL",
+      "INSUFFICIENT_EVIDENCE",
+      "CONFLICTING_EVIDENCE",
+      "NO_REASONING_NEEDED",
+      "FAILED",
+      "EXPIRED",
+      "CANCELLED",
+    ];
+    for (const status of statuses) {
+      const result = await deterministicProvider.explainReasoningResult({
+        ...BASE_INPUT,
+        status,
+        primaryConclusion: status === "COMPLETED" ? BASE_INPUT.primaryConclusion : null,
+      });
+      expect(aiExplanationSchema.safeParse(result).success).toBe(true);
+    }
   });
 });
 

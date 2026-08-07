@@ -7,7 +7,9 @@ import { cn } from "@/lib/utils";
 import {
   getWavjorIntelligenceAction,
   type FindingMemoryMap,
+  type ReasoningAvailabilityMap,
 } from "@/features/intelligence-engine/actions";
+import type { ReasoningAvailability } from "@/features/reasoning-engine/availability";
 import type {
   IntelligenceSignal,
   IntelligenceStory,
@@ -30,6 +32,22 @@ import { KIND_COLOR, KIND_ICON, KIND_LABEL } from "@/components/dashboard/intell
 import { IntelligenceSignalDrawer } from "@/components/dashboard/intelligence-signal-drawer";
 
 const NO_MEMORY: IntelligenceFindingMemory = { badges: [], prominence: 0, occurrenceCount: null };
+
+/**
+ * Type-only import above: `reasoning-engine/availability.ts` is a server-
+ * side module (it transitively pulls in `research-engine/service.ts`, which
+ * is `server-only`-guarded) — this client component must never VALUE-import
+ * anything from it, only its type. This local constant mirrors that
+ * module's own `NOT_ELIGIBLE_REASONING_AVAILABILITY`, matching `NO_MEMORY`'s
+ * own "plain client-side literal, never imported from the server feature"
+ * discipline above.
+ */
+const NOT_ELIGIBLE_REASONING: ReasoningAvailability = {
+  available: false,
+  status: "NOT_ELIGIBLE",
+  mode: null,
+  confidenceTier: null,
+};
 
 /** Looks up this finding's Memory Engine snapshot (already computed server-side by `getWavjorIntelligenceAction`) — never recomputed client-side, never a second memory read. */
 function memoryFor(findingId: string, memory: FindingMemoryMap): IntelligenceFindingMemory {
@@ -80,11 +98,17 @@ function researchEligibleFor(findingId: string, researchRequests: ResearchReques
   );
 }
 
+/** Phase 4C — reads this finding's Reasoning Engine availability (already computed server-side by `getWavjorIntelligenceAction`, cache/status peeking only) — never recomputed client-side, never a second reasoning-related read. Absent from the map (Brain didn't run, or reasoning isn't required for it) reads as the local `NOT_ELIGIBLE_REASONING` constant. */
+function reasoningFor(findingId: string, reasoning: ReasoningAvailabilityMap): ReasoningAvailability {
+  return reasoning[findingId] ?? NOT_ELIGIBLE_REASONING;
+}
+
 function storyToFinding(
   story: IntelligenceStory,
   decisions: Decision[],
   researchRequests: ResearchRequest[] = [],
   memory: FindingMemoryMap = {},
+  reasoning: ReasoningAvailabilityMap = {},
 ): IntelligenceFinding {
   const symbol = story.primaryEntity.symbol;
   return {
@@ -112,6 +136,7 @@ function storyToFinding(
     whySurfaced: whySurfacedFor(story.id, decisions),
     researchEligible: researchEligibleFor(story.id, researchRequests),
     memory: memoryFor(story.id, memory),
+    reasoning: reasoningFor(story.id, reasoning),
   };
 }
 
@@ -120,6 +145,7 @@ function compoundToFinding(
   decisions: Decision[],
   researchRequests: ResearchRequest[],
   memory: FindingMemoryMap,
+  reasoning: ReasoningAvailabilityMap,
 ): IntelligenceFinding {
   const symbol = compound.entity.symbol;
   return {
@@ -141,6 +167,7 @@ function compoundToFinding(
     whySurfaced: whySurfacedFor(compound.id, decisions),
     researchEligible: researchEligibleFor(compound.id, researchRequests),
     memory: memoryFor(compound.id, memory),
+    reasoning: reasoningFor(compound.id, reasoning),
   };
 }
 
@@ -151,6 +178,7 @@ function conflictToFinding(
   decisions: Decision[],
   researchRequests: ResearchRequest[],
   memory: FindingMemoryMap,
+  reasoning: ReasoningAvailabilityMap,
 ): IntelligenceFinding {
   const symbol = conflict.entity.symbol;
   const [idA, idB] = conflict.signalIds;
@@ -183,6 +211,7 @@ function conflictToFinding(
     whySurfaced: whySurfacedFor(conflict.id, decisions),
     researchEligible: researchEligibleFor(conflict.id, researchRequests),
     memory: memoryFor(conflict.id, memory),
+    reasoning: reasoningFor(conflict.id, reasoning),
   };
 }
 
@@ -192,17 +221,31 @@ function rankedEntryToFinding(
   decisions: Decision[],
   researchRequests: ResearchRequest[],
   memory: FindingMemoryMap,
+  reasoning: ReasoningAvailabilityMap,
 ): IntelligenceFinding {
   if (entry.kind === "story")
-    return storyToFinding(entry.finding as IntelligenceStory, decisions, researchRequests, memory);
+    return storyToFinding(
+      entry.finding as IntelligenceStory,
+      decisions,
+      researchRequests,
+      memory,
+      reasoning,
+    );
   if (entry.kind === "compound")
-    return compoundToFinding(entry.finding as CompoundFinding, decisions, researchRequests, memory);
+    return compoundToFinding(
+      entry.finding as CompoundFinding,
+      decisions,
+      researchRequests,
+      memory,
+      reasoning,
+    );
   return conflictToFinding(
     entry.finding as ConflictFinding,
     signals,
     decisions,
     researchRequests,
     memory,
+    reasoning,
   );
 }
 
@@ -225,6 +268,7 @@ function rankedEntryToFinding(
 function buildFindings(
   context: WavjorIntelligenceContext,
   memory: FindingMemoryMap,
+  reasoning: ReasoningAvailabilityMap,
 ): IntelligenceFinding[] {
   if (context.brain) {
     const { brain } = context;
@@ -237,10 +281,11 @@ function buildFindings(
           brain.decisions,
           brain.researchRequests,
           memory,
+          reasoning,
         ),
       );
   }
-  return context.stories.map((story) => storyToFinding(story, [], [], memory));
+  return context.stories.map((story) => storyToFinding(story, [], [], memory, reasoning));
 }
 
 /** Additive-only memory badges — small uppercase chips reusing the row's existing typography scale, never a new layout element. */
@@ -361,7 +406,7 @@ export function IntelligenceSurface({ className }: { className?: string } = {}) 
       if ("error" in result) {
         setHasError(true);
       } else {
-        setFindings(buildFindings(result.context, result.memory));
+        setFindings(buildFindings(result.context, result.memory, result.reasoning));
         setHasError(false);
       }
       setIsLoading(false);

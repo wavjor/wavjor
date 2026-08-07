@@ -213,12 +213,17 @@ export async function sendChatMessageAction(input: {
     if (!personalContextInput) {
       throw new Error("Couldn't load your portfolio/watchlist data.");
     }
-    const [baseContext, intelligenceSummaries, compressedMemory] = await Promise.all([
+    // Phase 3C Sprint 2 — never throws (see `getCompressedMemoryForUser`'s
+    // own doc comment), so a Memory Engine failure never blocks Ask Wavjor.
+    // Phase 4C — fetched before `buildIntelligenceContextSummaries` (rather
+    // than in parallel with it) because that call now peeks the Reasoning
+    // Engine's cache using this SAME `CompressedMemoryContext`; a different
+    // one would compute a different cache fingerprint and silently miss a
+    // real cached `ReasoningResult`.
+    const compressedMemory = await getCompressedMemoryForUser(user.id, new Date().toISOString());
+    const [baseContext, intelligenceSummaries] = await Promise.all([
       getPersonalIntelligenceContext(personalContextInput),
-      buildIntelligenceContextSummaries(personalContextInput),
-      // Phase 3C Sprint 2 — never throws (see `getCompressedMemoryForUser`'s
-      // own doc comment), so a Memory Engine failure never blocks Ask Wavjor.
-      getCompressedMemoryForUser(user.id, new Date().toISOString()),
+      buildIntelligenceContextSummaries(personalContextInput, compressedMemory),
     ]);
     const context = {
       ...baseContext,

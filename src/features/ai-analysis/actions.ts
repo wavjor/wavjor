@@ -8,6 +8,7 @@ import {
   explainIntelligenceStory,
   explainMetric,
   explainPersonalIntelligence,
+  explainReasoningResult,
   explainResearchResult,
 } from "@/features/ai-analysis/service";
 import { getServerPersonalSummaryInput } from "@/features/personal-intelligence/service";
@@ -20,6 +21,7 @@ import type {
   BrainFindingExplainInput,
   IntelligenceStoryExplainInput,
   PersonalIntelligenceContext,
+  ReasoningExplainInput,
   ResearchExplainInput,
 } from "@/features/ai-analysis/types";
 
@@ -218,6 +220,33 @@ export async function explainResearchResultAction(
 
   try {
     const explanation = await explainResearchResult(input);
+    return { success: true, explanation };
+  } catch (error) {
+    return { error: error instanceof Error ? error.message : "Explanation unavailable." };
+  }
+}
+
+/**
+ * Reasoning Engine (Phase 4C) AI Reasoning Presenter entry point — same
+ * shape as `explainResearchResultAction` above. The client already has the
+ * `ReasoningResult` it wants explained (from a prior
+ * `startReasoningForFindingAction()`/`getReasoningStatusForFindingAction()`
+ * call, `features/reasoning-engine/actions.ts`) and only forwards its own
+ * already-compact, already-compressed fields to the provider layer — this
+ * action does not re-run reasoning and does not touch the Reasoning Engine
+ * at all. User-triggered only, called from `ReasoningPanel`'s own "Explain
+ * with AI" button — never automatically.
+ */
+export async function explainReasoningResultAction(
+  input: ReasoningExplainInput,
+): Promise<{ error: string } | { success: true; explanation: AiExplanation }> {
+  const { user, isPreview } = await resolveSession();
+  if (!user && !isPreview) {
+    return { error: "Not authenticated." };
+  }
+
+  try {
+    const explanation = await explainReasoningResult(input);
     return { success: true, explanation };
   } catch (error) {
     return { error: error instanceof Error ? error.message : "Explanation unavailable." };

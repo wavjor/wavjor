@@ -209,6 +209,62 @@ describe("ai-analysis/service.explainPersonalIntelligence (Phase 6 validation)",
   });
 });
 
+describe("ai-analysis/service.explainReasoningResult (Phase 4C)", () => {
+  beforeEach(() => vi.resetModules());
+
+  const REASONING_INPUT = {
+    headline: "AAPL is down 4% today",
+    status: "COMPLETED" as const,
+    primaryConclusion: {
+      statement: "Broad sector rotation.",
+      causalLanguageTier: "CONSISTENT_WITH" as const,
+      status: "SUPPORTED" as const,
+    },
+    alternativeConclusions: [],
+    unresolvedQuestions: [],
+    scenarios: [],
+    confidenceTier: "MODERATE" as const,
+    uncertaintyLevel: "LOW" as const,
+    uncertaintyReasons: [],
+    timeHorizon: "SHORT_TERM" as const,
+    missingEvidenceTypes: [],
+    nextConsideration: null,
+    researchNeeded: null,
+  };
+
+  it("returns a valid explanation from the deterministic provider by default — never calls the Reasoning Engine itself", async () => {
+    const { explainReasoningResult } = await import("@/features/ai-analysis/service");
+    const result = await explainReasoningResult(REASONING_INPUT);
+    expect(result.provider).toBe("deterministic");
+    expect(result.explanation.length).toBeGreaterThan(0);
+  });
+
+  it("throws a clean error if the provider returns a malformed shape", async () => {
+    vi.doMock("@/features/ai-analysis/providers/deterministic-provider", () => ({
+      deterministicProvider: {
+        name: "deterministic",
+        analyzeAsset: vi.fn(),
+        analyzePortfolio: vi.fn(),
+        explainPersonalIntelligence: vi.fn(),
+        chatPersonalIntelligence: vi.fn(),
+        explainMetric: vi.fn(),
+        // Malformed: empty explanation string (fails min(1)).
+        explainReasoningResult: vi.fn(async () => ({
+          explanation: "",
+          generatedAt: new Date().toISOString(),
+          provider: "deterministic",
+          model: null,
+        })),
+      },
+    }));
+
+    const { explainReasoningResult } = await import("@/features/ai-analysis/service");
+    await expect(explainReasoningResult(REASONING_INPUT)).rejects.toThrow(
+      "Ask Wavjor's AI provider returned an unexpected response.",
+    );
+  });
+});
+
 describe("ai-analysis/service.explainMetric (Phase 6)", () => {
   beforeEach(() => vi.resetModules());
 

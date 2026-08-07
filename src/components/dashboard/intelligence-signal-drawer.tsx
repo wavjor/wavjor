@@ -14,6 +14,7 @@ import { getAiDisclaimer } from "@/features/ai-analysis/types";
 import { describeMemoryBadges } from "@/features/memory-engine/dashboard-badges";
 import { KIND_COLOR, KIND_ICON, KIND_LABEL } from "@/components/dashboard/intelligence-kind-meta";
 import { ResearchPanel } from "@/components/dashboard/research-panel";
+import { ReasoningPanel } from "@/components/dashboard/reasoning-panel";
 import type { IntelligenceFinding } from "@/components/dashboard/intelligence-types";
 
 function isPriorityBand(value: string): value is "HIGH" | "MEDIUM" | "LOW" {
@@ -210,6 +211,13 @@ export function IntelligenceSignalDrawer({
               <ResearchPanel
                 findingId={finding.id}
                 eligible={finding.researchEligible}
+                open={open}
+              />
+
+              <ReasoningPanel
+                findingId={finding.id}
+                findingHeadline={finding.description}
+                eligible={finding.reasoning.available}
                 open={open}
               />
 

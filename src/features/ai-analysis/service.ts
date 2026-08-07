@@ -22,6 +22,7 @@ import type {
   IntelligenceStoryExplainInput,
   PersonalIntelligenceContext,
   PortfolioAnalysisInput,
+  ReasoningExplainInput,
   ResearchExplainInput,
 } from "@/features/ai-analysis/types";
 
@@ -295,6 +296,34 @@ export async function explainResearchResult(input: ResearchExplainInput): Promis
   researchResultCache.set(cacheKey, {
     result,
     expiresAt: Date.now() + RESEARCH_RESULT_CACHE_TTL_MS,
+  });
+  return result;
+}
+
+const REASONING_RESULT_CACHE_TTL_MS = 120_000;
+const reasoningResultCache = new Map<string, { result: AiExplanation; expiresAt: number }>();
+
+/**
+ * Reasoning Engine (Phase 4C) AI Reasoning Presenter entry point. Same
+ * cache-key-is-the-content, same-TTL-tier reasoning as `explainResearchResult`
+ * above. Never called automatically — this is a user-triggered, optional
+ * layer on top of an already-complete `ReasoningResult`; the deterministic
+ * `primaryConclusion`/`alternativeConclusions`/`confidence`/`uncertainty`/
+ * `scenarios` already fully describe the result without this function ever
+ * running.
+ */
+export async function explainReasoningResult(input: ReasoningExplainInput): Promise<AiExplanation> {
+  const cacheKey = JSON.stringify(input);
+  const cached = reasoningResultCache.get(cacheKey);
+  if (cached && cached.expiresAt > Date.now()) {
+    return cached.result;
+  }
+
+  const raw = await getProvider().explainReasoningResult(input);
+  const result = validateOrThrow<AiExplanation>(aiExplanationSchema, raw, "explainReasoningResult");
+  reasoningResultCache.set(cacheKey, {
+    result,
+    expiresAt: Date.now() + REASONING_RESULT_CACHE_TTL_MS,
   });
   return result;
 }

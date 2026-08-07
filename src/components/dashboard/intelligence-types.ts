@@ -1,4 +1,5 @@
 import type { MemoryBadge } from "@/features/memory-engine/dashboard-badges";
+import type { ReasoningAvailability } from "@/features/reasoning-engine/availability";
 
 /**
  * Phase 3C Sprint 2 — the Memory Engine's view of one finding, additive to
@@ -90,4 +91,16 @@ export type IntelligenceFinding = {
   researchEligible: boolean;
   /** Phase 3C Sprint 2 — see `IntelligenceFindingMemory`'s own doc comment. */
   memory: IntelligenceFindingMemory;
+  /**
+   * Phase 4C — the Reasoning Engine's cache/status-only availability for
+   * this finding (`NOT_ELIGIBLE`/`NOT_STARTED`/`AVAILABLE`, plus `mode`/
+   * `confidenceTier` once available), derived from the exact same context
+   * `IntelligenceSurface` already fetched once on mount — never a second
+   * network call, and never itself a trigger for a reasoning run. Always
+   * present (never `undefined`), matching `researchEligible`'s own "always a
+   * real value" discipline — a pre-Brain fallback row or any finding the
+   * current Brain run has no reasoning request for reads as
+   * `NOT_ELIGIBLE_REASONING_AVAILABILITY`.
+   */
+  reasoning: ReasoningAvailability;
 };

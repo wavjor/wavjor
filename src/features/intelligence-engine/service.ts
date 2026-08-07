@@ -4,16 +4,23 @@ import { runAllEvaluators } from "@/features/intelligence-engine/evaluators";
 import { buildStories } from "@/features/intelligence-engine/story-engine";
 import { runBrain } from "@/features/intelligence-engine/brain/brain";
 import { peekCachedResearchResult } from "@/features/research-engine/service";
+import {
+  peekReasoningAvailability,
+  peekReasoningResultFromContext,
+  type ReasoningAvailability,
+} from "@/features/reasoning-engine/availability";
 import type { IntelligenceFactsInput } from "@/features/intelligence-engine/fact-builder";
 import type { WavjorIntelligenceContext } from "@/features/intelligence-engine/types";
 import type {
   BrainOutput,
   NextConsiderationCandidate,
 } from "@/features/intelligence-engine/brain/types";
+import type { CompressedMemoryContext } from "@/features/memory-engine/context";
 import type {
   PersonalContextBrainFinding,
   PersonalContextIntelligenceStory,
   PersonalContextNextConsideration,
+  PersonalContextReasoningFinding,
   PersonalContextResearchFinding,
 } from "@/features/ai-analysis/types";
 
@@ -133,11 +140,85 @@ export function compressResearchFindings(brain: BrainOutput): PersonalContextRes
   return findings;
 }
 
+/** Section 5 — "max 2 alternative conclusions" for Ask Wavjor's compressed context, see `PersonalContextReasoningFinding`'s own doc comment. */
+const MAX_CONTEXT_REASONING_ALTERNATIVES = 2;
+
+/**
+ * Phase 4C — reads whatever the Reasoning Engine's own cache already has
+ * (`reasoning-engine/availability.ts`'s `peekReasoningResultFromContext()`)
+ * for every `reasoningRequired` request the Brain produced, WITHOUT ever
+ * starting a new reasoning run — same read-only discipline as
+ * `compressResearchFindings` above, and the same discipline the Dashboard's
+ * own `getWavjorIntelligenceAction` uses for its `reasoning` availability
+ * map. This is the one and only place Ask Wavjor's context picks up
+ * reasoning results, so it's always reading the exact same `ReasoningResult`
+ * the Dashboard/drawer would show for that finding, never a second,
+ * independently-computed one. `memory` must be the SAME `CompressedMemoryContext`
+ * the caller already fetched for this request — a different one would
+ * compute a different cache fingerprint and silently miss a real cached
+ * result.
+ */
+export function compressReasoningFindings(
+  context: WavjorIntelligenceContext,
+  memory: CompressedMemoryContext,
+): PersonalContextReasoningFinding[] {
+  if (!context.brain) return [];
+  const findings: PersonalContextReasoningFinding[] = [];
+  for (const request of context.brain.reasoningRequests) {
+    if (!request.reasoningRequired) continue;
+    const result = peekReasoningResultFromContext(context, request.findingId, memory);
+    if (!result) continue;
+    findings.push({
+      findingId: request.findingId,
+      status: result.status,
+      primaryConclusion: result.primaryConclusion?.statement ?? null,
+      alternativeConclusions: result.alternativeConclusions
+        .slice(0, MAX_CONTEXT_REASONING_ALTERNATIVES)
+        .map((conclusion) => conclusion.statement),
+      confidenceTier: result.confidence.tier,
+      uncertaintyLevel: result.uncertainty.level,
+      timeHorizon: result.timeHorizon,
+      nextConsideration: result.nextConsideration,
+    });
+  }
+  return findings;
+}
+
+/** Phase 4C — per-`findingId` reasoning availability, cache/status peeking only. See `reasoning-engine/availability.ts`'s own doc comment for why this never re-derives a second `WavjorIntelligenceContext`/Brain run. Re-exported by `actions.ts` for its Dashboard-facing callers. */
+export type ReasoningAvailabilityMap = Record<string, ReasoningAvailability>;
+
+/**
+ * Phase 4C — cheap, cache-only reasoning availability for every finding the
+ * Brain decided reasoning is required for, reusing the `context`/`memory`
+ * the caller already built THIS request. Never starts a reasoning run
+ * (`peekReasoningAvailability` only ever peeks a cache) and never recomputes
+ * the Intelligence Engine/Brain a second time. A finding absent from this
+ * map (Brain didn't run, or reasoning isn't required for it) should be
+ * treated as `NOT_ELIGIBLE` by a caller. Lives here (not in `actions.ts`,
+ * a `"use server"` file) because Next.js requires every function a `"use
+ * server"` module exports to be async — this is a plain, synchronous
+ * function, so `actions.ts` only calls it internally, never re-exports it as
+ * a value.
+ */
+export function buildReasoningAvailabilityMap(
+  context: WavjorIntelligenceContext,
+  memory: CompressedMemoryContext,
+): ReasoningAvailabilityMap {
+  if (!context.brain) return {};
+  const availability: ReasoningAvailabilityMap = {};
+  for (const request of context.brain.reasoningRequests) {
+    if (!request.reasoningRequired) continue;
+    availability[request.findingId] = peekReasoningAvailability(context, request.findingId, memory);
+  }
+  return availability;
+}
+
 export type IntelligenceContextSummaries = {
   intelligenceStories?: PersonalContextIntelligenceStory[];
   brainFindings?: PersonalContextBrainFinding[];
   nextConsideration?: PersonalContextNextConsideration | null;
   researchFindings?: PersonalContextResearchFinding[];
+  reasoningFindings?: PersonalContextReasoningFinding[];
 };
 
 /**
@@ -153,18 +234,29 @@ export type IntelligenceContextSummaries = {
  *
  * As of the Brain integration, this makes exactly ONE
  * `buildWavjorIntelligenceContext()` call (no second Intelligence Engine/
- * Brain run) and derives four compressed views from its single result:
+ * Brain run) and derives five compressed views from its single result:
  * plain-story summaries (unchanged), compound/conflict finding summaries,
- * the primary Next Consideration summary, and (Phase 2C.3) already-cached
- * Research Engine results — never the full `BrainOutput`, its Evidence
- * Graph, or a second Research Engine run. Never throws — a failed engine run degrades to `{}`
- * (every field simply omitted) rather than blocking the caller's own AI
- * call; a Brain-specific failure (`context.brain === null`) degrades only
- * `brainFindings`/`nextConsideration` while `intelligenceStories` is still
- * returned normally.
+ * the primary Next Consideration summary, (Phase 2C.3) already-cached
+ * Research Engine results, and (Phase 4C) already-cached Reasoning Engine
+ * results — never the full `BrainOutput`, its Evidence Graph, or a second
+ * Research/Reasoning Engine run. Never throws — a failed engine run degrades
+ * to `{}` (every field simply omitted) rather than blocking the caller's own
+ * AI call; a Brain-specific failure (`context.brain === null`) degrades only
+ * `brainFindings`/`nextConsideration`/`researchFindings`/`reasoningFindings`
+ * while `intelligenceStories` is still returned normally.
+ *
+ * `memory` must be the SAME `CompressedMemoryContext` the caller already
+ * fetched for Ask Wavjor's `memoryContext` field this request (see
+ * `ai-chat/actions.ts`'s `sendChatMessageAction`) — reasoning's cache
+ * fingerprint depends on memory fact content, so a different/absent memory
+ * context would silently miss a real cached `ReasoningResult`. Defaults to
+ * an empty context for callers that don't have memory available (Reasoning
+ * findings then simply have no entries — an honest "nothing cached yet"
+ * result, never a reason to fail the rest of the context).
  */
 export async function buildIntelligenceContextSummaries(
   input: IntelligenceFactsInput,
+  memory: CompressedMemoryContext = { facts: [], retrievedAt: new Date().toISOString() },
 ): Promise<IntelligenceContextSummaries> {
   try {
     const context = await buildWavjorIntelligenceContext({ activeAlertRules: [], ...input });
@@ -185,6 +277,7 @@ export async function buildIntelligenceContextSummaries(
       brainFindings: compressBrainFindings(context.brain),
       nextConsideration: compressNextConsideration(context.brain.nextConsideration),
       researchFindings: compressResearchFindings(context.brain),
+      reasoningFindings: compressReasoningFindings(context, memory),
     };
   } catch {
     return {};

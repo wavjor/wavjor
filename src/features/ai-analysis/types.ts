@@ -254,6 +254,60 @@ export type ResearchExplainInput = {
 };
 
 /**
+ * Reasoning Engine (Phase 4C) AI Reasoning Presenter input — mirrors
+ * `ResearchExplainInput`'s own "self-contained leaf shape" doc comment:
+ * deliberately NOT importing `ReasoningResult`/`ReasoningConclusion`/
+ * `ReasoningScenario` from `features/reasoning-engine/types.ts`, so this
+ * module stays a leaf layer the Reasoning Engine depends on, never the
+ * reverse. A caller (`ReasoningPanel`) builds this from an already-computed
+ * `ReasoningResult` it already has — this type carries no evidence id, no
+ * memory summary, no cache fingerprint — only the compressed statements/
+ * labels a presenter needs to produce readable prose.
+ */
+export type ReasoningExplainConclusionSummary = {
+  statement: string;
+  causalLanguageTier:
+    | "CAUSED_BY"
+    | "LIKELY_CONTRIBUTED_TO"
+    | "CONSISTENT_WITH"
+    | "MAY_BE_RELATED_TO"
+    | "INSUFFICIENT_EVIDENCE";
+  status: "SUPPORTED" | "PLAUSIBLE" | "COMPETING" | "WEAK" | "REJECTED" | "UNRESOLVED";
+};
+
+export type ReasoningExplainScenarioSummary = {
+  kind: "BASE" | "UPSIDE" | "DOWNSIDE" | "UNRESOLVED";
+  conditions: string[];
+  userImpact: "LOW" | "MODERATE" | "HIGH";
+};
+
+export type ReasoningExplainInput = {
+  headline: string;
+  status:
+    | "COMPLETED"
+    | "PARTIAL"
+    | "INSUFFICIENT_EVIDENCE"
+    | "CONFLICTING_EVIDENCE"
+    | "NO_REASONING_NEEDED"
+    | "FAILED"
+    | "EXPIRED"
+    | "CANCELLED";
+  /** `null` when there is no single supported conclusion — the presenter must state this honestly, never invent one. */
+  primaryConclusion: ReasoningExplainConclusionSummary | null;
+  alternativeConclusions: ReasoningExplainConclusionSummary[];
+  unresolvedQuestions: string[];
+  scenarios: ReasoningExplainScenarioSummary[];
+  confidenceTier: "HIGH" | "MODERATE" | "LOW" | "INSUFFICIENT";
+  uncertaintyLevel: "LOW" | "MODERATE" | "HIGH" | "SEVERE";
+  uncertaintyReasons: string[];
+  timeHorizon: "IMMEDIATE" | "SHORT_TERM" | "MEDIUM_TERM" | "LONG_TERM";
+  missingEvidenceTypes: string[];
+  nextConsideration: { headline: string; rationale: string } | null;
+  /** `null` when the Reasoning Engine didn't flag a need for more research. */
+  researchNeeded: { reason: string } | null;
+};
+
+/**
  * UI never calls a provider directly — only `features/ai-analysis/service.ts`
  * does, so swapping which provider is active (`AI_PROVIDER` env var) never
  * touches a single component.
@@ -321,6 +375,24 @@ export interface AiProvider {
    * instruction beyond what `input` already states.
    */
   explainResearchResult(input: ResearchExplainInput): Promise<AiExplanation>;
+  /**
+   * Reasoning Engine (Phase 4C) AI Reasoning Presenter — explains ONE
+   * already-computed, already-cached `ReasoningResult`, reusing
+   * `AiExplanation` as its return type (prose only, same no-new-fact
+   * discipline as `explainResearchResult`). User-triggered only — never
+   * called automatically on Dashboard load, drawer open, or Reasoning
+   * completion. This is the ONLY legitimate way an AI model touches a
+   * reasoning result: it may only ever produce prose alongside the
+   * deterministic result, and a real implementation must NEVER change
+   * `status`/confidence/causal language, strengthen causal language beyond
+   * what `causalLanguageTier` already states, remove or resolve a
+   * contradiction/competing explanation, invent evidence or a scenario not
+   * present in `input`, alter `nextConsideration`, or output a BUY/SELL/
+   * STRONG_BUY/STRONG_SELL instruction. Competing `alternativeConclusions`
+   * must be presented as genuinely competing, never resolved to a single
+   * winner the deterministic layer itself didn't already pick.
+   */
+  explainReasoningResult(input: ReasoningExplainInput): Promise<AiExplanation>;
 }
 
 /**
@@ -456,6 +528,45 @@ export type PersonalContextResearchFinding = {
   hypothesisCount: number;
 };
 
+/**
+ * Phase 4C — a compressed summary of ONE already-cached Reasoning Engine
+ * result (`features/reasoning-engine/types.ts`'s `ReasoningResult`),
+ * deliberately not that type itself: no evidence id, no memory summary, no
+ * cache fingerprint/deterministicVersion — same "compressed structured
+ * summaries only" discipline as `PersonalContextResearchFinding`.
+ * `alternativeConclusions` is capped to 2 (never the full list a drawer
+ * might show) so Ask Wavjor's context stays bounded regardless of how many
+ * competing hypotheses the Reasoning Engine actually produced. Populated by
+ * `intelligence-engine/service.ts`'s `buildIntelligenceContextSummaries()`
+ * from whatever the Reasoning Engine's own cache
+ * (`reasoning-engine/availability.ts`'s `peekReasoningResultFromContext()`)
+ * already has for a `reasoningRequired` finding — this NEVER starts a new
+ * reasoning run itself (no second reasoning pipeline; reasoning is only ever
+ * started by an explicit user action elsewhere,
+ * `startReasoningForFindingAction()`). A finding with no cached result yet
+ * simply has no entry here — Ask Wavjor continues exactly as before for it.
+ */
+export type PersonalContextReasoningFinding = {
+  findingId: string;
+  status:
+    | "COMPLETED"
+    | "PARTIAL"
+    | "INSUFFICIENT_EVIDENCE"
+    | "CONFLICTING_EVIDENCE"
+    | "NO_REASONING_NEEDED"
+    | "FAILED"
+    | "EXPIRED"
+    | "CANCELLED";
+  /** `null` when there is no single supported conclusion — never fabricated to fill this field. */
+  primaryConclusion: string | null;
+  /** Capped to 2 — see this type's own doc comment. */
+  alternativeConclusions: string[];
+  confidenceTier: "HIGH" | "MODERATE" | "LOW" | "INSUFFICIENT";
+  uncertaintyLevel: "LOW" | "MODERATE" | "HIGH" | "SEVERE";
+  timeHorizon: "IMMEDIATE" | "SHORT_TERM" | "MEDIUM_TERM" | "LONG_TERM";
+  nextConsideration: { headline: string; rationale: string } | null;
+};
+
 export type PersonalContextNewsItem = {
   symbol: string;
   headline: string;
@@ -502,6 +613,8 @@ export type PersonalIntelligenceContext = {
   nextConsideration?: PersonalContextNextConsideration | null;
   /** Phase 2C.3 — compressed Research Engine results already cached for this user's eligible findings, see `PersonalContextResearchFinding`'s own doc comment. Optional/absent when the Brain didn't run, or empty when the Brain ran but nothing has been researched yet — never a reason to block the rest of the context, and never itself a trigger for a new research run. */
   researchFindings?: PersonalContextResearchFinding[];
+  /** Phase 4C — compressed Reasoning Engine results already cached for this user's eligible findings, see `PersonalContextReasoningFinding`'s own doc comment. Optional/absent when the Brain didn't run, or empty when the Brain ran but nothing has been reasoned about yet — never a reason to block the rest of the context, and never itself a trigger for a new reasoning run. */
+  reasoningFindings?: PersonalContextReasoningFinding[];
   /**
    * Phase 3C Sprint 2 — bounded, deterministic sentences from the Memory
    * Engine's own `CompressedMemoryContext` (`features/memory-engine/

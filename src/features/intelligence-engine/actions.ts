@@ -3,8 +3,13 @@
 import { resolveSession } from "@/lib/session";
 import { DEV_PREVIEW_USER } from "@/lib/dev-preview";
 import { getServerPersonalSummaryInput } from "@/features/personal-intelligence/service";
-import { buildWavjorIntelligenceContext } from "@/features/intelligence-engine/service";
 import {
+  buildReasoningAvailabilityMap,
+  buildWavjorIntelligenceContext,
+  type ReasoningAvailabilityMap,
+} from "@/features/intelligence-engine/service";
+import {
+  getCompressedMemoryForUser,
   recordAndSnapshotFindingMemory,
   recordNextConsiderationObservation,
   type FindingMemorySnapshot,
@@ -116,6 +121,9 @@ function observationsFromContext(context: WavjorIntelligenceContext): FindingObs
 
 export type FindingMemoryMap = Record<string, FindingMemorySnapshot>;
 
+/** Re-exported from `service.ts` — see that module's own doc comment. `intelligence-surface.tsx` imports this type from here (alongside `getWavjorIntelligenceAction`/`FindingMemoryMap`) rather than reaching into `service.ts` directly. */
+export type { ReasoningAvailabilityMap };
+
 /**
  * The Dashboard's single entry point into the Intelligence Engine
  * (supersedes the ad-hoc `getPersonalOpportunitiesAction`/
@@ -134,10 +142,25 @@ export type FindingMemoryMap = Record<string, FindingMemorySnapshot>;
  * `recordNextConsiderationObservation` themselves, which never throw — a
  * Memory Engine failure degrades to an empty `memory` map, never blocks the
  * Dashboard's real `context`.
+ *
+ * Phase 4C — additionally returns `reasoning`, a cache/status-only
+ * availability map (`NOT_ELIGIBLE`/`NOT_STARTED`/`AVAILABLE` per finding).
+ * This NEVER runs the Reasoning Engine's orchestrator — Dashboard load must
+ * not automatically run Reasoning; the drawer's own explicit "Reason about
+ * this" action (`startReasoningForFindingAction`) is the only thing that
+ * ever does. `getCompressedMemoryForUser` never throws (degrades to an empty
+ * context on failure), so a Memory Engine outage degrades `reasoning` to
+ * `{}` (every finding reads as not-yet-computed) rather than blocking the
+ * rest of this action.
  */
 export async function getWavjorIntelligenceAction(): Promise<
   | { error: string }
-  | { success: true; context: WavjorIntelligenceContext; memory: FindingMemoryMap }
+  | {
+      success: true;
+      context: WavjorIntelligenceContext;
+      memory: FindingMemoryMap;
+      reasoning: ReasoningAvailabilityMap;
+    }
 > {
   const { user, isPreview } = await resolveSession();
   if (!user && !isPreview) {
@@ -154,6 +177,7 @@ export async function getWavjorIntelligenceAction(): Promise<
 
     const memoryUserId = resolveMemoryUserId(user, isPreview);
     let memory: FindingMemoryMap = {};
+    let reasoning: ReasoningAvailabilityMap = {};
     if (memoryUserId) {
       const now = new Date().toISOString();
       const observations = observationsFromContext(context);
@@ -168,9 +192,24 @@ export async function getWavjorIntelligenceAction(): Promise<
           now,
         );
       }
+
+      try {
+        const compressedMemory = await getCompressedMemoryForUser(memoryUserId, now);
+        reasoning = buildReasoningAvailabilityMap(context, compressedMemory);
+      } catch (error) {
+        // Same "never take down the whole context" discipline as the
+        // Brain's own try/catch in `buildWavjorIntelligenceContext` —
+        // reasoning availability is a Phase 4C addition, so a failure here
+        // must never hide the real, already-computed `stories`/`signals`/
+        // `memory` this action already has.
+        console.error(
+          "[intelligence-engine/actions] buildReasoningAvailabilityMap failed — degrading to {}",
+          error,
+        );
+      }
     }
 
-    return { success: true, context, memory };
+    return { success: true, context, memory, reasoning };
   } catch (error) {
     return {
       error:

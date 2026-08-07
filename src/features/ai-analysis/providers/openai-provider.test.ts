@@ -540,6 +540,88 @@ describe("openAiProvider.explainResearchResult (Phase 2C.3 AI Research Presenter
   });
 });
 
+describe("openAiProvider.explainReasoningResult (Phase 4C AI Reasoning Presenter)", () => {
+  const originalEnv = { ...process.env };
+
+  beforeEach(() => {
+    vi.resetModules();
+    process.env = { ...originalEnv, OPENAI_API_KEY: "test-key" };
+  });
+
+  afterEach(() => {
+    process.env = { ...originalEnv };
+  });
+
+  const REASONING_INPUT = {
+    headline: "AAPL is down 4% today",
+    status: "CONFLICTING_EVIDENCE" as const,
+    primaryConclusion: null,
+    alternativeConclusions: [
+      {
+        statement: "Broad sector rotation.",
+        causalLanguageTier: "CONSISTENT_WITH" as const,
+        status: "COMPETING" as const,
+      },
+      {
+        statement: "An earnings-related move.",
+        causalLanguageTier: "MAY_BE_RELATED_TO" as const,
+        status: "COMPETING" as const,
+      },
+    ],
+    unresolvedQuestions: ["Is this sector-wide or company-specific?"],
+    scenarios: [],
+    confidenceTier: "MODERATE" as const,
+    uncertaintyLevel: "HIGH" as const,
+    uncertaintyReasons: ["Two competing explanations, neither dominant."],
+    timeHorizon: "SHORT_TERM" as const,
+    missingEvidenceTypes: ["macro"],
+    nextConsideration: { headline: "Watch sector peers.", rationale: "Confirms or rejects it." },
+    researchNeeded: null,
+  };
+
+  it("sends the reasoning result as its own read-only system message, keeping it separate from the trigger message, and maps the result", async () => {
+    let capturedBody: { messages: { role: string; content: string }[] } | null = null;
+    global.fetch = vi.fn(async (_url, init) => {
+      capturedBody = JSON.parse((init as RequestInit).body as string);
+      return {
+        ok: true,
+        json: async () => ({
+          choices: [
+            {
+              message: {
+                content: JSON.stringify({
+                  explanation: "Two explanations are competing here; neither is resolved.",
+                }),
+              },
+            },
+          ],
+        }),
+      } as Response;
+    }) as unknown as typeof fetch;
+
+    const { openAiProvider } = await import("@/features/ai-analysis/providers/openai-provider");
+    const result = await openAiProvider.explainReasoningResult(REASONING_INPUT);
+
+    const dataMessage = capturedBody!.messages.find((m) =>
+      m.content.startsWith("REASONING RESULT ("),
+    );
+    expect(dataMessage).toBeDefined();
+    expect(dataMessage!.content).toContain(JSON.stringify(REASONING_INPUT));
+    expect(result.explanation).toBe("Two explanations are competing here; neither is resolved.");
+    expect(result.provider).toBe("openai");
+  });
+
+  it("throws when the model response fails schema validation — never silently returns a malformed explanation", async () => {
+    global.fetch = vi.fn(async () => ({
+      ok: true,
+      json: async () => ({ choices: [{ message: { content: JSON.stringify({}) } }] }),
+    })) as unknown as typeof fetch;
+
+    const { openAiProvider } = await import("@/features/ai-analysis/providers/openai-provider");
+    await expect(openAiProvider.explainReasoningResult(REASONING_INPUT)).rejects.toThrow();
+  });
+});
+
 describe("openAiProvider.explainMetric (Phase 6)", () => {
   const originalEnv = { ...process.env };
 
