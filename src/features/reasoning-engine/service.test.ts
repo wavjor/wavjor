@@ -26,11 +26,29 @@ vi.mock("@/features/intelligence-engine/service", () => ({
 vi.mock("@/features/memory-engine/integration", () => ({
   getCompressedMemoryForUser: vi.fn(),
 }));
+/**
+ * Phase 4D.1: `service.ts` now also calls `persistence.ts` (durable
+ * hydrate/save) on every in-memory cache miss. Mocked at the module
+ * boundary exactly like every other integration point above — the default
+ * resolved values below (`getLatestReasoningResult` -> `null`,
+ * `saveReasoningResult` -> resolved) mean every pre-existing test in this
+ * file keeps exercising the exact same in-memory-cache-only behavior it
+ * always did; only the dedicated persistence `describe` blocks further
+ * down override these defaults.
+ */
+vi.mock("@/features/reasoning-engine/persistence", () => ({
+  getLatestReasoningResult: vi.fn(),
+  saveReasoningResult: vi.fn(),
+}));
 
 import { getServerPersonalSummaryInput } from "@/features/personal-intelligence/service";
 import { loadActiveAlertRuleFacts } from "@/features/intelligence-engine/actions";
 import { buildWavjorIntelligenceContext } from "@/features/intelligence-engine/service";
 import { getCompressedMemoryForUser } from "@/features/memory-engine/integration";
+import {
+  getLatestReasoningResult,
+  saveReasoningResult,
+} from "@/features/reasoning-engine/persistence";
 import {
   peekReasoningStatusForFinding,
   runReasoningForFinding,
@@ -160,6 +178,8 @@ beforeEach(() => {
   clearReasoningResultCache();
   clearResearchCache();
   vi.clearAllMocks();
+  vi.mocked(getLatestReasoningResult).mockResolvedValue(null);
+  vi.mocked(saveReasoningResult).mockResolvedValue(undefined);
 });
 
 afterEach(() => {
@@ -425,5 +445,94 @@ describe("runReasoningForFinding — real evidence/evidenceFamilies wiring (Phas
 
     mockRealContext(buildContext({ brain: buildBrainOutput({ researchRequests: [request] }) }));
     await expect(runReasoningForFinding("user-1", "story:symbol:AAPL")).resolves.not.toBeNull();
+  });
+});
+
+describe("Phase 4D.1 — durable persistence", () => {
+  it("persists a valid freshly computed result after a real run", async () => {
+    mockRealContext(buildContext());
+    const result = await runReasoningForFinding("user-1", "story:symbol:AAPL");
+    expect(result).not.toBeNull();
+    expect(saveReasoningResult).toHaveBeenCalledTimes(1);
+    expect(saveReasoningResult).toHaveBeenCalledWith("user-1", result);
+  });
+
+  it("valid reasoning survives a persistence save failure — still returns the real computed result", async () => {
+    mockRealContext(buildContext());
+    vi.mocked(saveReasoningResult).mockRejectedValue(new Error("db outage"));
+    const result = await runReasoningForFinding("user-1", "story:symbol:AAPL");
+    expect(result).not.toBeNull();
+    expect(result!.findingId).toBe("story:symbol:AAPL");
+  });
+
+  it("on an in-memory cache miss, hydrates and returns the latest still-valid persisted result instead of recomputing", async () => {
+    mockRealContext(buildContext());
+    // Produce one real result, then clear the in-memory cache to simulate a
+    // process restart — persistence is now the only place it survives.
+    const firstRun = await runReasoningForFinding("user-1", "story:symbol:AAPL");
+    expect(firstRun).not.toBeNull();
+    clearReasoningResultCache();
+    vi.mocked(getLatestReasoningResult).mockResolvedValue(firstRun);
+
+    const hydrated = await runReasoningForFinding("user-1", "story:symbol:AAPL");
+    expect(hydrated).toBe(firstRun);
+
+    // A second call now hits the re-populated in-memory cache — proves
+    // hydration re-warmed the fast path rather than being a one-shot read.
+    vi.mocked(getLatestReasoningResult).mockClear();
+    const second = await runReasoningForFinding("user-1", "story:symbol:AAPL");
+    expect(second).toBe(firstRun);
+    expect(getLatestReasoningResult).not.toHaveBeenCalled();
+  });
+
+  it("peekReasoningStatusForFinding reports available from a hydrated persisted result on a cache miss, without starting reasoning", async () => {
+    mockRealContext(buildContext());
+    const computed = await runReasoningForFinding("user-1", "story:symbol:AAPL");
+    clearReasoningResultCache();
+    vi.mocked(getLatestReasoningResult).mockResolvedValue(computed);
+
+    const status = await peekReasoningStatusForFinding("user-1", "story:symbol:AAPL");
+    expect(status).toEqual({ status: "available", result: computed });
+  });
+
+  it("degrades safely (never throws, falls through to a real recompute) when getLatestReasoningResult itself throws", async () => {
+    mockRealContext(buildContext());
+    vi.mocked(getLatestReasoningResult).mockRejectedValue(new Error("db outage"));
+    const result = await runReasoningForFinding("user-1", "story:symbol:AAPL");
+    expect(result).not.toBeNull();
+    expect(result!.findingId).toBe("story:symbol:AAPL");
+  });
+
+  it("never triggers a Research collection call while hydrating from persistence", async () => {
+    mockRealContext(buildContext());
+    const computed = await runReasoningForFinding("user-1", "story:symbol:AAPL");
+    clearReasoningResultCache();
+    vi.mocked(getLatestReasoningResult).mockResolvedValue(computed);
+
+    const spy = vi.spyOn(researchService, "runRealResearch");
+    await runReasoningForFinding("user-1", "story:symbol:AAPL");
+    expect(spy).not.toHaveBeenCalled();
+    spy.mockRestore();
+  });
+
+  it("passes the exact userId/findingId through to persistence hydration — never a different user's scope", async () => {
+    mockRealContext(buildContext());
+    await runReasoningForFinding("user-A", "story:symbol:AAPL");
+    expect(getLatestReasoningResult).toHaveBeenCalledWith(
+      "user-A",
+      "story:symbol:AAPL",
+      expect.any(String),
+    );
+  });
+
+  it("never touches persistence for the dev-preview demo user", async () => {
+    mockRealContext(buildContext());
+    const result = await runReasoningForFinding(
+      "00000000-0000-0000-0000-000000000000",
+      "story:symbol:AAPL",
+    );
+    expect(result).not.toBeNull();
+    expect(saveReasoningResult).not.toHaveBeenCalled();
+    expect(getLatestReasoningResult).not.toHaveBeenCalled();
   });
 });

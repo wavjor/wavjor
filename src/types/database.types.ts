@@ -54,6 +54,21 @@ export type MemoryAccessActionRow =
   "CREATE" | "REINFORCE" | "SUPERSEDE" | "CONFLICT" | "REJECT" | "READ";
 export type MemoryFeedbackSignal = "helpful" | "not-helpful" | "incorrect" | "dismiss";
 
+// Reasoning Engine (Phase 4D.1) — see `20260808000000_reasoning_engine_persistence.sql`.
+// Every enum here mirrors a union type in `src/features/reasoning-engine/types.ts` 1:1.
+export type ReasoningModeRow =
+  "NO_REASONING_NEEDED" | "LIGHT" | "STANDARD" | "DEEP" | "INSUFFICIENT_CONTEXT";
+export type ReasoningResultStatusRow =
+  | "COMPLETED"
+  | "PARTIAL"
+  | "INSUFFICIENT_EVIDENCE"
+  | "CONFLICTING_EVIDENCE"
+  | "NO_REASONING_NEEDED"
+  | "FAILED"
+  | "EXPIRED"
+  | "CANCELLED";
+export type ReasoningConfidenceTierRow = "HIGH" | "MODERATE" | "LOW" | "INSUFFICIENT";
+
 export type Database = {
   public: {
     Tables: {
@@ -705,6 +720,54 @@ export type Database = {
         };
         Relationships: [];
       };
+      reasoning_results: {
+        Row: {
+          id: string;
+          user_id: string;
+          finding_id: string;
+          request_id: string;
+          cache_fingerprint: string;
+          mode: ReasoningModeRow;
+          status: ReasoningResultStatusRow;
+          confidence_tier: ReasoningConfidenceTierRow;
+          confidence_score: number | null;
+          deterministic_version: string;
+          payload: unknown;
+          created_at: string;
+          expires_at: string;
+        };
+        Insert: {
+          id?: string;
+          user_id: string;
+          finding_id: string;
+          request_id: string;
+          cache_fingerprint: string;
+          mode: ReasoningModeRow;
+          status: ReasoningResultStatusRow;
+          confidence_tier: ReasoningConfidenceTierRow;
+          confidence_score?: number | null;
+          deterministic_version: string;
+          payload: unknown;
+          created_at: string;
+          expires_at: string;
+        };
+        Update: {
+          id?: string;
+          user_id?: string;
+          finding_id?: string;
+          request_id?: string;
+          cache_fingerprint?: string;
+          mode?: ReasoningModeRow;
+          status?: ReasoningResultStatusRow;
+          confidence_tier?: ReasoningConfidenceTierRow;
+          confidence_score?: number | null;
+          deterministic_version?: string;
+          payload?: unknown;
+          created_at?: string;
+          expires_at?: string;
+        };
+        Relationships: [];
+      };
     };
     Views: Record<string, never>;
     Functions: {
@@ -756,6 +819,9 @@ export type Database = {
       memory_link_kind: MemoryLinkKind;
       memory_access_action: MemoryAccessActionRow;
       memory_feedback_signal: MemoryFeedbackSignal;
+      reasoning_mode: ReasoningModeRow;
+      reasoning_result_status: ReasoningResultStatusRow;
+      reasoning_confidence_tier: ReasoningConfidenceTierRow;
     };
     CompositeTypes: Record<string, never>;
   };

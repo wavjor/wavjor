@@ -16,6 +16,11 @@ import {
   setCachedReasoningResult,
 } from "@/features/reasoning-engine/cache";
 import { runReasoning } from "@/features/reasoning-engine/orchestrator";
+import {
+  getLatestReasoningResult,
+  saveReasoningResult,
+} from "@/features/reasoning-engine/persistence";
+import { DEV_PREVIEW_USER } from "@/lib/dev-preview";
 import type { ReasoningFindingSummary } from "@/features/reasoning-engine/types";
 import type { ReasoningRequest } from "@/features/intelligence-engine/brain/types";
 import type { ResearchResult } from "@/features/research-engine/types";
@@ -122,11 +127,67 @@ export type ReasoningStatusResult =
   | { status: "available"; result: ReasoningResult };
 
 /**
+ * Read-only persistence hydration (Phase 4D.1) — the ONLY thing that reads
+ * `persistence.ts`. Deliberately never touched for the dev-preview demo
+ * user: there is no real Supabase auth session in dev-preview mode (no
+ * cookie-bound `auth.uid()`), so a persisted-row read would either see
+ * nothing (RLS) or a write would violate the `profiles` foreign key — the
+ * same "never silently reads/writes the demo account" discipline every
+ * other Supabase-backed feature in this codebase already follows. Returns
+ * the latest still-valid (non-expired) persisted result for this
+ * user+finding, if any, and opportunistically re-populates the in-memory
+ * cache so a subsequent call in the same process stays on the fast path —
+ * never mutates the result itself. Never throws: a persistence outage here
+ * degrades to `null`, exactly like a real cache miss.
+ */
+async function hydrateFromPersistence(
+  userId: string,
+  resolved: ResolvedReasoningInputs,
+): Promise<ReasoningResult | null> {
+  if (userId === DEV_PREVIEW_USER.id) return null;
+  try {
+    const persisted = await getLatestReasoningResult(userId, resolved.findingId, resolved.now);
+    if (!persisted) return null;
+    const ttl = reasoningResultTtlMs(persisted.expiresAt, resolved.now);
+    if (ttl > 0) setCachedReasoningResult(resolved.fingerprint, persisted, ttl);
+    return persisted;
+  } catch (error) {
+    console.error(
+      "[reasoning-engine/service] getLatestReasoningResult failed — continuing without persisted hydration",
+      error,
+    );
+    return null;
+  }
+}
+
+/**
+ * Best-effort persistence write — never lets a storage failure turn an
+ * already-valid, already-returned `ReasoningResult` into an error. `FAILED`
+ * results are never persisted (nothing useful to retrieve later); every
+ * other status the orchestrator actually produces (`COMPLETED`/`PARTIAL`/
+ * `INSUFFICIENT_EVIDENCE`/`CONFLICTING_EVIDENCE`/`NO_REASONING_NEEDED`) is.
+ */
+async function persistSafely(userId: string, result: ReasoningResult): Promise<void> {
+  if (userId === DEV_PREVIEW_USER.id) return;
+  if (result.status === "FAILED") return;
+  try {
+    await saveReasoningResult(userId, result);
+  } catch (error) {
+    console.error(
+      "[reasoning-engine/service] saveReasoningResult failed — continuing with the computed result",
+      error,
+    );
+  }
+}
+
+/**
  * Read-only status/result lookup — mirrors `research-engine/service.ts`'s
  * `peekCachedResearchResult()`'s own discipline exactly: never runs the
- * orchestrator, never triggers computation, never mutates the cache. Safe
- * to call opportunistically without risking an unexpected reasoning run.
- * Never throws — any failure (including Memory failing) degrades to
+ * orchestrator, never mutates a persisted row. On an in-memory cache miss,
+ * it now also peeks durable persistence (Phase 4D.1's `hydrateFromPersistence`)
+ * before falling back to `"not-started"` — still never triggers computation.
+ * Safe to call opportunistically without risking an unexpected reasoning
+ * run. Never throws — any failure (including Memory failing) degrades to
  * `"not-eligible"`.
  */
 export async function peekReasoningStatusForFinding(
@@ -139,6 +200,10 @@ export async function peekReasoningStatusForFinding(
 
     const cached = peekCachedReasoningResult(resolved.fingerprint);
     if (cached) return { status: "available", result: cached };
+
+    const persisted = await hydrateFromPersistence(userId, resolved);
+    if (persisted) return { status: "available", result: persisted };
+
     return { status: "not-started" };
   } catch (error) {
     console.error("[reasoning-engine/service] peekReasoningStatusForFinding failed", error);
@@ -150,12 +215,18 @@ export async function peekReasoningStatusForFinding(
  * The ONE production path that actually runs reasoning. Returns `null`
  * when the finding isn't eligible (absent, or reasoning not required) —
  * the same honest "nothing to run" outcome `resolveReasoningRequestForFinding`
- * itself would report; returns the real `ReasoningResult` (cached or
- * freshly computed) otherwise. The deterministic pipeline itself
- * (`runReasoning()`) already never throws (Phase 4A); the try/catch here
- * only guards the real-integration setup steps above it (session/context
- * resolution), so an unexpected failure anywhere in this function still
- * degrades to `null` rather than propagating to a caller.
+ * itself would report; returns the real `ReasoningResult` (cached,
+ * persisted, or freshly computed) otherwise. The deterministic pipeline
+ * itself (`runReasoning()`) already never throws (Phase 4A); the try/catch
+ * here only guards the real-integration setup steps above it (session/
+ * context resolution), so an unexpected failure anywhere in this function
+ * still degrades to `null` rather than propagating to a caller.
+ *
+ * Phase 4D.1: cache remains the fast path. Only on a cache miss does this
+ * function peek durable persistence for a still-valid prior result
+ * (`hydrateFromPersistence`) before falling back to actually running the
+ * orchestrator — and a freshly-computed result is persisted afterward
+ * (`persistSafely`), best-effort, never turning a valid run into a failure.
  */
 export async function runReasoningForFinding(
   userId: string,
@@ -167,6 +238,9 @@ export async function runReasoningForFinding(
 
     const cached = peekCachedReasoningResult(resolved.fingerprint);
     if (cached) return cached;
+
+    const persisted = await hydrateFromPersistence(userId, resolved);
+    if (persisted) return persisted;
 
     const result = runReasoning({
       request: resolved.request,
@@ -191,6 +265,8 @@ export async function runReasoningForFinding(
 
     const ttl = reasoningResultTtlMs(result.expiresAt, resolved.now);
     if (ttl > 0) setCachedReasoningResult(resolved.fingerprint, result, ttl);
+
+    await persistSafely(userId, result);
 
     return result;
   } catch (error) {
