@@ -69,6 +69,9 @@ export type ReasoningResultStatusRow =
   | "CANCELLED";
 export type ReasoningConfidenceTierRow = "HIGH" | "MODERATE" | "LOW" | "INSUFFICIENT";
 
+// Reasoning Engine feedback (Phase 4D.2) — see `20260808010000_reasoning_feedback.sql`.
+export type ReasoningFeedbackTypeRow = "HELPFUL" | "NOT_HELPFUL" | "UNCLEAR";
+
 export type Database = {
   public: {
     Tables: {
@@ -768,6 +771,36 @@ export type Database = {
         };
         Relationships: [];
       };
+      reasoning_feedback: {
+        Row: {
+          id: string;
+          user_id: string;
+          reasoning_result_id: string;
+          feedback_type: ReasoningFeedbackTypeRow;
+          note: string | null;
+          created_at: string;
+          updated_at: string;
+        };
+        Insert: {
+          id?: string;
+          user_id: string;
+          reasoning_result_id: string;
+          feedback_type: ReasoningFeedbackTypeRow;
+          note?: string | null;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Update: {
+          id?: string;
+          user_id?: string;
+          reasoning_result_id?: string;
+          feedback_type?: ReasoningFeedbackTypeRow;
+          note?: string | null;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Relationships: [];
+      };
     };
     Views: Record<string, never>;
     Functions: {
@@ -822,6 +855,7 @@ export type Database = {
       reasoning_mode: ReasoningModeRow;
       reasoning_result_status: ReasoningResultStatusRow;
       reasoning_confidence_tier: ReasoningConfidenceTierRow;
+      reasoning_feedback_type: ReasoningFeedbackTypeRow;
     };
     CompositeTypes: Record<string, never>;
   };

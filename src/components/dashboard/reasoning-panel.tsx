@@ -1,11 +1,12 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Brain, Loader2, Sparkles } from "lucide-react";
+import { Brain, Loader2, Meh, Sparkles, ThumbsDown, ThumbsUp } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import {
   getReasoningStatusForFindingAction,
+  setReasoningFeedbackAction,
   startReasoningForFindingAction,
 } from "@/features/reasoning-engine/actions";
 import { explainReasoningResultAction } from "@/features/ai-analysis/actions";
@@ -15,7 +16,15 @@ import {
   conclusionLine,
   noPrimaryConclusionMessage,
 } from "@/components/dashboard/reasoning-panel-helpers";
-import type { ReasoningResult } from "@/features/reasoning-engine/types";
+import type { ReasoningFeedbackType, ReasoningResult } from "@/features/reasoning-engine/types";
+
+type FeedbackStatus = "idle" | "submitting" | "submitted" | "error";
+
+const FEEDBACK_OPTIONS: { type: ReasoningFeedbackType; label: string; icon: typeof ThumbsUp }[] = [
+  { type: "HELPFUL", label: "Helpful", icon: ThumbsUp },
+  { type: "NOT_HELPFUL", label: "Not helpful", icon: ThumbsDown },
+  { type: "UNCLEAR", label: "Unclear", icon: Meh },
+];
 
 type PanelStatus = "checking" | "not-eligible" | "not-started" | "starting" | "available" | "error";
 
@@ -81,12 +90,19 @@ export function ReasoningPanel({
   const [isExplaining, setIsExplaining] = useState(false);
   const [hasRequestedAi, setHasRequestedAi] = useState(false);
 
+  const [feedbackStatus, setFeedbackStatus] = useState<FeedbackStatus>("idle");
+  const [selectedFeedback, setSelectedFeedback] = useState<ReasoningFeedbackType | null>(null);
+  const [feedbackError, setFeedbackError] = useState<string | null>(null);
+
   useEffect(() => {
     setAiExplanation(null);
     setAiProvider(null);
     setAiError(null);
     setIsExplaining(false);
     setHasRequestedAi(false);
+    setFeedbackStatus("idle");
+    setSelectedFeedback(null);
+    setFeedbackError(null);
 
     if (!eligible) {
       setStatus("not-eligible");
@@ -161,6 +177,31 @@ export function ReasoningPanel({
       setAiProvider(response.explanation.provider);
     }
     setIsExplaining(false);
+  }
+
+  /**
+   * Phase 4D.2 — DATA ONLY. Submits the user's own reaction to the
+   * already-displayed `result` and never touches `result`/`status`: a
+   * write failure only ever sets `feedbackError` (rendered inline, below
+   * the result), so the deterministic result stays fully visible either
+   * way. Never calls `startReasoningForFindingAction`/
+   * `runReasoningForFinding` or anything Research-related — this is a
+   * single, explicit, user-triggered write, not a trigger for recomputation.
+   */
+  async function handleFeedback(type: ReasoningFeedbackType) {
+    if (!result || feedbackStatus === "submitting") return;
+    setFeedbackStatus("submitting");
+    setFeedbackError(null);
+
+    const response = await setReasoningFeedbackAction(result.reasoningId, type);
+
+    if ("error" in response) {
+      setFeedbackStatus("error");
+      setFeedbackError(response.error);
+      return;
+    }
+    setSelectedFeedback(response.feedback.feedbackType);
+    setFeedbackStatus("submitted");
   }
 
   if (status === "not-eligible") return null;
@@ -367,6 +408,34 @@ export function ReasoningPanel({
                 )}
               </div>
             ) : null}
+          </div>
+
+          <div className="border-border/40 flex flex-wrap items-center gap-2 border-t pt-3">
+            <span className="text-muted-foreground text-[10px] font-semibold tracking-[0.14em] uppercase">
+              Was this helpful?
+            </span>
+            {FEEDBACK_OPTIONS.map(({ type, label, icon: Icon }) => (
+              <Button
+                key={type}
+                type="button"
+                variant="ghost"
+                size="xs"
+                disabled={feedbackStatus === "submitting"}
+                onClick={() => handleFeedback(type)}
+                className={cn(
+                  "gap-1",
+                  selectedFeedback === type &&
+                    feedbackStatus === "submitted" &&
+                    "text-foreground bg-muted",
+                )}
+              >
+                <Icon className="size-3.5" aria-hidden="true" />
+                {label}
+              </Button>
+            ))}
+            {feedbackStatus === "error" && (
+              <span className="text-loss text-xs">{feedbackError}</span>
+            )}
           </div>
         </div>
       ) : null}

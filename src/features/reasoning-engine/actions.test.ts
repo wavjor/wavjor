@@ -16,17 +16,23 @@ vi.mock("@/features/reasoning-engine/service", () => ({
   peekReasoningStatusForFinding: vi.fn(),
   runReasoningForFinding: vi.fn(),
 }));
+vi.mock("@/features/reasoning-engine/feedback-repository", () => ({
+  createSupabaseReasoningFeedbackRepository: vi.fn(),
+}));
 
 import { resolveSession } from "@/lib/session";
 import {
   peekReasoningStatusForFinding,
   runReasoningForFinding,
 } from "@/features/reasoning-engine/service";
+import { createSupabaseReasoningFeedbackRepository } from "@/features/reasoning-engine/feedback-repository";
 import {
+  getReasoningFeedbackAction,
   getReasoningStatusForFindingAction,
+  setReasoningFeedbackAction,
   startReasoningForFindingAction,
 } from "@/features/reasoning-engine/actions";
-import type { ReasoningResult } from "@/features/reasoning-engine/types";
+import type { ReasoningFeedback, ReasoningResult } from "@/features/reasoning-engine/types";
 
 function buildResult(overrides: Partial<ReasoningResult> = {}): ReasoningResult {
   return {
@@ -76,6 +82,34 @@ function buildResult(overrides: Partial<ReasoningResult> = {}): ReasoningResult 
 }
 
 const AUTHENTICATED_USER = { id: "user-1" } as never;
+
+function buildFeedback(overrides: Partial<ReasoningFeedback> = {}): ReasoningFeedback {
+  return {
+    id: "fb-1",
+    userId: "user-1",
+    reasoningResultId: "reasoning-1",
+    feedbackType: "HELPFUL",
+    note: null,
+    createdAt: "2026-01-01T00:00:00.000Z",
+    updatedAt: "2026-01-01T00:00:00.000Z",
+    ...overrides,
+  };
+}
+
+function mockFeedbackRepo(
+  overrides: Partial<{
+    setReasoningFeedback: ReturnType<typeof vi.fn>;
+    getReasoningFeedback: ReturnType<typeof vi.fn>;
+  }> = {},
+) {
+  const repo = {
+    setReasoningFeedback: vi.fn(),
+    getReasoningFeedback: vi.fn(),
+    ...overrides,
+  };
+  vi.mocked(createSupabaseReasoningFeedbackRepository).mockReturnValue(repo as never);
+  return repo;
+}
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -199,5 +233,152 @@ describe("dev-preview support", () => {
       "00000000-0000-0000-0000-000000000000",
       "f1",
     );
+  });
+});
+
+describe("setReasoningFeedbackAction — Phase 4D.2", () => {
+  it("returns Not authenticated when there is no session and no preview", async () => {
+    vi.mocked(resolveSession).mockResolvedValue({
+      user: null,
+      isPreview: false,
+      supabase: {},
+    } as never);
+    const result = await setReasoningFeedbackAction("reasoning-1", "HELPFUL");
+    expect(result).toEqual({ error: "Not authenticated." });
+  });
+
+  it("rejects the dev-preview demo user with an honest error — a dev-preview result has no persisted row to attach feedback to", async () => {
+    vi.mocked(resolveSession).mockResolvedValue({
+      user: null,
+      isPreview: true,
+      supabase: {},
+    } as never);
+    const repo = mockFeedbackRepo();
+    const result = await setReasoningFeedbackAction("reasoning-1", "HELPFUL");
+    expect(result).toEqual({ error: "Feedback isn't available in preview mode." });
+    expect(repo.setReasoningFeedback).not.toHaveBeenCalled();
+  });
+
+  it("rejects an invalid feedback type before ever touching the repository", async () => {
+    vi.mocked(resolveSession).mockResolvedValue({
+      user: AUTHENTICATED_USER,
+      isPreview: false,
+      supabase: {},
+    } as never);
+    const repo = mockFeedbackRepo();
+    const result = await setReasoningFeedbackAction("reasoning-1", "LOVE_IT");
+    expect(result).toEqual({ error: "Invalid feedback type." });
+    expect(repo.setReasoningFeedback).not.toHaveBeenCalled();
+  });
+
+  it("creates feedback for the real session user — own feedback create", async () => {
+    vi.mocked(resolveSession).mockResolvedValue({
+      user: AUTHENTICATED_USER,
+      isPreview: false,
+      supabase: {},
+    } as never);
+    const feedback = buildFeedback();
+    const repo = mockFeedbackRepo({ setReasoningFeedback: vi.fn().mockResolvedValue(feedback) });
+
+    const result = await setReasoningFeedbackAction("reasoning-1", "HELPFUL");
+
+    expect(repo.setReasoningFeedback).toHaveBeenCalledWith(
+      "user-1",
+      "reasoning-1",
+      "HELPFUL",
+      expect.any(String),
+    );
+    expect(result).toEqual({ success: true, feedback });
+  });
+
+  it("a repeat call for the same result updates instead of erroring — own feedback update", async () => {
+    vi.mocked(resolveSession).mockResolvedValue({
+      user: AUTHENTICATED_USER,
+      isPreview: false,
+      supabase: {},
+    } as never);
+    const updated = buildFeedback({ feedbackType: "NOT_HELPFUL" });
+    const repo = mockFeedbackRepo({ setReasoningFeedback: vi.fn().mockResolvedValue(updated) });
+
+    const result = await setReasoningFeedbackAction("reasoning-1", "NOT_HELPFUL");
+
+    expect(repo.setReasoningFeedback).toHaveBeenCalledWith(
+      "user-1",
+      "reasoning-1",
+      "NOT_HELPFUL",
+      expect.any(String),
+    );
+    expect(result).toEqual({ success: true, feedback: updated });
+  });
+
+  it("degrades to an error, never throwing, when the repository rejects — e.g. a cross-user ownership violation caught by RLS", async () => {
+    vi.mocked(resolveSession).mockResolvedValue({
+      user: AUTHENTICATED_USER,
+      isPreview: false,
+      supabase: {},
+    } as never);
+    mockFeedbackRepo({
+      setReasoningFeedback: vi
+        .fn()
+        .mockRejectedValue(new Error("reasoning_feedback upsert failed: row-level security violation")),
+    });
+
+    const result = await setReasoningFeedbackAction("someone-elses-reasoning-result", "HELPFUL");
+
+    expect(result).toEqual({
+      error: "reasoning_feedback upsert failed: row-level security violation",
+    });
+  });
+
+  it("never calls startReasoningForFindingAction/runReasoningForFinding — feedback never reruns Reasoning", async () => {
+    vi.mocked(resolveSession).mockResolvedValue({
+      user: AUTHENTICATED_USER,
+      isPreview: false,
+      supabase: {},
+    } as never);
+    mockFeedbackRepo({ setReasoningFeedback: vi.fn().mockResolvedValue(buildFeedback()) });
+
+    await setReasoningFeedbackAction("reasoning-1", "HELPFUL");
+
+    expect(runReasoningForFinding).not.toHaveBeenCalled();
+  });
+});
+
+describe("getReasoningFeedbackAction — Phase 4D.2", () => {
+  it("returns Not authenticated when there is no session and no preview", async () => {
+    vi.mocked(resolveSession).mockResolvedValue({
+      user: null,
+      isPreview: false,
+      supabase: {},
+    } as never);
+    const result = await getReasoningFeedbackAction("reasoning-1");
+    expect(result).toEqual({ error: "Not authenticated." });
+  });
+
+  it("reads the real session user's own feedback, scoped to that exact userId", async () => {
+    vi.mocked(resolveSession).mockResolvedValue({
+      user: AUTHENTICATED_USER,
+      isPreview: false,
+      supabase: {},
+    } as never);
+    const feedback = buildFeedback();
+    const repo = mockFeedbackRepo({ getReasoningFeedback: vi.fn().mockResolvedValue(feedback) });
+
+    const result = await getReasoningFeedbackAction("reasoning-1");
+
+    expect(repo.getReasoningFeedback).toHaveBeenCalledWith("user-1", "reasoning-1");
+    expect(result).toEqual({ success: true, feedback });
+  });
+
+  it("returns feedback: null (never fabricated) when nothing has been submitted yet", async () => {
+    vi.mocked(resolveSession).mockResolvedValue({
+      user: AUTHENTICATED_USER,
+      isPreview: false,
+      supabase: {},
+    } as never);
+    mockFeedbackRepo({ getReasoningFeedback: vi.fn().mockResolvedValue(null) });
+
+    const result = await getReasoningFeedbackAction("reasoning-1");
+    expect(result).toEqual({ success: true, feedback: null });
   });
 });

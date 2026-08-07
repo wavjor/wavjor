@@ -309,3 +309,27 @@ export type ReasoningResult = {
   deterministicVersion: string;
   failureMetadata: { reason: string } | null;
 };
+
+// ---------------------------------------------------------------------------
+// Phase 4D.2 — User feedback on a persisted ReasoningResult
+// ---------------------------------------------------------------------------
+
+/** A closed, unscored vocabulary — data only. Never read by `result-builder.ts`/`orchestrator.ts`, never blended into `ReasoningConfidence`, never used to rank/suppress a finding. */
+export type ReasoningFeedbackType = "HELPFUL" | "NOT_HELPFUL" | "UNCLEAR";
+
+/**
+ * A user's own reaction to one persisted `ReasoningResult`
+ * (`reasoning_results.id`, Phase 4D.1) — never a field on `ReasoningResult`
+ * itself, and never written back onto it. One row per (userId,
+ * reasoningResultId): a changed mind updates this same record rather than
+ * accumulating history.
+ */
+export type ReasoningFeedback = {
+  id: string;
+  userId: string;
+  reasoningResultId: string;
+  feedbackType: ReasoningFeedbackType;
+  note: string | null;
+  createdAt: string;
+  updatedAt: string;
+};

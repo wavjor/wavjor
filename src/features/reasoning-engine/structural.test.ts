@@ -117,10 +117,23 @@ describe("structural boundaries — no Dashboard/Ask Wavjor import", () => {
   });
 });
 
-describe("structural boundaries — no persistence/Supabase", () => {
-  it("never imports a Supabase client or references a migration path", () => {
+/**
+ * As of Phase 4D.1/4D.2, `persistence.ts`/`repository.ts` (durable
+ * `ReasoningResult` storage) and `feedback-repository.ts` (user feedback,
+ * Phase 4D.2) are the ONE deliberate, approved exception to "this module
+ * never touches Supabase" — that's the entire point of durable persistence.
+ * Every other file in this directory (the deterministic pipeline itself:
+ * orchestrator/result-builder/cache/context-builder/etc.) still must never
+ * import a Supabase client — this describe block's own guarantee just no
+ * longer applies to the three files whose one job is exactly that.
+ */
+const SUPABASE_EXEMPT_FILES = new Set(["persistence.ts", "repository.ts", "feedback-repository.ts"]);
+
+describe("structural boundaries — no persistence/Supabase outside the approved persistence layer", () => {
+  it("never imports a Supabase client or references a migration path, except in persistence.ts/repository.ts/feedback-repository.ts", () => {
     const forbidden = [/from ["']@\/lib\/supabase\//, /createClient\(/, /supabase\.from\(/];
     for (const { file, source } of readAll()) {
+      if (SUPABASE_EXEMPT_FILES.has(file)) continue;
       for (const pattern of forbidden) {
         expect(pattern.test(source), `${file} must not match ${pattern}`).toBe(false);
       }

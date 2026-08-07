@@ -101,3 +101,40 @@ describe("Phase 4C structural boundaries — Dashboard never auto-runs Reasoning
     expect(source).toMatch(/onClick=\{handleStartReasoning\}/);
   });
 });
+
+/**
+ * Phase 4D.2 structural guarantee — submitting feedback on an already-
+ * displayed `ReasoningResult` must never rerun Reasoning/Research, and a
+ * feedback write failure must never hide the result that's already on
+ * screen. Both are structural invariants of `handleFeedback` itself, so
+ * (matching this file's existing convention) they're asserted against the
+ * function's own source rather than requiring a rendering test stack this
+ * codebase doesn't use for `.tsx` files.
+ */
+describe("Phase 4D.2 structural boundaries — feedback is data-only, never a rerun trigger", () => {
+  function extractHandleFeedback(source: string): string {
+    const match = source.match(/async function handleFeedback\([^)]*\) \{[\s\S]*?\n {2}\}/);
+    if (!match) throw new Error("handleFeedback function not found in reasoning-panel.tsx");
+    return match[0];
+  }
+
+  it("handleFeedback never calls startReasoningForFindingAction, runReasoningForFinding, or runRealResearch", () => {
+    const source = readSource("components/dashboard/reasoning-panel.tsx");
+    const handler = extractHandleFeedback(source);
+    expect(handler).not.toMatch(/startReasoningForFindingAction/);
+    expect(handler).not.toMatch(/runReasoningForFinding/);
+    expect(handler).not.toMatch(/runRealResearch/);
+  });
+
+  it("handleFeedback never calls setResult or setStatus — a write failure must leave the already-displayed result visible", () => {
+    const source = readSource("components/dashboard/reasoning-panel.tsx");
+    const handler = extractHandleFeedback(source);
+    expect(handler).not.toMatch(/setResult\(/);
+    expect(handler).not.toMatch(/setStatus\(/);
+  });
+
+  it("the feedback repository never queries reasoning_results — feedback cannot alter the authoritative ReasoningResult", () => {
+    const source = readSource("features/reasoning-engine/feedback-repository.ts");
+    expect(source).not.toMatch(/from\(["']reasoning_results["']\)/);
+  });
+});

@@ -6,7 +6,12 @@ import {
   peekReasoningStatusForFinding,
   runReasoningForFinding,
 } from "@/features/reasoning-engine/service";
-import type { ReasoningResult } from "@/features/reasoning-engine/types";
+import { createSupabaseReasoningFeedbackRepository } from "@/features/reasoning-engine/feedback-repository";
+import type {
+  ReasoningFeedback,
+  ReasoningFeedbackType,
+  ReasoningResult,
+} from "@/features/reasoning-engine/types";
 
 /**
  * Thin server actions for the Reasoning Engine (Phase 4B) — mirrors
@@ -83,6 +88,97 @@ export async function startReasoningForFindingAction(
   } catch (error) {
     return {
       error: error instanceof Error ? error.message : "Reasoning is unavailable right now.",
+    };
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Phase 4D.2 — User feedback on a persisted ReasoningResult
+// ---------------------------------------------------------------------------
+
+const REASONING_FEEDBACK_TYPES: ReadonlySet<string> = new Set([
+  "HELPFUL",
+  "NOT_HELPFUL",
+  "UNCLEAR",
+]);
+
+function isReasoningFeedbackType(value: string): value is ReasoningFeedbackType {
+  return REASONING_FEEDBACK_TYPES.has(value);
+}
+
+/**
+ * Real, session-authenticated users only — deliberately never the
+ * dev-preview demo user. A dev-preview `ReasoningResult` is never persisted
+ * (`service.ts`'s `persistSafely` skips `DEV_PREVIEW_USER.id` entirely,
+ * Phase 4D.1), so no `reasoning_results` row ever exists for it to attach
+ * feedback to; failing fast here is more honest than a guaranteed
+ * foreign-key rejection one Supabase round trip later.
+ */
+async function requireRealUser(): Promise<
+  | { user: NonNullable<Awaited<ReturnType<typeof resolveSession>>["user"]>; supabase: Awaited<ReturnType<typeof resolveSession>>["supabase"] }
+  | { error: string }
+> {
+  const { user, isPreview, supabase } = await resolveSession();
+  if (!user) {
+    return {
+      error: isPreview ? "Feedback isn't available in preview mode." : "Not authenticated.",
+    };
+  }
+  return { user, supabase };
+}
+
+/**
+ * Sets (creates or updates) the current user's own feedback on one
+ * persisted `ReasoningResult`, identified only by its opaque
+ * `reasoningResultId` string — never a `ReasoningFeedback` object accepted
+ * from the client. This is DATA ONLY (Phase 4D.2): it never reruns
+ * Reasoning or Research, never touches `reasoning_results`, and never
+ * changes the `ReasoningResult` a caller already has in hand — the RLS-
+ * scoped client from `resolveSession()` both writes the row and enforces,
+ * at the database level, that `reasoningResultId` actually belongs to this
+ * same user (see the Phase 4D.2 migration's insert/update policies).
+ */
+export async function setReasoningFeedbackAction(
+  reasoningResultId: string,
+  feedbackType: string,
+): Promise<ReasoningActionError | { success: true; feedback: ReasoningFeedback }> {
+  const outcome = await requireRealUser();
+  if ("error" in outcome) return outcome;
+
+  if (!isReasoningFeedbackType(feedbackType)) {
+    return { error: "Invalid feedback type." };
+  }
+
+  try {
+    const repository = createSupabaseReasoningFeedbackRepository(outcome.supabase);
+    const feedback = await repository.setReasoningFeedback(
+      outcome.user.id,
+      reasoningResultId,
+      feedbackType,
+      new Date().toISOString(),
+    );
+    return { success: true, feedback };
+  } catch (error) {
+    return {
+      error: error instanceof Error ? error.message : "Couldn't save feedback right now.",
+    };
+  }
+}
+
+/** Read-only lookup of the current user's own feedback on one persisted `ReasoningResult` — `feedback: null` is an honest "nothing submitted yet" outcome, never fabricated. */
+export async function getReasoningFeedbackAction(
+  reasoningResultId: string,
+): Promise<ReasoningActionError | { success: true; feedback: ReasoningFeedback | null }> {
+  const outcome = await requireRealUser();
+  if ("error" in outcome) return outcome;
+
+  try {
+    const repository = createSupabaseReasoningFeedbackRepository(outcome.supabase);
+    const feedback = await repository.getReasoningFeedback(outcome.user.id, reasoningResultId);
+    return { success: true, feedback };
+  } catch (error) {
+    return {
+      error: error instanceof Error ? error.message : "Couldn't load feedback right now.",
     };
   }
 }
