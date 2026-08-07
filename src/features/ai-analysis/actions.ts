@@ -8,6 +8,7 @@ import {
   explainIntelligenceStory,
   explainMetric,
   explainPersonalIntelligence,
+  explainResearchResult,
 } from "@/features/ai-analysis/service";
 import { getServerPersonalSummaryInput } from "@/features/personal-intelligence/service";
 import type {
@@ -19,6 +20,7 @@ import type {
   BrainFindingExplainInput,
   IntelligenceStoryExplainInput,
   PersonalIntelligenceContext,
+  ResearchExplainInput,
 } from "@/features/ai-analysis/types";
 
 /**
@@ -193,5 +195,31 @@ export async function chatPersonalIntelligenceAction(
     return { success: true, response };
   } catch (error) {
     return { error: error instanceof Error ? error.message : "Chat response unavailable." };
+  }
+}
+
+/**
+ * Research Engine (Phase 2C.3) AI Research Presenter entry point — same
+ * shape as `explainBrainFindingAction` above. The client already has the
+ * `ResearchResult` it wants explained (from a prior
+ * `startResearchForFindingAction()`/`getResearchStatusForFindingAction()`
+ * call, `features/research-engine/actions.ts`) and only forwards its own
+ * already-compact, already-compressed fields (never a raw evidence item or
+ * the full evidence store) to the provider layer — this action does not
+ * re-run research and does not touch the Research Engine at all.
+ */
+export async function explainResearchResultAction(
+  input: ResearchExplainInput,
+): Promise<{ error: string } | { success: true; explanation: AiExplanation }> {
+  const { user, isPreview } = await resolveSession();
+  if (!user && !isPreview) {
+    return { error: "Not authenticated." };
+  }
+
+  try {
+    const explanation = await explainResearchResult(input);
+    return { success: true, explanation };
+  } catch (error) {
+    return { error: error instanceof Error ? error.message : "Explanation unavailable." };
   }
 }

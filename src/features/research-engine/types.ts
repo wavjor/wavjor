@@ -245,11 +245,7 @@ export type EvidenceCollector = (plan: ResearchPlan) => Promise<EvidenceItem[]>;
  * anything implemented in any phase so far.
  */
 export type ResearchResultStatus =
-  | "COMPLETED"
-  | "PARTIAL"
-  | "INSUFFICIENT_EVIDENCE"
-  | "CONFLICTING_EVIDENCE"
-  | "FAILED";
+  "COMPLETED" | "PARTIAL" | "INSUFFICIENT_EVIDENCE" | "CONFLICTING_EVIDENCE" | "FAILED";
 
 export type ResearchConfidenceTier = "HIGH" | "MODERATE" | "LOW" | "INSUFFICIENT";
 
@@ -294,6 +290,27 @@ export type ResearchResult = {
    */
   independentSourceCount: number;
   /**
+   * Phase 4B.1 — the real, already-normalized/verified `EvidenceItem[]`
+   * this result actually treats as support (the same set `supportingEvidenceIds`
+   * names, in the same order) — never a second collection or re-verification
+   * pass, and never the raw non-evidentiary items excluded from support.
+   * Always `[]` for `FAILED`/`INSUFFICIENT_EVIDENCE` (mirrors
+   * `supportingEvidenceIds` being `[]` in both cases). Exists so a consumer
+   * outside this module (the Reasoning Engine) can resolve an evidence id
+   * to a real item without re-deriving it from `hypotheses`/`rankedEvidence`/
+   * `contradictions` alone.
+   */
+  evidence: EvidenceItem[];
+  /**
+   * Phase 4B.1 — the real `EvidenceFamily[]` the Deduplication Engine
+   * produced for this result's evidence (see `EvidenceFamily`'s own doc
+   * comment) — never recomputed by a consumer. `[]` whenever `evidence` is
+   * `[]` (nothing to group), and `[]` when the caller doesn't supply
+   * `families` to `buildResearchResult` (Phase 2A's no-dedup identity
+   * behavior, same default `independentSourceCount` already uses).
+   */
+  evidenceFamilies: EvidenceFamily[];
+  /**
    * Phase 2C.2 — real, detected disagreements among the collected evidence.
    * Always present (never `undefined`), defaults to `[]` when the caller
    * doesn't supply a `contradictions` list to `buildResearchResult()` —
@@ -318,6 +335,27 @@ export type ResearchResult = {
    * function's own honest answer for `[]`) when `hypotheses` is empty.
    */
   hypothesisSummary: HypothesisSetSummary;
+  /**
+   * Phase 2C.3 — the Evidence Ranking Engine's (`ranking.ts`) full ordering
+   * of the evidence this research collected, reused (not recomputed) to
+   * order `supportingEvidenceIds`/`evidenceSummary` below. Always present
+   * (never `undefined`), defaults to `[]` when the caller doesn't supply a
+   * `rankedEvidence` list to `buildResearchResult()` — every existing Phase
+   * 2A/2B/2C.1/2C.2 call site keeps compiling and behaving identically
+   * (supporting evidence stays in its original collection order).
+   */
+  rankedEvidence: RankedEvidenceItem[];
+  /**
+   * Phase 2C.3 — the Advanced Confidence Engine's (`confidence.ts`)
+   * multi-factor score, computed alongside (never replacing) the
+   * count-only `confidence` above for backward compatibility. `null` only
+   * when the caller doesn't supply one to `buildResearchResult()` — every
+   * existing Phase 2A/2B/2C.1/2C.2 call site keeps compiling and behaving
+   * identically. When present, its own `score` can still legitimately be
+   * `null` for an `INSUFFICIENT` tier — see `AdvancedResearchConfidence`'s
+   * own doc comment.
+   */
+  advancedConfidence: AdvancedResearchConfidence | null;
   generatedAt: string;
   expiresAt: string;
   cacheFingerprint: string;

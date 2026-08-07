@@ -33,14 +33,18 @@ describe("assessSourceQuality", () => {
     const direct = buildEvidenceItem({ directness: "direct" });
     const indirect = buildEvidenceItem({ directness: "indirect" });
     const [directAssessment, indirectAssessment] = assessSourceQuality([direct, indirect]);
-    expect(directAssessment.dimensions.directness).toBeGreaterThan(indirectAssessment.dimensions.directness);
+    expect(directAssessment.dimensions.directness).toBeGreaterThan(
+      indirectAssessment.dimensions.directness,
+    );
   });
 
   it("scores real market-data reputation higher than a weak social signal class", () => {
     const marketData = buildEvidenceItem({ sourceClass: "market-data" });
     const weakSignal = buildEvidenceItem({ sourceClass: "social-weak-signal" });
     const [marketAssessment, weakAssessment] = assessSourceQuality([marketData, weakSignal]);
-    expect(marketAssessment.dimensions.reputation).toBeGreaterThan(weakAssessment.dimensions.reputation);
+    expect(marketAssessment.dimensions.reputation).toBeGreaterThan(
+      weakAssessment.dimensions.reputation,
+    );
   });
 
   it("scores fresher evidence higher on recency than stale evidence", () => {
@@ -51,25 +55,35 @@ describe("assessSourceQuality", () => {
   });
 
   it("gives a neutral (not zero, not confirmed-stale) recency score when publishedAt is null", () => {
-    const [assessment] = assessSourceQuality([buildEvidenceItem({ publishedAt: null })], { now: NOW });
+    const [assessment] = assessSourceQuality([buildEvidenceItem({ publishedAt: null })], {
+      now: NOW,
+    });
     expect(assessment.dimensions.recency).toBeGreaterThan(0);
     expect(assessment.dimensions.recency).toBeLessThan(100);
   });
 
   it("scores a longer, more detailed statement higher on specificity than a bare fragment", () => {
     const detailed = buildEvidenceItem({
-      statement: "NVIDIA reported quarterly revenue of 35 billion dollars, up 94 percent year over year, driven by strong data center demand.",
+      statement:
+        "NVIDIA reported quarterly revenue of 35 billion dollars, up 94 percent year over year, driven by strong data center demand.",
     });
     const bare = buildEvidenceItem({ statement: "NVDA up." });
     const [detailedAssessment, bareAssessment] = assessSourceQuality([detailed, bare]);
-    expect(detailedAssessment.dimensions.specificity).toBeGreaterThan(bareAssessment.dimensions.specificity);
+    expect(detailedAssessment.dimensions.specificity).toBeGreaterThan(
+      bareAssessment.dimensions.specificity,
+    );
   });
 
   it("scores transparency higher for a real (evidentiary) item with a real URL than one without", () => {
-    const withUrl = buildEvidenceItem({ sourceUrl: "https://reuters.com/a", provenanceStatus: "LIVE" });
+    const withUrl = buildEvidenceItem({
+      sourceUrl: "https://reuters.com/a",
+      provenanceStatus: "LIVE",
+    });
     const withoutUrl = buildEvidenceItem({ sourceUrl: null });
     const [withUrlAssessment, withoutUrlAssessment] = assessSourceQuality([withUrl, withoutUrl]);
-    expect(withUrlAssessment.dimensions.transparency).toBeGreaterThan(withoutUrlAssessment.dimensions.transparency);
+    expect(withUrlAssessment.dimensions.transparency).toBeGreaterThan(
+      withoutUrlAssessment.dimensions.transparency,
+    );
   });
 
   it("marks a family's canonical member more independent than a non-canonical duplicate", () => {
@@ -88,7 +102,9 @@ describe("assessSourceQuality", () => {
     const assessments = assessSourceQuality([canonical, duplicate], { families });
     const canonicalAssessment = assessments.find((a) => a.evidenceId === "canonical")!;
     const duplicateAssessment = assessments.find((a) => a.evidenceId === "duplicate")!;
-    expect(canonicalAssessment.dimensions.independence).toBeGreaterThan(duplicateAssessment.dimensions.independence);
+    expect(canonicalAssessment.dimensions.independence).toBeGreaterThan(
+      duplicateAssessment.dimensions.independence,
+    );
   });
 
   it("gives higher corroboration to an item with other evidentiary items about the same entity", () => {
@@ -107,7 +123,9 @@ describe("assessSourceQuality", () => {
     const assessments = assessSourceQuality([alone, corroborated, otherCorroborating]);
     const aloneAssessment = assessments.find((a) => a.evidenceId === "alone")!;
     const corroboratedAssessment = assessments.find((a) => a.evidenceId === "corroborated")!;
-    expect(corroboratedAssessment.dimensions.corroboration).toBeGreaterThan(aloneAssessment.dimensions.corroboration);
+    expect(corroboratedAssessment.dimensions.corroboration).toBeGreaterThan(
+      aloneAssessment.dimensions.corroboration,
+    );
   });
 
   it("never lets a non-evidentiary MOCK item's corroboration count boost a real item's score", () => {

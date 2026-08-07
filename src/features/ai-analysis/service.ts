@@ -22,6 +22,7 @@ import type {
   IntelligenceStoryExplainInput,
   PersonalIntelligenceContext,
   PortfolioAnalysisInput,
+  ResearchExplainInput,
 } from "@/features/ai-analysis/types";
 
 /**
@@ -268,6 +269,33 @@ export async function explainBrainFinding(input: BrainFindingExplainInput): Prom
   const raw = await getProvider().explainBrainFinding(input);
   const result = validateOrThrow<AiExplanation>(aiExplanationSchema, raw, "explainBrainFinding");
   brainFindingCache.set(cacheKey, { result, expiresAt: Date.now() + BRAIN_FINDING_CACHE_TTL_MS });
+  return result;
+}
+
+const RESEARCH_RESULT_CACHE_TTL_MS = 120_000;
+const researchResultCache = new Map<string, { result: AiExplanation; expiresAt: number }>();
+
+/**
+ * Research Engine (Phase 2C.3) AI Research Presenter entry point. Same
+ * cache-key-is-the-content, same-TTL-tier reasoning as `explainBrainFinding`
+ * above. Never called automatically — this is a user-triggered, optional
+ * layer on top of an already-complete `ResearchResult`; the deterministic
+ * `evidenceSummary`/`status`/`confidence`/`contradictions`/`hypotheses`
+ * already fully describe the result without this function ever running.
+ */
+export async function explainResearchResult(input: ResearchExplainInput): Promise<AiExplanation> {
+  const cacheKey = JSON.stringify(input);
+  const cached = researchResultCache.get(cacheKey);
+  if (cached && cached.expiresAt > Date.now()) {
+    return cached.result;
+  }
+
+  const raw = await getProvider().explainResearchResult(input);
+  const result = validateOrThrow<AiExplanation>(aiExplanationSchema, raw, "explainResearchResult");
+  researchResultCache.set(cacheKey, {
+    result,
+    expiresAt: Date.now() + RESEARCH_RESULT_CACHE_TTL_MS,
+  });
   return result;
 }
 

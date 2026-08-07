@@ -284,6 +284,113 @@ describe("buildResearchResult — Phase 2B evidentiary/provenance awareness", ()
   });
 });
 
+describe("buildResearchResult — Phase 4B.1 evidence/evidenceFamilies wiring", () => {
+  it("evidence contains the real supporting evidence items, not just their ids", () => {
+    const plan = buildResearchPlan(buildResearchRequest());
+    const a = buildEvidenceItem({ evidenceId: "a" });
+    const b = buildEvidenceItem({ evidenceId: "b" });
+    const result = buildResearchResult({
+      plan,
+      evidence: [a, b],
+      budgetExhausted: false,
+      durationMs: 5,
+    });
+    expect(result.evidence).toEqual([a, b]);
+  });
+
+  it("evidence excludes non-evidentiary items, mirroring supportingEvidenceIds exactly", () => {
+    const plan = buildResearchPlan(buildResearchRequest({ missingEvidenceTypes: ["news"] }));
+    const real = buildEvidenceItem({
+      evidenceId: "real",
+      evidenceType: "news",
+      provenanceStatus: "LIVE",
+    });
+    const mock = buildEvidenceItem({
+      evidenceId: "mock",
+      evidenceType: "news",
+      provenanceStatus: "MOCK",
+    });
+    const result = buildResearchResult({
+      plan,
+      evidence: [real, mock],
+      budgetExhausted: false,
+      durationMs: 5,
+    });
+    expect(result.evidence).toEqual([real]);
+    expect(result.evidence.map((item) => item.evidenceId)).toEqual(result.supportingEvidenceIds);
+  });
+
+  it("evidenceFamilies carries the real, caller-supplied EvidenceFamily[] through unchanged", () => {
+    const plan = buildResearchPlan(buildResearchRequest());
+    const a = buildEvidenceItem({ evidenceId: "a" });
+    const b = buildEvidenceItem({ evidenceId: "b" });
+    const families = [
+      {
+        familyId: "family:a",
+        canonicalEvidenceId: "a",
+        memberEvidenceIds: ["a", "b"],
+        reason: "identical-fingerprint" as const,
+        canonicalSelectionReason: "test",
+        contributesIndependentSource: true,
+      },
+    ];
+    const result = buildResearchResult({
+      plan,
+      evidence: [a, b],
+      budgetExhausted: false,
+      durationMs: 5,
+      families,
+    });
+    expect(result.evidenceFamilies).toEqual(families);
+  });
+
+  it("evidence and evidenceFamilies are both [] when nothing collected is evidentiary (INSUFFICIENT_EVIDENCE)", () => {
+    const plan = buildResearchPlan(buildResearchRequest());
+    const mock = buildEvidenceItem({ provenanceStatus: "MOCK" });
+    const families = [
+      {
+        familyId: "family:mock",
+        canonicalEvidenceId: mock.evidenceId,
+        memberEvidenceIds: [mock.evidenceId],
+        reason: "single-item-family" as const,
+        canonicalSelectionReason: "test",
+        contributesIndependentSource: false,
+      },
+    ];
+    const result = buildResearchResult({
+      plan,
+      evidence: [mock],
+      budgetExhausted: false,
+      durationMs: 5,
+      families,
+    });
+    expect(result.status).toBe("INSUFFICIENT_EVIDENCE");
+    expect(result.evidence).toEqual([]);
+    expect(result.evidenceFamilies).toEqual([]);
+  });
+
+  it("does not mutate the input evidence/families arrays or the items inside them", () => {
+    const plan = buildResearchPlan(buildResearchRequest());
+    const a = buildEvidenceItem({ evidenceId: "a" });
+    const families = [
+      {
+        familyId: "family:a",
+        canonicalEvidenceId: "a",
+        memberEvidenceIds: ["a"],
+        reason: "single-item-family" as const,
+        canonicalSelectionReason: "test",
+        contributesIndependentSource: true,
+      },
+    ];
+    const evidence = [a];
+    const evidenceSnapshot = JSON.parse(JSON.stringify(evidence));
+    const familiesSnapshot = JSON.parse(JSON.stringify(families));
+    buildResearchResult({ plan, evidence, budgetExhausted: false, durationMs: 5, families });
+    expect(evidence).toEqual(evidenceSnapshot);
+    expect(families).toEqual(familiesSnapshot);
+  });
+});
+
 describe("buildFailedResearchResult", () => {
   it("always returns status FAILED with zero evidence and an INSUFFICIENT confidence", () => {
     const plan = buildResearchPlan(buildResearchRequest());
@@ -292,6 +399,8 @@ describe("buildFailedResearchResult", () => {
     expect(result.sourceCount).toBe(0);
     expect(result.independentSourceCount).toBe(0);
     expect(result.supportingEvidenceIds).toEqual([]);
+    expect(result.evidence).toEqual([]);
+    expect(result.evidenceFamilies).toEqual([]);
     expect(result.confidence.tier).toBe("INSUFFICIENT");
     expect(result.failureMetadata).toEqual({ reason: "Budget exhausted." });
   });
@@ -322,7 +431,9 @@ describe("buildResearchResult — Phase 2C.2 backward compatibility", () => {
   });
 
   it("status logic (COMPLETED/PARTIAL/INSUFFICIENT_EVIDENCE) is unchanged when no contradictions are supplied", () => {
-    const plan = buildResearchPlan(buildResearchRequest({ missingEvidenceTypes: ["news", "macro"] }));
+    const plan = buildResearchPlan(
+      buildResearchRequest({ missingEvidenceTypes: ["news", "macro"] }),
+    );
     const evidence = [buildEvidenceItem({ evidenceType: "news" })];
     const result = buildResearchResult({ plan, evidence, budgetExhausted: false, durationMs: 10 });
     expect(result.status).toBe("PARTIAL");
@@ -335,7 +446,12 @@ describe("buildResearchResult — Phase 2C.2 CONFLICTING_EVIDENCE", () => {
     const a = buildEvidenceItem({ evidenceId: "a", provenanceStatus: "LIVE" });
     const b = buildEvidenceItem({ evidenceId: "b", provenanceStatus: "LIVE" });
     const contradictions = [
-      { contradictionId: "c1", kind: "direct" as const, evidenceIds: ["a", "b"] as [string, string], description: "x" },
+      {
+        contradictionId: "c1",
+        kind: "direct" as const,
+        evidenceIds: ["a", "b"] as [string, string],
+        description: "x",
+      },
     ];
     const result = buildResearchResult({
       plan,
@@ -350,10 +466,23 @@ describe("buildResearchResult — Phase 2C.2 CONFLICTING_EVIDENCE", () => {
 
   it("does NOT flag CONFLICTING_EVIDENCE when a contradiction references an item excluded from support (MOCK)", () => {
     const plan = buildResearchPlan(buildResearchRequest({ missingEvidenceTypes: ["news"] }));
-    const real = buildEvidenceItem({ evidenceId: "real", evidenceType: "news", provenanceStatus: "LIVE" });
-    const mock = buildEvidenceItem({ evidenceId: "mock", evidenceType: "news", provenanceStatus: "MOCK" });
+    const real = buildEvidenceItem({
+      evidenceId: "real",
+      evidenceType: "news",
+      provenanceStatus: "LIVE",
+    });
+    const mock = buildEvidenceItem({
+      evidenceId: "mock",
+      evidenceType: "news",
+      provenanceStatus: "MOCK",
+    });
     const contradictions = [
-      { contradictionId: "c1", kind: "direct" as const, evidenceIds: ["real", "mock"] as [string, string], description: "x" },
+      {
+        contradictionId: "c1",
+        kind: "direct" as const,
+        evidenceIds: ["real", "mock"] as [string, string],
+        description: "x",
+      },
     ];
     const result = buildResearchResult({
       plan,
@@ -367,11 +496,26 @@ describe("buildResearchResult — Phase 2C.2 CONFLICTING_EVIDENCE", () => {
   });
 
   it("CONFLICTING_EVIDENCE takes precedence over PARTIAL", () => {
-    const plan = buildResearchPlan(buildResearchRequest({ missingEvidenceTypes: ["news", "macro"] }));
-    const a = buildEvidenceItem({ evidenceId: "a", evidenceType: "news", provenanceStatus: "LIVE" });
-    const b = buildEvidenceItem({ evidenceId: "b", evidenceType: "news", provenanceStatus: "LIVE" });
+    const plan = buildResearchPlan(
+      buildResearchRequest({ missingEvidenceTypes: ["news", "macro"] }),
+    );
+    const a = buildEvidenceItem({
+      evidenceId: "a",
+      evidenceType: "news",
+      provenanceStatus: "LIVE",
+    });
+    const b = buildEvidenceItem({
+      evidenceId: "b",
+      evidenceType: "news",
+      provenanceStatus: "LIVE",
+    });
     const contradictions = [
-      { contradictionId: "c1", kind: "direct" as const, evidenceIds: ["a", "b"] as [string, string], description: "x" },
+      {
+        contradictionId: "c1",
+        kind: "direct" as const,
+        evidenceIds: ["a", "b"] as [string, string],
+        description: "x",
+      },
     ];
     const result = buildResearchResult({
       plan,
@@ -388,7 +532,12 @@ describe("buildResearchResult — Phase 2C.2 CONFLICTING_EVIDENCE", () => {
     const a = buildEvidenceItem({ evidenceId: "a", provenanceStatus: "MOCK" });
     const b = buildEvidenceItem({ evidenceId: "b", provenanceStatus: "MOCK" });
     const contradictions = [
-      { contradictionId: "c1", kind: "direct" as const, evidenceIds: ["a", "b"] as [string, string], description: "x" },
+      {
+        contradictionId: "c1",
+        kind: "direct" as const,
+        evidenceIds: ["a", "b"] as [string, string],
+        description: "x",
+      },
     ];
     const result = buildResearchResult({
       plan,
@@ -432,7 +581,12 @@ describe("buildResearchResult — Phase 2C.2 hypothesis enrichment", () => {
 
   it("hypothesisSummary is 'insufficient-evidence' when hypotheses is empty or omitted", () => {
     const plan = buildResearchPlan(buildResearchRequest());
-    const result = buildResearchResult({ plan, evidence: [], budgetExhausted: false, durationMs: 10 });
+    const result = buildResearchResult({
+      plan,
+      evidence: [],
+      budgetExhausted: false,
+      durationMs: 10,
+    });
     expect(result.hypothesisSummary).toEqual({ kind: "insufficient-evidence" });
   });
 });

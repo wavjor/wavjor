@@ -25,7 +25,9 @@ const WEIGHTS = {
 function relevanceScore(item: EvidenceItem, plan: ResearchPlan): number {
   let score = 30;
   const requestSymbols = new Set(
-    plan.targetEntities.map((entity) => entity.symbol).filter((symbol): symbol is string => Boolean(symbol)),
+    plan.targetEntities
+      .map((entity) => entity.symbol)
+      .filter((symbol): symbol is string => Boolean(symbol)),
   );
   if (item.entityRefs.some((ref) => ref.symbol && requestSymbols.has(ref.symbol))) {
     score += 40;
@@ -36,7 +38,10 @@ function relevanceScore(item: EvidenceItem, plan: ResearchPlan): number {
   return Math.round(clamp(score));
 }
 
-function familyFor(evidenceId: string, families: EvidenceFamily[] | undefined): EvidenceFamily | null {
+function familyFor(
+  evidenceId: string,
+  families: EvidenceFamily[] | undefined,
+): EvidenceFamily | null {
   return families?.find((family) => family.memberEvidenceIds.includes(evidenceId)) ?? null;
 }
 
@@ -61,7 +66,9 @@ export function rankEvidence(
   qualityAssessments: SourceQualityAssessment[],
   families?: EvidenceFamily[],
 ): RankedEvidenceItem[] {
-  const qualityById = new Map(qualityAssessments.map((assessment) => [assessment.evidenceId, assessment]));
+  const qualityById = new Map(
+    qualityAssessments.map((assessment) => [assessment.evidenceId, assessment]),
+  );
 
   const scored = evidence.map((item) => {
     const quality = qualityById.get(item.evidenceId) ?? null;

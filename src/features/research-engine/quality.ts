@@ -75,7 +75,9 @@ function reputationScore(item: EvidenceItem): number {
 /** Whether this SPECIFIC item is the unique/original report or one of several near-identical copies (Dedup Engine's family, if supplied) — distinct from `corroboration` (independent OTHER support), this measures how much this one item's own contribution is diluted by duplication. */
 function independenceScore(item: EvidenceItem, families: EvidenceFamily[] | undefined): number {
   if (!families) return 60;
-  const family = families.find((candidate) => candidate.memberEvidenceIds.includes(item.evidenceId));
+  const family = families.find((candidate) =>
+    candidate.memberEvidenceIds.includes(item.evidenceId),
+  );
   if (!family) return 60;
   return family.canonicalEvidenceId === item.evidenceId ? 90 : 25;
 }

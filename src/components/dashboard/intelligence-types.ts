@@ -1,3 +1,21 @@
+import type { MemoryBadge } from "@/features/memory-engine/dashboard-badges";
+
+/**
+ * Phase 3C Sprint 2 — the Memory Engine's view of one finding, additive to
+ * the deterministic Intelligence Engine/Brain fields above it. Always
+ * present (never `undefined`) so a consumer never needs a null-check —
+ * `badges: []`/`prominence: 0`/`occurrenceCount: null` is the honest "no
+ * memory history yet" state, matching `researchEligible`'s own "always a
+ * real value" discipline elsewhere on `IntelligenceFinding`. `prominence` is
+ * a 0..1 view-only fade hint (`SuppressionMetadata.level`) — never a
+ * visibility gate; a caller may dim a row by it, never hide one.
+ */
+export type IntelligenceFindingMemory = {
+  badges: MemoryBadge[];
+  prominence: number;
+  occurrenceCount: number | null;
+};
+
 /**
  * "risk-pattern" (a Brain compound finding — >=2 reinforcing signals) and
  * "conflict" (a Brain conflict finding — two genuinely opposing signals) are
@@ -60,4 +78,16 @@ export type IntelligenceFinding = {
   } | null;
   /** A real, deterministic sentence for "why Wavjor surfaced this" — the Brain's own Decision Engine `reason` when available (see `buildDecisionsForFinding()`'s `SHOW_ON_DASHBOARD` decision), falling back to an honest generic sentence when Brain output is unavailable. Always present, never AI-authored. */
   whySurfaced: string;
+  /**
+   * Phase 2C.3 — whether the Brain's own `ResearchRequest` for this finding
+   * (`WavjorIntelligenceContext.brain.researchRequests`, keyed by
+   * `findingId`) has `researchRequired: true`. Derived from the exact same
+   * context `IntelligenceSurface` already fetched once on mount — never a
+   * second network call, and never itself triggers research. `false` for a
+   * pre-Brain fallback row (`context.brain === null`) or any finding the
+   * current Brain run has no research request for.
+   */
+  researchEligible: boolean;
+  /** Phase 3C Sprint 2 — see `IntelligenceFindingMemory`'s own doc comment. */
+  memory: IntelligenceFindingMemory;
 };

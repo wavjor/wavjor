@@ -7,6 +7,11 @@ import {
 } from "@/features/research-engine/result-builder";
 import { buildEvidenceFamilies } from "@/features/research-engine/dedup";
 import { verifyEvidence } from "@/features/research-engine/verification";
+import { assessSourceQuality } from "@/features/research-engine/quality";
+import { rankEvidence } from "@/features/research-engine/ranking";
+import { detectContradictions } from "@/features/research-engine/contradiction";
+import { buildHypotheses } from "@/features/research-engine/hypothesis-builder";
+import { computeAdvancedResearchConfidence } from "@/features/research-engine/confidence";
 import type {
   EvidenceCollector,
   EvidenceItem,
@@ -33,10 +38,12 @@ function cacheTtlMs(expiresAt: string): number {
 
 /**
  * The Research Orchestrator — sequences Plan -> Cache check -> Cost Gate ->
- * Collect -> Dedup -> Verify -> Result -> Cache write, matching the full
- * pipeline's shape from the approved Phase 2 Architecture Review. Source
- * Quality, Contradiction, Ranking, Hypothesis Builder, and the fuller
- * Confidence Engine are still not implemented (Phase 2C+).
+ * Collect -> Dedup -> Verify -> Source Quality -> Rank -> Contradictions ->
+ * Hypotheses -> Advanced Confidence -> Result -> Cache write, the full
+ * pipeline's shape from the approved Phase 2 Architecture Review (Phase
+ * 2C.3 wires in the last five steps, each already independently built and
+ * tested in Phase 2C.1/2C.2 — this module composes them, it doesn't
+ * reimplement any of their logic).
  *
  * `options.collectEvidence`'s contract is unchanged from Phase 2A — a plain
  * `(plan) => Promise<EvidenceItem[]>` function, with no default
@@ -100,6 +107,32 @@ export async function runResearch(
   const families = buildEvidenceFamilies(evidence);
   const verificationResults = verifyEvidence(evidence, request);
 
+  // Phase 2C.3: Source Quality -> Ranking -> Contradictions -> Hypotheses ->
+  // Advanced Confidence, each a pure, already-tested function of the same
+  // `evidence`/`families`/`verificationResults` computed above. None of
+  // these can promote non-evidentiary content either — every one of them
+  // independently re-applies the Critical Data Integrity Rule internally
+  // (see their own doc comments), so composing them here adds no new way
+  // for mock/fallback evidence to influence a result.
+  const qualityAssessments = assessSourceQuality(evidence, { families });
+  const rankedEvidence = rankEvidence(evidence, plan, qualityAssessments, families);
+  const contradictions = detectContradictions(evidence, { families });
+  const hypotheses = buildHypotheses({
+    requestId: plan.requestId,
+    evidence,
+    requiredEvidenceTypes: plan.requiredEvidenceTypes,
+    contradictions,
+    verificationResults,
+    rankedEvidence,
+  });
+  const advancedConfidence = computeAdvancedResearchConfidence({
+    evidence,
+    qualityAssessments,
+    requiredEvidenceTypes: plan.requiredEvidenceTypes,
+    verificationResults,
+    families,
+  });
+
   const result = buildResearchResult({
     plan,
     evidence,
@@ -107,6 +140,10 @@ export async function runResearch(
     durationMs: Date.now() - startedAt,
     families,
     verificationResults,
+    contradictions,
+    hypotheses,
+    rankedEvidence,
+    advancedConfidence,
   });
 
   const ttl = cacheTtlMs(plan.expiresAt);

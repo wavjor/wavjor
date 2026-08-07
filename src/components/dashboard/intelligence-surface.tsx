@@ -1,10 +1,13 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { ArrowRight, Sparkles } from "lucide-react";
+import { ArrowRight, FlaskConical, Sparkles } from "lucide-react";
 import { Skeleton } from "@/components/ui/skeleton";
 import { cn } from "@/lib/utils";
-import { getWavjorIntelligenceAction } from "@/features/intelligence-engine/actions";
+import {
+  getWavjorIntelligenceAction,
+  type FindingMemoryMap,
+} from "@/features/intelligence-engine/actions";
 import type {
   IntelligenceSignal,
   IntelligenceStory,
@@ -16,10 +19,28 @@ import type {
   ConflictFinding,
   Decision,
   RankedFinding,
+  ResearchRequest,
 } from "@/features/intelligence-engine/brain/types";
-import type { IntelligenceFinding } from "@/components/dashboard/intelligence-types";
+import type {
+  IntelligenceFinding,
+  IntelligenceFindingMemory,
+} from "@/components/dashboard/intelligence-types";
+import { memoryBadgeLabel } from "@/features/memory-engine/dashboard-badges";
 import { KIND_COLOR, KIND_ICON, KIND_LABEL } from "@/components/dashboard/intelligence-kind-meta";
 import { IntelligenceSignalDrawer } from "@/components/dashboard/intelligence-signal-drawer";
+
+const NO_MEMORY: IntelligenceFindingMemory = { badges: [], prominence: 0, occurrenceCount: null };
+
+/** Looks up this finding's Memory Engine snapshot (already computed server-side by `getWavjorIntelligenceAction`) — never recomputed client-side, never a second memory read. */
+function memoryFor(findingId: string, memory: FindingMemoryMap): IntelligenceFindingMemory {
+  const snapshot = memory[findingId];
+  if (!snapshot) return NO_MEMORY;
+  return {
+    badges: snapshot.badges,
+    prominence: snapshot.suppression.level,
+    occurrenceCount: snapshot.occurrenceCount,
+  };
+}
 
 /** Honest, generic fallback for "why Wavjor surfaced this" — only used when the Brain's own Decision Engine reason is unavailable (Brain execution failed, or this row came from the pre-Brain story fallback). Never fabricates a specific reason it doesn't have. */
 const GENERIC_WHY_SURFACED =
@@ -52,7 +73,19 @@ function signalById(signals: IntelligenceSignal[], id: string): IntelligenceSign
   return signals.find((signal) => signal.id === id) ?? null;
 }
 
-function storyToFinding(story: IntelligenceStory, decisions: Decision[]): IntelligenceFinding {
+/** Reads eligibility straight off the Brain's own already-fetched `researchRequests` — never a second network call, never itself a trigger. */
+function researchEligibleFor(findingId: string, researchRequests: ResearchRequest[]): boolean {
+  return researchRequests.some(
+    (request) => request.findingId === findingId && request.researchRequired,
+  );
+}
+
+function storyToFinding(
+  story: IntelligenceStory,
+  decisions: Decision[],
+  researchRequests: ResearchRequest[] = [],
+  memory: FindingMemoryMap = {},
+): IntelligenceFinding {
   const symbol = story.primaryEntity.symbol;
   return {
     id: story.id,
@@ -77,10 +110,17 @@ function storyToFinding(story: IntelligenceStory, decisions: Decision[]): Intell
     signalCount: story.signalIds.length,
     conflict: null,
     whySurfaced: whySurfacedFor(story.id, decisions),
+    researchEligible: researchEligibleFor(story.id, researchRequests),
+    memory: memoryFor(story.id, memory),
   };
 }
 
-function compoundToFinding(compound: CompoundFinding, decisions: Decision[]): IntelligenceFinding {
+function compoundToFinding(
+  compound: CompoundFinding,
+  decisions: Decision[],
+  researchRequests: ResearchRequest[],
+  memory: FindingMemoryMap,
+): IntelligenceFinding {
   const symbol = compound.entity.symbol;
   return {
     id: compound.id,
@@ -99,6 +139,8 @@ function compoundToFinding(compound: CompoundFinding, decisions: Decision[]): In
     signalCount: compound.signalIds.length,
     conflict: null,
     whySurfaced: whySurfacedFor(compound.id, decisions),
+    researchEligible: researchEligibleFor(compound.id, researchRequests),
+    memory: memoryFor(compound.id, memory),
   };
 }
 
@@ -107,6 +149,8 @@ function conflictToFinding(
   conflict: ConflictFinding,
   signals: IntelligenceSignal[],
   decisions: Decision[],
+  researchRequests: ResearchRequest[],
+  memory: FindingMemoryMap,
 ): IntelligenceFinding {
   const symbol = conflict.entity.symbol;
   const [idA, idB] = conflict.signalIds;
@@ -137,6 +181,8 @@ function conflictToFinding(
     signalCount: conflict.signalIds.length,
     conflict: conflictSides,
     whySurfaced: whySurfacedFor(conflict.id, decisions),
+    researchEligible: researchEligibleFor(conflict.id, researchRequests),
+    memory: memoryFor(conflict.id, memory),
   };
 }
 
@@ -144,11 +190,20 @@ function rankedEntryToFinding(
   entry: RankedFinding,
   signals: IntelligenceSignal[],
   decisions: Decision[],
+  researchRequests: ResearchRequest[],
+  memory: FindingMemoryMap,
 ): IntelligenceFinding {
-  if (entry.kind === "story") return storyToFinding(entry.finding as IntelligenceStory, decisions);
+  if (entry.kind === "story")
+    return storyToFinding(entry.finding as IntelligenceStory, decisions, researchRequests, memory);
   if (entry.kind === "compound")
-    return compoundToFinding(entry.finding as CompoundFinding, decisions);
-  return conflictToFinding(entry.finding as ConflictFinding, signals, decisions);
+    return compoundToFinding(entry.finding as CompoundFinding, decisions, researchRequests, memory);
+  return conflictToFinding(
+    entry.finding as ConflictFinding,
+    signals,
+    decisions,
+    researchRequests,
+    memory,
+  );
 }
 
 /**
@@ -167,14 +222,42 @@ function rankedEntryToFinding(
  * fallback text path: no AI involved, no Brain involved, just the same real
  * stories the Dashboard always showed.
  */
-function buildFindings(context: WavjorIntelligenceContext): IntelligenceFinding[] {
+function buildFindings(
+  context: WavjorIntelligenceContext,
+  memory: FindingMemoryMap,
+): IntelligenceFinding[] {
   if (context.brain) {
     const { brain } = context;
     return brain.ranked
       .filter((entry) => !entry.suppressed)
-      .map((entry) => rankedEntryToFinding(entry, context.signals, brain.decisions));
+      .map((entry) =>
+        rankedEntryToFinding(
+          entry,
+          context.signals,
+          brain.decisions,
+          brain.researchRequests,
+          memory,
+        ),
+      );
   }
-  return context.stories.map((story) => storyToFinding(story, []));
+  return context.stories.map((story) => storyToFinding(story, [], [], memory));
+}
+
+/** Additive-only memory badges — small uppercase chips reusing the row's existing typography scale, never a new layout element. */
+function MemoryBadgeChips({ memory }: { memory: IntelligenceFindingMemory }) {
+  if (memory.badges.length === 0) return null;
+  return (
+    <span className="flex flex-wrap items-center gap-1">
+      {memory.badges.map((badge) => (
+        <span
+          key={badge}
+          className="text-muted-foreground/70 border-border/40 rounded-full border px-1.5 py-0.5 text-[9px] font-semibold tracking-[0.1em] uppercase"
+        >
+          {memoryBadgeLabel(badge)}
+        </span>
+      ))}
+    </span>
+  );
 }
 
 function SignalRow({
@@ -187,12 +270,16 @@ function SignalRow({
   onSelect: (finding: IntelligenceFinding) => void;
 }) {
   const Icon = KIND_ICON[finding.kind];
+  // A view-only prominence fade for a repeated, unchanged finding — never
+  // full transparency (`suppression.ts`'s own `MAX_SUPPRESSION_LEVEL` cap),
+  // and never a visibility toggle: the row is always present and clickable.
+  const rowOpacity = 1 - finding.memory.prominence;
 
   return (
     <button
       type="button"
       onClick={() => onSelect(finding)}
-      style={{ animationDelay: `${index * 90}ms` }}
+      style={{ animationDelay: `${index * 90}ms`, opacity: rowOpacity }}
       className="group animate-in fade-in slide-in-from-bottom-1 border-border/40 -mx-3 grid grid-cols-[auto_1fr_auto] items-start gap-4 rounded-xl border-b px-3 py-5 text-left duration-500 last:border-b-0 hover:bg-white/[0.025] focus-visible:bg-white/[0.025] focus-visible:outline-none"
     >
       <span className="text-muted-foreground/50 pt-1 text-xs font-semibold tabular-nums">
@@ -207,6 +294,15 @@ function SignalRow({
         >
           <Icon className="size-3" aria-hidden="true" />
           {KIND_LABEL[finding.kind]}
+          {finding.researchEligible && (
+            <span
+              title="Research available for this finding"
+              className="text-intelligence/70 ml-1 inline-flex items-center gap-1 normal-case"
+            >
+              <FlaskConical className="size-3" aria-hidden="true" />
+            </span>
+          )}
+          <MemoryBadgeChips memory={finding.memory} />
         </span>
         <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
           <span className="text-foreground text-base font-semibold">{finding.description}</span>
@@ -265,7 +361,7 @@ export function IntelligenceSurface({ className }: { className?: string } = {}) 
       if ("error" in result) {
         setHasError(true);
       } else {
-        setFindings(buildFindings(result.context));
+        setFindings(buildFindings(result.context, result.memory));
         setHasError(false);
       }
       setIsLoading(false);

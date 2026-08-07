@@ -217,6 +217,43 @@ export type BrainFindingExplainInput = {
 };
 
 /**
+ * Research Engine (Phase 2C.3) AI Research Presenter input — mirrors
+ * `BrainFindingExplainInput`'s own "self-contained leaf shape" doc comment:
+ * deliberately NOT importing `ResearchResult`/`Contradiction`/
+ * `ResearchHypothesis` from `features/research-engine/types.ts`, so this
+ * module stays a leaf layer the Research Engine depends on, never the
+ * reverse. A caller (the intelligence detail drawer) builds this from an
+ * already-computed `ResearchResult` it already has — this type carries no
+ * evidence item, no raw connector payload, no evidence id — only the
+ * compressed counts/prose/labels a presenter needs to produce readable
+ * prose, exactly the "pass only compressed structured summaries, never the
+ * full evidence store" discipline the Research Engine integration requires.
+ */
+export type ResearchExplainContradictionSummary = {
+  kind: string;
+  description: string;
+};
+
+export type ResearchExplainHypothesisSummary = {
+  statement: string;
+  status: string;
+  confidence: number;
+};
+
+export type ResearchExplainInput = {
+  question: string;
+  status: "COMPLETED" | "PARTIAL" | "INSUFFICIENT_EVIDENCE" | "CONFLICTING_EVIDENCE" | "FAILED";
+  /** The Research Engine's own deterministic, template-built prose (`ResearchResult.evidenceSummary`) — never re-derived here, only explained further. */
+  evidenceSummary: string;
+  confidenceTier: "HIGH" | "MODERATE" | "LOW" | "INSUFFICIENT";
+  sourceCount: number;
+  independentSourceCount: number;
+  contradictions: ResearchExplainContradictionSummary[];
+  hypotheses: ResearchExplainHypothesisSummary[];
+  missingEvidenceTypes: string[];
+};
+
+/**
  * UI never calls a provider directly — only `features/ai-analysis/service.ts`
  * does, so swapping which provider is active (`AI_PROVIDER` env var) never
  * touches a single component.
@@ -269,6 +306,21 @@ export interface AiProvider {
    * never output a BUY/SELL/STRONG_BUY/STRONG_SELL instruction.
    */
   explainBrainFinding(input: BrainFindingExplainInput): Promise<AiExplanation>;
+  /**
+   * Research Engine (Phase 2C.3) AI Research Presenter — explains ONE
+   * already-computed `ResearchResult`, reusing `AiExplanation` as its return
+   * type (prose only, same no-new-fact discipline as
+   * `explainIntelligenceStory`/`explainBrainFinding`). This is the ONLY
+   * legitimate way an AI model touches a research result: it may only ever
+   * produce prose alongside the deterministic result, never a replacement
+   * for any of `status`/`confidence`/`sourceCount`/`independentSourceCount`/
+   * `contradictions`/`hypotheses` — those remain exactly what the Research
+   * Engine computed, always rendered from the real `ResearchResult`, never
+   * from this method's output. A real implementation must never invent a
+   * number, a source, a causal claim, or a BUY/SELL/STRONG_BUY/STRONG_SELL
+   * instruction beyond what `input` already states.
+   */
+  explainResearchResult(input: ResearchExplainInput): Promise<AiExplanation>;
 }
 
 /**
@@ -378,6 +430,32 @@ export type PersonalContextNextConsideration = {
   rationale: string;
 };
 
+/**
+ * Phase 2C.3 — a compressed summary of ONE already-completed Research
+ * Engine result (`features/research-engine/types.ts`'s `ResearchResult`),
+ * deliberately not that type itself: no evidence item, no evidence id, no
+ * raw connector payload — the "compressed structured summaries only, never
+ * the full evidence store" discipline the Research Engine integration
+ * requires. Populated by `intelligence-engine/service.ts`'s
+ * `buildIntelligenceContextSummaries()` from whatever the Research Engine's
+ * own cache (`research-engine/service.ts`'s `peekCachedResearchResult()`)
+ * already has for a `researchRequired` finding — this NEVER starts a new
+ * research run itself (no second research pipeline; research is only ever
+ * started by an explicit user action elsewhere, `startResearchForFindingAction()`).
+ * A finding with no cached result yet simply has no entry here.
+ */
+export type PersonalContextResearchFinding = {
+  findingId: string;
+  question: string;
+  status: "COMPLETED" | "PARTIAL" | "INSUFFICIENT_EVIDENCE" | "CONFLICTING_EVIDENCE" | "FAILED";
+  confidenceTier: "HIGH" | "MODERATE" | "LOW" | "INSUFFICIENT";
+  evidenceSummary: string;
+  sourceCount: number;
+  independentSourceCount: number;
+  contradictionCount: number;
+  hypothesisCount: number;
+};
+
 export type PersonalContextNewsItem = {
   symbol: string;
   headline: string;
@@ -422,5 +500,19 @@ export type PersonalIntelligenceContext = {
   brainFindings?: PersonalContextBrainFinding[];
   /** The Brain's own single selected Next Consideration, compressed — `null` when the Brain ran but found nothing to consider at all (an empty `ranked` set), `undefined` when the Brain didn't run. Both are honest "nothing here" states, never conflated with a real candidate. */
   nextConsideration?: PersonalContextNextConsideration | null;
+  /** Phase 2C.3 — compressed Research Engine results already cached for this user's eligible findings, see `PersonalContextResearchFinding`'s own doc comment. Optional/absent when the Brain didn't run, or empty when the Brain ran but nothing has been researched yet — never a reason to block the rest of the context, and never itself a trigger for a new research run. */
+  researchFindings?: PersonalContextResearchFinding[];
+  /**
+   * Phase 3C Sprint 2 — bounded, deterministic sentences from the Memory
+   * Engine's own `CompressedMemoryContext` (`features/memory-engine/
+   * context.ts`'s `compressMemoryContext()`), e.g. "This has appeared 3
+   * times recently (worsening)." or "Related research already exists."
+   * Deliberately plain strings, never a `MemoryRecord`/subjectKey/internal
+   * id — this is the only Memory Engine data an `AiProvider` (or the
+   * deterministic provider's own template answers) is ever handed.
+   * Optional/absent when the Memory Engine read failed or found nothing;
+   * never a reason to block the rest of the context.
+   */
+  memoryContext?: string[];
   generatedAt: string;
 };

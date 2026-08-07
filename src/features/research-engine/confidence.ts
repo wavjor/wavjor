@@ -80,7 +80,8 @@ function computeScore(factors: AdvancedConfidenceFactors): number {
   score += Math.min(factors.independentSourceCount, 5) * 8; // up to 40
   score += factors.primaryEvidenceCount > 0 ? 15 : 0;
   score += (factors.averageQualityScore / 100) * 25; // up to 25
-  const verifiableTotal = factors.verifiedCount + factors.unverifiedCount + factors.failedVerificationCount;
+  const verifiableTotal =
+    factors.verifiedCount + factors.unverifiedCount + factors.failedVerificationCount;
   const verifiedRatio = verifiableTotal > 0 ? factors.verifiedCount / verifiableTotal : 0;
   score += verifiedRatio * 15; // up to 15
   score -= factors.missingRequiredEvidenceCount * 10;
@@ -117,7 +118,9 @@ export function computeAdvancedResearchConfidence(input: {
   verificationResults?: VerificationResult[];
   families?: EvidenceFamily[];
 }): AdvancedResearchConfidence {
-  const evidentiary = input.evidence.filter((item) => isEvidentiaryProvenance(item.provenanceStatus));
+  const evidentiary = input.evidence.filter((item) =>
+    isEvidentiaryProvenance(item.provenanceStatus),
+  );
 
   if (evidentiary.length === 0) {
     return {
@@ -136,7 +139,10 @@ export function computeAdvancedResearchConfidence(input: {
     };
   }
 
-  const { verified, unverified, failed } = countByVerificationStatus(evidentiary, input.verificationResults);
+  const { verified, unverified, failed } = countByVerificationStatus(
+    evidentiary,
+    input.verificationResults,
+  );
 
   const factors: AdvancedConfidenceFactors = {
     evidenceCount: evidentiary.length,
@@ -146,7 +152,10 @@ export function computeAdvancedResearchConfidence(input: {
     verifiedCount: verified,
     unverifiedCount: unverified,
     failedVerificationCount: failed,
-    missingRequiredEvidenceCount: countMissingRequiredEvidence(evidentiary, input.requiredEvidenceTypes),
+    missingRequiredEvidenceCount: countMissingRequiredEvidence(
+      evidentiary,
+      input.requiredEvidenceTypes,
+    ),
   };
 
   const score = computeScore(factors);

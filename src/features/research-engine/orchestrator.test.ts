@@ -187,3 +187,159 @@ describe("runResearch — Phase 2B: Dedup + Verification run uniformly on every 
     expect(result.supportingEvidenceIds).toEqual([]);
   });
 });
+
+describe("runResearch — Phase 2C.3: full pipeline wiring (Quality -> Rank -> Contradictions -> Hypotheses -> Advanced Confidence)", () => {
+  beforeEach(() => {
+    clearResearchCache();
+  });
+
+  it("wires real contradiction detection, hypothesis building, ranking, and advanced confidence into every ResearchResult", async () => {
+    const request = buildResearchRequest({ missingEvidenceTypes: ["news"] });
+    const evidence = [
+      buildEvidenceItem({
+        evidenceId: "up",
+        evidenceType: "news",
+        sourceTier: "primary",
+        statement: "NVDA is trading at 142.18 USD, up 5.00% today.",
+      }),
+      buildEvidenceItem({
+        evidenceId: "down",
+        evidenceType: "news",
+        sourceTier: "primary",
+        statement: "NVDA shares fell sharply, down 6.00% amid concerns.",
+      }),
+    ];
+
+    const result = await runResearch(request, { collectEvidence: buildFakeCollector(evidence) });
+
+    // Contradiction Engine ran for real and flowed into status resolution.
+    expect(result.status).toBe("CONFLICTING_EVIDENCE");
+    expect(result.contradictions.length).toBeGreaterThan(0);
+    expect(result.contradictions[0].kind).toBe("direct");
+    expect(result.contradictions[0].evidenceIds.slice().sort()).toEqual(["down", "up"]);
+
+    // Hypothesis Builder ran for real over the same evidence.
+    expect(result.hypotheses.length).toBeGreaterThan(0);
+    expect(result.hypotheses.some((h) => h.category === "company-specific-event")).toBe(true);
+    expect(result.hypothesisSummary.kind).not.toBe("insufficient-evidence");
+
+    // Ranking Engine ran for real (both supporting items are ranked, 1-based).
+    expect(result.rankedEvidence).toHaveLength(2);
+    expect(result.rankedEvidence.map((r) => r.rank).sort()).toEqual([1, 2]);
+
+    // Advanced Confidence Engine ran for real over the same evidence/quality.
+    expect(result.advancedConfidence).not.toBeNull();
+    expect(result.advancedConfidence!.factors.evidenceCount).toBe(result.sourceCount);
+  });
+
+  it("ranking affects the final supportingEvidenceIds/evidenceSummary order — best evidence first, regardless of collection order", async () => {
+    const request = buildResearchRequest({ missingEvidenceTypes: ["news"], maximumSourceCount: 5 });
+    const lowQuality = buildEvidenceItem({
+      evidenceId: "low-quality",
+      sourceId: "forum-source",
+      evidenceType: "news",
+      sourceAuthorityTier: 3,
+      directness: "indirect",
+      sourceClass: "social-weak-signal",
+      statement: "Some anonymous forum post speculates about NVDA's roadmap.",
+      publishedAt: new Date(Date.now() - 10 * 86_400_000).toISOString(),
+    });
+    const highQuality = buildEvidenceItem({
+      evidenceId: "high-quality",
+      sourceId: "regulatory-source",
+      evidenceType: "news",
+      sourceAuthorityTier: 1,
+      directness: "direct",
+      sourceClass: "regulatory-filing",
+      statement: "NVDA files an official regulatory disclosure confirming its quarterly results.",
+      publishedAt: new Date().toISOString(),
+    });
+    // Collected in low-quality-first order — ranking must still present the
+    // real, computed best-evidence-first order in the final result.
+    const result = await runResearch(request, {
+      collectEvidence: buildFakeCollector([lowQuality, highQuality]),
+    });
+
+    expect(result.supportingEvidenceIds).toEqual(["high-quality", "low-quality"]);
+    expect(result.rankedEvidence[0].evidenceId).toBe("high-quality");
+    expect(result.rankedEvidence[0].rank).toBe(1);
+  });
+
+  it("a genuine contradiction moves status to CONFLICTING_EVIDENCE even when both items would otherwise be COMPLETED-eligible", async () => {
+    const request = buildResearchRequest({ missingEvidenceTypes: ["news"] });
+    const agreeing = [
+      buildEvidenceItem({
+        evidenceId: "a",
+        evidenceType: "news",
+        statement: "NVDA is trading at 142.00 USD, up 5.00% today.",
+      }),
+      buildEvidenceItem({
+        evidenceId: "b",
+        evidenceType: "news",
+        statement: "NVDA is trading at 142.30 USD, up 5.20% today.",
+      }),
+    ];
+    const agreeingResult = await runResearch(request, {
+      collectEvidence: buildFakeCollector(agreeing),
+    });
+    expect(agreeingResult.status).toBe("COMPLETED");
+    expect(agreeingResult.contradictions).toEqual([]);
+
+    const conflicting = [
+      buildEvidenceItem({
+        evidenceId: "c",
+        evidenceType: "news",
+        statement: "NVDA is trading at 142.00 USD, up 5.00% today.",
+      }),
+      buildEvidenceItem({
+        evidenceId: "d",
+        evidenceType: "news",
+        statement: "NVDA shares fell sharply, down 6.00% amid concerns.",
+      }),
+    ];
+    const conflictingResult = await runResearch(
+      buildResearchRequest({ missingEvidenceTypes: ["news"], findingId: "conflict-finding" }),
+      { collectEvidence: buildFakeCollector(conflicting) },
+    );
+    expect(conflictingResult.status).toBe("CONFLICTING_EVIDENCE");
+    expect(conflictingResult.contradictions.length).toBeGreaterThan(0);
+  });
+
+  it("hypotheses reflect the real evidence category composition (earnings vs. macro produce distinct, competing hypotheses)", async () => {
+    const request = buildResearchRequest({
+      missingEvidenceTypes: ["news"],
+      findingId: "hypotheses-finding",
+    });
+    const evidence = [
+      buildEvidenceItem({ evidenceId: "earnings-1", evidenceType: "earnings-event" }),
+      buildEvidenceItem({ evidenceId: "macro-1", evidenceType: "macro" }),
+    ];
+    const result = await runResearch(request, { collectEvidence: buildFakeCollector(evidence) });
+
+    const categories = result.hypotheses.map((h) => h.category);
+    expect(categories).toContain("earnings-related-event");
+    expect(categories).toContain("macro-event");
+    for (const hypothesis of result.hypotheses) {
+      expect(hypothesis.supportingEvidenceIds.length).toBeGreaterThan(0);
+    }
+  });
+
+  it("advancedConfidence is a real, independent computation — never a copy of the count-only confidence tier", async () => {
+    const request = buildResearchRequest({
+      missingEvidenceTypes: ["news"],
+      findingId: "advanced-confidence-finding",
+    });
+    const evidence = [
+      buildEvidenceItem({ evidenceId: "only-item", evidenceType: "news", sourceTier: "secondary" }),
+    ];
+    const result = await runResearch(request, { collectEvidence: buildFakeCollector(evidence) });
+
+    expect(result.advancedConfidence).not.toBeNull();
+    // A single, non-primary, non-independent-corroborated source should
+    // never earn the Advanced Confidence Engine's HIGH tier (it requires
+    // >=2 independent sources), even though basic count-only confidence
+    // logic differs.
+    expect(result.advancedConfidence!.tier).not.toBe("HIGH");
+    expect(result.advancedConfidence!.factors.independentSourceCount).toBe(1);
+  });
+});

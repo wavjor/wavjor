@@ -129,14 +129,30 @@ describe("detectContradictions", () => {
   });
 
   it("never flags evidence about different entities, even with directly opposing claims", () => {
-    const a = buildEvidenceItem({ evidenceId: "a", entityRefs: NVDA, statement: "NVDA up 5.00% today." });
-    const b = buildEvidenceItem({ evidenceId: "b", entityRefs: AAPL, statement: "AAPL down 5.00% today." });
+    const a = buildEvidenceItem({
+      evidenceId: "a",
+      entityRefs: NVDA,
+      statement: "NVDA up 5.00% today.",
+    });
+    const b = buildEvidenceItem({
+      evidenceId: "b",
+      entityRefs: AAPL,
+      statement: "AAPL down 5.00% today.",
+    });
     expect(detectContradictions([a, b])).toEqual([]);
   });
 
   it("duplicate-family protection: two members of the same EvidenceFamily never contradict each other", () => {
-    const a = buildEvidenceItem({ evidenceId: "a", entityRefs: NVDA, statement: "NVDA up 5.00% today." });
-    const b = buildEvidenceItem({ evidenceId: "b", entityRefs: NVDA, statement: "NVDA down 6.00% today." });
+    const a = buildEvidenceItem({
+      evidenceId: "a",
+      entityRefs: NVDA,
+      statement: "NVDA up 5.00% today.",
+    });
+    const b = buildEvidenceItem({
+      evidenceId: "b",
+      entityRefs: NVDA,
+      statement: "NVDA down 6.00% today.",
+    });
     const families = [
       {
         familyId: "family:a",
@@ -151,39 +167,83 @@ describe("detectContradictions", () => {
   });
 
   it("never runs a contradiction check against non-evidentiary (MOCK/FALLBACK) evidence", () => {
-    const real = buildEvidenceItem({ evidenceId: "real", entityRefs: NVDA, statement: "NVDA up 5.00% today.", provenanceStatus: "LIVE" });
-    const mock = buildEvidenceItem({ evidenceId: "mock", entityRefs: NVDA, statement: "NVDA down 6.00% today.", provenanceStatus: "MOCK" });
+    const real = buildEvidenceItem({
+      evidenceId: "real",
+      entityRefs: NVDA,
+      statement: "NVDA up 5.00% today.",
+      provenanceStatus: "LIVE",
+    });
+    const mock = buildEvidenceItem({
+      evidenceId: "mock",
+      entityRefs: NVDA,
+      statement: "NVDA down 6.00% today.",
+      provenanceStatus: "MOCK",
+    });
     expect(detectContradictions([real, mock])).toEqual([]);
   });
 
   it("preserves both sides — evidenceIds references both real items, description states both statements, and neither is declared correct", () => {
-    const a = buildEvidenceItem({ evidenceId: "a", entityRefs: NVDA, statement: "NVDA up 5.00% today." });
-    const b = buildEvidenceItem({ evidenceId: "b", entityRefs: NVDA, statement: "NVDA down 6.00% today." });
+    const a = buildEvidenceItem({
+      evidenceId: "a",
+      entityRefs: NVDA,
+      statement: "NVDA up 5.00% today.",
+    });
+    const b = buildEvidenceItem({
+      evidenceId: "b",
+      entityRefs: NVDA,
+      statement: "NVDA down 6.00% today.",
+    });
     const [contradiction] = detectContradictions([a, b]);
     expect(contradiction.evidenceIds).toContain("a");
     expect(contradiction.evidenceIds).toContain("b");
     expect(contradiction.description).toContain("NVDA up 5.00% today.");
     expect(contradiction.description).toContain("NVDA down 6.00% today.");
-    expect(contradiction.description.toLowerCase()).not.toMatch(/is correct|is right|is true|the winner/);
+    expect(contradiction.description.toLowerCase()).not.toMatch(
+      /is correct|is right|is true|the winner/,
+    );
   });
 
   it("produces deterministic, stable contradictionIds regardless of input pair order", () => {
-    const a = buildEvidenceItem({ evidenceId: "a", entityRefs: NVDA, statement: "NVDA up 5.00% today." });
-    const b = buildEvidenceItem({ evidenceId: "b", entityRefs: NVDA, statement: "NVDA down 6.00% today." });
+    const a = buildEvidenceItem({
+      evidenceId: "a",
+      entityRefs: NVDA,
+      statement: "NVDA up 5.00% today.",
+    });
+    const b = buildEvidenceItem({
+      evidenceId: "b",
+      entityRefs: NVDA,
+      statement: "NVDA down 6.00% today.",
+    });
     const [first] = detectContradictions([a, b]);
     const [second] = detectContradictions([b, a]);
     expect(first.contradictionId).toBe(second.contradictionId);
   });
 
   it("is fully deterministic — the same input always produces the same output", () => {
-    const a = buildEvidenceItem({ evidenceId: "a", entityRefs: NVDA, statement: "NVDA up 5.00% today." });
-    const b = buildEvidenceItem({ evidenceId: "b", entityRefs: NVDA, statement: "NVDA down 6.00% today." });
+    const a = buildEvidenceItem({
+      evidenceId: "a",
+      entityRefs: NVDA,
+      statement: "NVDA up 5.00% today.",
+    });
+    const b = buildEvidenceItem({
+      evidenceId: "b",
+      entityRefs: NVDA,
+      statement: "NVDA down 6.00% today.",
+    });
     expect(detectContradictions([a, b])).toEqual(detectContradictions([a, b]));
   });
 
   it("references only real, already-collected EvidenceItem ids — never a fabricated id", () => {
-    const a = buildEvidenceItem({ evidenceId: "a", entityRefs: NVDA, statement: "NVDA up 5.00% today." });
-    const b = buildEvidenceItem({ evidenceId: "b", entityRefs: NVDA, statement: "NVDA down 6.00% today." });
+    const a = buildEvidenceItem({
+      evidenceId: "a",
+      entityRefs: NVDA,
+      statement: "NVDA up 5.00% today.",
+    });
+    const b = buildEvidenceItem({
+      evidenceId: "b",
+      entityRefs: NVDA,
+      statement: "NVDA down 6.00% today.",
+    });
     const realIds = new Set([a.evidenceId, b.evidenceId]);
     for (const contradiction of detectContradictions([a, b])) {
       for (const id of contradiction.evidenceIds) {

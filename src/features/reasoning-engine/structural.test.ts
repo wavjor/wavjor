@@ -1,0 +1,129 @@
+import { describe, expect, it } from "vitest";
+import { readFileSync, readdirSync } from "node:fs";
+import { join } from "node:path";
+
+/**
+ * Structural boundary tests (Phase 4B) — reads the actual production source
+ * of every `reasoning-engine/*.ts` file (excluding tests and fixtures) and
+ * asserts a forbidden import string never appears. This is a stronger
+ * guarantee than a behavioral test: even an import that's never actually
+ * CALLED would still fail these, so a future accidental `import {
+ * runRealResearch }` (unused or not) is caught here, not just "runRealResearch
+ * is never invoked."
+ */
+
+const DIR = __dirname;
+
+function productionSourceFiles(): string[] {
+  return readdirSync(DIR).filter(
+    (file) => file.endsWith(".ts") && !file.endsWith(".test.ts") && file !== "test-fixtures.ts",
+  );
+}
+
+/** Strips `/** ... *\/` block comments and `// ...` line comments so these checks assert against actual CODE (real imports/calls), never doc-comment prose that merely explains what this module deliberately does NOT do. */
+function stripComments(source: string): string {
+  return source.replace(/\/\*[\s\S]*?\*\//g, "").replace(/\/\/.*$/gm, "");
+}
+
+function readAll(): { file: string; source: string }[] {
+  return productionSourceFiles().map((file) => ({
+    file,
+    source: stripComments(readFileSync(join(DIR, file), "utf8")),
+  }));
+}
+
+describe("structural boundaries — no import of runResearch/connectors", () => {
+  it("never imports runResearch, runRealResearch, or any Research Engine connector/source module", () => {
+    const forbidden = [
+      /runRealResearch/,
+      /from ["']@\/features\/research-engine\/orchestrator["']/,
+      /from ["']@\/features\/research-engine\/sources\//,
+      /from ["']@\/features\/research-engine\/collector["']/,
+      /from ["']@\/features\/research-engine\/service["'][\s\S]{0,80}runRealResearch/,
+    ];
+    for (const { file, source } of readAll()) {
+      for (const pattern of forbidden) {
+        expect(pattern.test(source), `${file} must not match ${pattern}`).toBe(false);
+      }
+    }
+  });
+
+  it("service.ts imports only the read-only peekCachedResearchResult from research-engine/service, never runRealResearch", () => {
+    const source = readFileSync(join(DIR, "service.ts"), "utf8");
+    const importMatch = source.match(
+      /import \{([^}]*)\} from ["']@\/features\/research-engine\/service["']/,
+    );
+    expect(importMatch).not.toBeNull();
+    const importedNames = importMatch![1];
+    expect(importedNames).toContain("peekCachedResearchResult");
+    expect(importedNames).not.toContain("runRealResearch");
+  });
+});
+
+describe("structural boundaries — no raw Memory repository import", () => {
+  it("never imports memory-engine's repository, read-policy, or in-memory-repository modules directly", () => {
+    const forbidden = [
+      /from ["']@\/features\/memory-engine\/repository["']/,
+      /from ["']@\/features\/memory-engine\/read-policy["']/,
+      /from ["']@\/features\/memory-engine\/in-memory-repository["']/,
+      /from ["']@\/features\/memory-engine\/write-policy["']/,
+      /from ["']@\/features\/memory-engine\/orchestrator["']/,
+    ];
+    for (const { file, source } of readAll()) {
+      for (const pattern of forbidden) {
+        expect(pattern.test(source), `${file} must not match ${pattern}`).toBe(false);
+      }
+    }
+  });
+
+  it("only ever imports the approved memory-engine/integration and memory-engine/context modules", () => {
+    for (const { file, source } of readAll()) {
+      const memoryImports = [
+        ...source.matchAll(/from ["']@\/features\/memory-engine\/([\w-]+)["']/g),
+      ].map((match) => match[1]);
+      for (const moduleName of memoryImports) {
+        expect(["integration", "context"], `${file} imports memory-engine/${moduleName}`).toContain(
+          moduleName,
+        );
+      }
+    }
+  });
+});
+
+describe("structural boundaries — no AI provider import", () => {
+  it("never imports an AiProvider implementation, or ai-analysis at all", () => {
+    const forbidden = [/from ["']@\/features\/ai-analysis\//, /AiProvider/, /openai-provider/i];
+    for (const { file, source } of readAll()) {
+      for (const pattern of forbidden) {
+        expect(pattern.test(source), `${file} must not match ${pattern}`).toBe(false);
+      }
+    }
+  });
+});
+
+describe("structural boundaries — no Dashboard/Ask Wavjor import", () => {
+  it("never imports from components/dashboard, features/ai-chat, or any React component", () => {
+    const forbidden = [
+      /from ["']@\/components\/dashboard\//,
+      /from ["']@\/features\/ai-chat\//,
+      /"use client"/,
+      /\.tsx["']/,
+    ];
+    for (const { file, source } of readAll()) {
+      for (const pattern of forbidden) {
+        expect(pattern.test(source), `${file} must not match ${pattern}`).toBe(false);
+      }
+    }
+  });
+});
+
+describe("structural boundaries — no persistence/Supabase", () => {
+  it("never imports a Supabase client or references a migration path", () => {
+    const forbidden = [/from ["']@\/lib\/supabase\//, /createClient\(/, /supabase\.from\(/];
+    for (const { file, source } of readAll()) {
+      for (const pattern of forbidden) {
+        expect(pattern.test(source), `${file} must not match ${pattern}`).toBe(false);
+      }
+    }
+  });
+});

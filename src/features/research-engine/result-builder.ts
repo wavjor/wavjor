@@ -1,9 +1,11 @@
 import { isEvidentiaryProvenance } from "@/features/research-engine/types";
 import { summarizeHypotheses } from "@/features/intelligence-engine/brain/hypothesis-layer";
 import type {
+  AdvancedResearchConfidence,
   Contradiction,
   EvidenceFamily,
   EvidenceItem,
+  RankedEvidenceItem,
   ResearchConfidence,
   ResearchHypothesis,
   ResearchPlan,
@@ -81,7 +83,8 @@ function hasUnresolvedContradiction(
   const supportingIds = new Set(supportingEvidence.map((item) => item.evidenceId));
   return contradictions.some(
     (contradiction) =>
-      supportingIds.has(contradiction.evidenceIds[0]) && supportingIds.has(contradiction.evidenceIds[1]),
+      supportingIds.has(contradiction.evidenceIds[0]) &&
+      supportingIds.has(contradiction.evidenceIds[1]),
   );
 }
 
@@ -119,6 +122,31 @@ function selectSupportingEvidence(
   );
 }
 
+/**
+ * Phase 2C.3: when the Ranking Engine's output is supplied, supporting
+ * evidence is presented best-first instead of raw collection order —
+ * `evidenceSummary`/`supportingEvidenceIds` then reflect what the Ranking
+ * Engine actually decided was strongest, not an accident of connector
+ * fetch order. Items the ranking doesn't mention (shouldn't happen in
+ * practice, since ranking always runs over the same evidence set) sort
+ * last, then by `evidenceId`, so this never drops or reorders
+ * unpredictably. Omitted entirely (`undefined`/`[]`), this is a no-op —
+ * `supportingEvidence` keeps its original order, exactly Phase 2A-2C.2
+ * behavior.
+ */
+function orderByRank(
+  supportingEvidence: EvidenceItem[],
+  rankedEvidence: RankedEvidenceItem[] | undefined,
+): EvidenceItem[] {
+  if (!rankedEvidence || rankedEvidence.length === 0) return supportingEvidence;
+  const rankById = new Map(rankedEvidence.map((entry) => [entry.evidenceId, entry.rank]));
+  return [...supportingEvidence].sort((a, b) => {
+    const rankA = rankById.get(a.evidenceId) ?? Number.MAX_SAFE_INTEGER;
+    const rankB = rankById.get(b.evidenceId) ?? Number.MAX_SAFE_INTEGER;
+    return rankA !== rankB ? rankA - rankB : a.evidenceId.localeCompare(b.evidenceId);
+  });
+}
+
 function computeIndependentSourceCount(
   supportingEvidence: EvidenceItem[],
   families: EvidenceFamily[] | undefined,
@@ -152,6 +180,20 @@ function computeIndependentSourceCount(
  * `CONFLICTING_EVIDENCE`, and `hypothesisSummary` becomes the Intelligence
  * Brain's own `summarizeHypotheses([])` — `{ kind: "insufficient-evidence" }`
  * — so every Phase 2A/2B/2C.1 call site is unaffected.
+ *
+ * Phase 2C.3 adds `rankedEvidence`/`advancedConfidence`, same
+ * additive-optional discipline: omitted, `rankedEvidence` defaults to `[]`
+ * and supporting evidence keeps its original collection order (no reorder),
+ * `advancedConfidence` defaults to `null` — every existing Phase
+ * 2A/2B/2C.1/2C.2 call site is unaffected. The existing count-only
+ * `confidence` field is never replaced by `advancedConfidence`; both are
+ * always present so nothing downstream that already reads `confidence`
+ * needs to change.
+ *
+ * Phase 4B.1 adds `evidence`/`evidenceFamilies` to the returned
+ * `ResearchResult` — always derived from `supportingEvidence`/`families`
+ * already computed above, never a new collection or verification pass. No
+ * call site needs to change: these are pure additions to the return shape.
  */
 export function buildResearchResult(input: {
   plan: ResearchPlan;
@@ -162,12 +204,19 @@ export function buildResearchResult(input: {
   verificationResults?: VerificationResult[];
   contradictions?: Contradiction[];
   hypotheses?: ResearchHypothesis[];
+  rankedEvidence?: RankedEvidenceItem[];
+  advancedConfidence?: AdvancedResearchConfidence;
 }): ResearchResult {
   const { plan, evidence, budgetExhausted, durationMs, families, verificationResults } = input;
   const contradictions = input.contradictions ?? [];
   const hypotheses = input.hypotheses ?? [];
+  const rankedEvidence = input.rankedEvidence ?? [];
+  const advancedConfidence = input.advancedConfidence ?? null;
 
-  const supportingEvidence = selectSupportingEvidence(evidence, verificationResults);
+  const supportingEvidence = orderByRank(
+    selectSupportingEvidence(evidence, verificationResults),
+    input.rankedEvidence,
+  );
   const missing = findMissingEvidenceTypes(plan.requiredEvidenceTypes, supportingEvidence);
   const confidence = computeResearchConfidence(supportingEvidence);
   const status = resolveStatus(supportingEvidence, missing, budgetExhausted, contradictions);
@@ -184,9 +233,19 @@ export function buildResearchResult(input: {
     confidence,
     sourceCount: supportingEvidence.length,
     independentSourceCount,
+    // Phase 4B.1: the same real, already-verified evidence/family data this
+    // function used internally above — never recollected, never
+    // reverified, and never the excluded non-evidentiary items. Empty
+    // exactly when `supportingEvidence` is (status `INSUFFICIENT_EVIDENCE`),
+    // so a consumer never has to separately check status before trusting
+    // these arrays are honest.
+    evidence: supportingEvidence,
+    evidenceFamilies: supportingEvidence.length > 0 ? (families ?? []) : [],
     contradictions,
     hypotheses,
     hypothesisSummary: summarizeHypotheses(hypotheses),
+    rankedEvidence,
+    advancedConfidence,
     generatedAt: new Date().toISOString(),
     expiresAt: plan.expiresAt,
     cacheFingerprint: plan.cacheFingerprint,
@@ -232,9 +291,13 @@ export function buildFailedResearchResult(input: {
     },
     sourceCount: 0,
     independentSourceCount: 0,
+    evidence: [],
+    evidenceFamilies: [],
     contradictions: [],
     hypotheses: [],
     hypothesisSummary: { kind: "insufficient-evidence" },
+    rankedEvidence: [],
+    advancedConfidence: null,
     generatedAt: new Date().toISOString(),
     expiresAt: plan.expiresAt,
     cacheFingerprint: plan.cacheFingerprint,

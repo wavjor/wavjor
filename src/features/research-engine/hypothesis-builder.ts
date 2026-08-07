@@ -8,7 +8,10 @@ import type {
   ResearchHypothesisCategory,
   VerificationResult,
 } from "@/features/research-engine/types";
-import type { HypothesisStatus, MissingEvidenceType } from "@/features/intelligence-engine/brain/types";
+import type {
+  HypothesisStatus,
+  MissingEvidenceType,
+} from "@/features/intelligence-engine/brain/types";
 
 function clamp(value: number, min = 0, max = 100): number {
   return Math.min(max, Math.max(min, value));
@@ -69,7 +72,10 @@ function conflictingIdsFor(groupIds: Set<string>, contradictions: Contradiction[
   return Array.from(conflicting).sort();
 }
 
-function averageRankScoreFor(groupEvidence: EvidenceItem[], rankedEvidence: RankedEvidenceItem[] | undefined): number {
+function averageRankScoreFor(
+  groupEvidence: EvidenceItem[],
+  rankedEvidence: RankedEvidenceItem[] | undefined,
+): number {
   if (!rankedEvidence) return 50;
   const byId = new Map(rankedEvidence.map((entry) => [entry.evidenceId, entry]));
   const scores = groupEvidence.map((item) => byId.get(item.evidenceId)?.score ?? 50);
@@ -82,7 +88,9 @@ function verifiedRatioFor(
 ): number {
   if (!verificationResults || groupEvidence.length === 0) return 0.5; // unknown -> neutral
   const byId = new Map(verificationResults.map((result) => [result.evidenceId, result]));
-  const verifiedCount = groupEvidence.filter((item) => byId.get(item.evidenceId)?.overallStatus === "verified").length;
+  const verifiedCount = groupEvidence.filter(
+    (item) => byId.get(item.evidenceId)?.overallStatus === "verified",
+  ).length;
   return verifiedCount / groupEvidence.length;
 }
 
@@ -113,7 +121,10 @@ function resolveHypothesisStatus(
   return "WEAKENED";
 }
 
-function buildStatement(category: ResearchHypothesisCategory, groupEvidence: EvidenceItem[]): string {
+function buildStatement(
+  category: ResearchHypothesisCategory,
+  groupEvidence: EvidenceItem[],
+): string {
   return `${groupEvidence.length} real evidence item${groupEvidence.length === 1 ? "" : "s"} point to ${CATEGORY_LABEL[category]}.`;
 }
 
@@ -150,7 +161,9 @@ export function buildHypotheses(input: {
   now?: number;
 }): ResearchHypothesis[] {
   const now = input.now ?? Date.now();
-  const evidentiary = input.evidence.filter((item) => isEvidentiaryProvenance(item.provenanceStatus));
+  const evidentiary = input.evidence.filter((item) =>
+    isEvidentiaryProvenance(item.provenanceStatus),
+  );
   if (evidentiary.length === 0) return [];
 
   const groups = new Map<ResearchHypothesisCategory, EvidenceItem[]>();
@@ -161,7 +174,10 @@ export function buildHypotheses(input: {
     groups.set(category, list);
   }
 
-  const missingEvidenceTypes = computeMissingEvidenceTypes(evidentiary, input.requiredEvidenceTypes);
+  const missingEvidenceTypes = computeMissingEvidenceTypes(
+    evidentiary,
+    input.requiredEvidenceTypes,
+  );
   const contradictions = input.contradictions ?? [];
   const generatedAt = new Date(now).toISOString();
 
@@ -174,8 +190,16 @@ export function buildHypotheses(input: {
     const supportingEvidenceIds = groupEvidence.map((item) => item.evidenceId).sort();
     const groupIds = new Set(supportingEvidenceIds);
     const conflictingEvidenceIds = conflictingIdsFor(groupIds, contradictions);
-    const confidence = computeHypothesisConfidence(groupEvidence, input.verificationResults, input.rankedEvidence);
-    const status = resolveHypothesisStatus(confidence, supportingEvidenceIds.length, conflictingEvidenceIds.length);
+    const confidence = computeHypothesisConfidence(
+      groupEvidence,
+      input.verificationResults,
+      input.rankedEvidence,
+    );
+    const status = resolveHypothesisStatus(
+      confidence,
+      supportingEvidenceIds.length,
+      conflictingEvidenceIds.length,
+    );
 
     hypotheses.push({
       hypothesisId: `hypothesis:${category}:${hashString(supportingEvidenceIds.join(","))}`,
@@ -206,7 +230,8 @@ export function buildHypotheses(input: {
     hypotheses.push({
       hypothesisId: `hypothesis:unexplained-movement:${hashString(supportingEvidenceIds.join(","))}`,
       findingId: input.requestId,
-      statement: "No explanatory evidence (news, earnings, sector, or macro) was found for this movement.",
+      statement:
+        "No explanatory evidence (news, earnings, sector, or macro) was found for this movement.",
       supportingEvidenceIds,
       conflictingEvidenceIds: [],
       missingEvidenceTypes,

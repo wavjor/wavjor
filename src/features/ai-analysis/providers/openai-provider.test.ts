@@ -471,6 +471,75 @@ describe("openAiProvider.explainBrainFinding (Wavjor Intelligence Brain)", () =>
   });
 });
 
+describe("openAiProvider.explainResearchResult (Phase 2C.3 AI Research Presenter)", () => {
+  const originalEnv = { ...process.env };
+
+  beforeEach(() => {
+    vi.resetModules();
+    process.env = { ...originalEnv, OPENAI_API_KEY: "test-key" };
+  });
+
+  afterEach(() => {
+    process.env = { ...originalEnv };
+  });
+
+  const RESEARCH_INPUT = {
+    question: "What drove NVDA's move today?",
+    status: "CONFLICTING_EVIDENCE" as const,
+    evidenceSummary: "Collected 2 evidence items (1 primary) for: What drove NVDA's move today?",
+    confidenceTier: "MODERATE" as const,
+    sourceCount: 2,
+    independentSourceCount: 2,
+    contradictions: [{ kind: "direct", description: 'a states: "up 5%" — b states: "down 6%".' }],
+    hypotheses: [{ statement: "Earnings-related event.", status: "PROPOSED", confidence: 45 }],
+    missingEvidenceTypes: ["macro"],
+  };
+
+  it("sends the research result as its own read-only system message, keeping it separate from the trigger message, and maps the result", async () => {
+    let capturedBody: { messages: { role: string; content: string }[] } | null = null;
+    global.fetch = vi.fn(async (_url, init) => {
+      capturedBody = JSON.parse((init as RequestInit).body as string);
+      return {
+        ok: true,
+        json: async () => ({
+          choices: [
+            {
+              message: {
+                content: JSON.stringify({
+                  explanation: "Two sources disagree on NVDA's direction; neither is resolved.",
+                }),
+              },
+            },
+          ],
+        }),
+      } as Response;
+    }) as unknown as typeof fetch;
+
+    const { openAiProvider } = await import("@/features/ai-analysis/providers/openai-provider");
+    const result = await openAiProvider.explainResearchResult(RESEARCH_INPUT);
+
+    const dataMessage = capturedBody!.messages.find((m) =>
+      m.content.startsWith("RESEARCH RESULT ("),
+    );
+    expect(dataMessage).toBeDefined();
+    expect(dataMessage!.content).toContain(JSON.stringify(RESEARCH_INPUT));
+    expect(result.explanation).toBe(
+      "Two sources disagree on NVDA's direction; neither is resolved.",
+    );
+    expect(result.provider).toBe("openai");
+  });
+
+  it("throws when the model response fails schema validation — never silently returns a malformed explanation", async () => {
+    global.fetch = vi.fn(async () => ({
+      ok: true,
+      json: async () => ({ choices: [{ message: { content: JSON.stringify({}) } }] }),
+    })) as unknown as typeof fetch;
+
+    const { openAiProvider } = await import("@/features/ai-analysis/providers/openai-provider");
+    await expect(openAiProvider.explainResearchResult(RESEARCH_INPUT)).rejects.toThrow();
+  });
+});
+
 describe("openAiProvider.explainMetric (Phase 6)", () => {
   const originalEnv = { ...process.env };
 

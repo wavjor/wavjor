@@ -14,6 +14,7 @@ import type {
   IntelligenceStoryExplainInput,
   PersonalIntelligenceContext,
   PortfolioAnalysisInput,
+  ResearchExplainInput,
 } from "@/features/ai-analysis/types";
 import type { PersonalSummaryItem } from "@/features/personal-intelligence/types";
 
@@ -152,8 +153,16 @@ function answerIntelligenceIntent(context: PersonalIntelligenceContext): ChatInt
   const stories = context.intelligenceStories ?? [];
   const brainFindings = context.brainFindings ?? [];
   const nextConsideration = context.nextConsideration;
+  const researchFindings = context.researchFindings ?? [];
+  const memoryContext = context.memoryContext ?? [];
 
-  if (stories.length === 0 && brainFindings.length === 0 && !nextConsideration) {
+  if (
+    stories.length === 0 &&
+    brainFindings.length === 0 &&
+    !nextConsideration &&
+    researchFindings.length === 0 &&
+    memoryContext.length === 0
+  ) {
     return {
       points: ["Nothing from Wavjor Intelligence stands out enough to explain right now."],
       relatedAssets: [],
@@ -176,6 +185,20 @@ function answerIntelligenceIntent(context: PersonalIntelligenceContext): ChatInt
       `Worth considering next: ${nextConsideration.headline}. ${nextConsideration.rationale}`,
     );
   }
+  // Phase 2C.3 — already-cached Research Engine results only (never a
+  // reason to trigger a new research run from this read-only chat path).
+  points.push(
+    ...researchFindings
+      .slice(0, 2)
+      .map(
+        (finding) =>
+          `Research on "${finding.question}": ${finding.evidenceSummary} (${finding.status.toLowerCase().replace(/_/g, " ")}, ${finding.confidenceTier.toLowerCase()} confidence, ${finding.sourceCount} sources).`,
+      ),
+  );
+  // Phase 3C Sprint 2 — already-compressed, already-deterministic Memory
+  // Engine sentences (see `PersonalIntelligenceContext.memoryContext`'s own
+  // doc comment) — never re-derived here, only surfaced.
+  points.push(...memoryContext.slice(0, 2));
 
   return { points, relatedAssets: [], hasData: true };
 }
@@ -672,6 +695,63 @@ export const deterministicProvider: AiProvider = {
       evidenceLine.length > 0 ? `Based on: ${evidenceLine}.` : null,
     ]
       .filter((part): part is string => Boolean(part))
+      .join(" ");
+
+    return {
+      explanation,
+      generatedAt: new Date().toISOString(),
+      provider: "deterministic",
+      model: null,
+    };
+  },
+
+  /**
+   * Research Engine (Phase 2C.3) AI Research Presenter, deterministic side —
+   * same no-reasoning, state-the-real-facts-as-is approach as
+   * `explainBrainFinding` above. Every sentence is built only from fields
+   * already on `input`; nothing here adds a number, a source, or a causal
+   * claim `input` doesn't already state, and it never resolves a
+   * contradiction one way or the other. This is the required fallback (see
+   * `AiProvider.explainResearchResult`'s own doc comment) — fully functional
+   * on its own, never a degraded stub.
+   */
+  async explainResearchResult(input: ResearchExplainInput): Promise<AiExplanation> {
+    const statusSentence: Record<ResearchExplainInput["status"], string> = {
+      COMPLETED: "Research on this finished with full supporting evidence.",
+      PARTIAL: "Research on this turned up some supporting evidence, but coverage is incomplete.",
+      INSUFFICIENT_EVIDENCE:
+        "Research on this did not turn up enough evidence to draw a conclusion.",
+      CONFLICTING_EVIDENCE:
+        "Research on this turned up a real, unresolved disagreement between sources.",
+      FAILED: "Research on this could not be completed.",
+    };
+
+    const sourceLine = `${input.sourceCount} source${input.sourceCount === 1 ? "" : "s"} support this (${input.independentSourceCount} independent).`;
+
+    const contradictionLines = input.contradictions.map(
+      (contradiction) =>
+        `A ${contradiction.kind} disagreement was found: ${contradiction.description}`,
+    );
+
+    const hypothesisLines = input.hypotheses.map(
+      (hypothesis) =>
+        `${hypothesis.statement} (${hypothesis.status}, ${hypothesis.confidence}/100 confidence).`,
+    );
+
+    const missingLine =
+      input.missingEvidenceTypes.length > 0
+        ? `Still missing: ${input.missingEvidenceTypes.join(", ")}.`
+        : null;
+
+    const explanation = [
+      statusSentence[input.status],
+      input.evidenceSummary,
+      sourceLine,
+      ...contradictionLines,
+      ...hypothesisLines,
+      missingLine,
+    ]
+      .filter((part): part is string => Boolean(part && part.trim().length > 0))
       .join(" ");
 
     return {

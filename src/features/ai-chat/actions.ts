@@ -12,6 +12,7 @@ import {
   getServerPersonalSummaryInput,
 } from "@/features/personal-intelligence/service";
 import { buildIntelligenceContextSummaries } from "@/features/intelligence-engine/service";
+import { getCompressedMemoryForUser } from "@/features/memory-engine/integration";
 import { chatPersonalIntelligenceAction } from "@/features/ai-analysis/actions";
 import type {
   AiChatConversation,
@@ -212,11 +213,18 @@ export async function sendChatMessageAction(input: {
     if (!personalContextInput) {
       throw new Error("Couldn't load your portfolio/watchlist data.");
     }
-    const [baseContext, intelligenceSummaries] = await Promise.all([
+    const [baseContext, intelligenceSummaries, compressedMemory] = await Promise.all([
       getPersonalIntelligenceContext(personalContextInput),
       buildIntelligenceContextSummaries(personalContextInput),
+      // Phase 3C Sprint 2 — never throws (see `getCompressedMemoryForUser`'s
+      // own doc comment), so a Memory Engine failure never blocks Ask Wavjor.
+      getCompressedMemoryForUser(user.id, new Date().toISOString()),
     ]);
-    const context = { ...baseContext, ...intelligenceSummaries };
+    const context = {
+      ...baseContext,
+      ...intelligenceSummaries,
+      memoryContext: compressedMemory.facts.map((fact) => fact.text),
+    };
     const chatResult = await chatPersonalIntelligenceAction(context, parsed.data.content);
     if ("error" in chatResult) {
       throw new Error(chatResult.error);

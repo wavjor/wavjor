@@ -5,6 +5,8 @@ import { newsConnector } from "@/features/research-engine/sources/connectors/new
 import { collectEvidenceFromConnectors } from "@/features/research-engine/collector";
 import { normalizeCandidates } from "@/features/research-engine/normalizer";
 import { runResearch } from "@/features/research-engine/orchestrator";
+import { buildResearchPlan } from "@/features/research-engine/planner";
+import { getCachedResult } from "@/features/research-engine/cache";
 import type {
   EvidenceCollector,
   EvidenceItem,
@@ -60,4 +62,18 @@ const collectRealEvidence: EvidenceCollector = async (
  */
 export async function runRealResearch(request: ResearchRequest): Promise<ResearchResult> {
   return runResearch(request, { collectEvidence: collectRealEvidence });
+}
+
+/**
+ * Phase 2C.3 — reads whatever `runRealResearch()` already cached for this
+ * exact `request` (same `ResearchPlan.cacheFingerprint` `cache.ts` keys on),
+ * WITHOUT ever running collection itself. Returns `null` for "no research
+ * has completed for this yet," which is an honest, valid state — never
+ * triggers a fetch as a side effect. This is what lets a Dashboard show
+ * research availability/status for a finding without blocking page load or
+ * silently starting a paid collection run.
+ */
+export function peekCachedResearchResult(request: ResearchRequest): ResearchResult | null {
+  const plan = buildResearchPlan(request);
+  return getCachedResult(plan.cacheFingerprint);
 }

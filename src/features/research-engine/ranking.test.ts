@@ -1,7 +1,11 @@
 import { describe, expect, it } from "vitest";
 import { rankEvidence } from "@/features/research-engine/ranking";
 import { buildResearchPlan } from "@/features/research-engine/planner";
-import { buildEvidenceItem, buildResearchRequest, buildSourceQualityAssessment } from "@/features/research-engine/test-fixtures";
+import {
+  buildEvidenceItem,
+  buildResearchRequest,
+  buildSourceQualityAssessment,
+} from "@/features/research-engine/test-fixtures";
 
 const plan = buildResearchPlan(
   buildResearchRequest({

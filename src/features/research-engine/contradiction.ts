@@ -1,6 +1,11 @@
 import { hashString } from "@/features/research-engine/hash";
 import { isEvidentiaryProvenance } from "@/features/research-engine/types";
-import type { Contradiction, ContradictionKind, EvidenceFamily, EvidenceItem } from "@/features/research-engine/types";
+import type {
+  Contradiction,
+  ContradictionKind,
+  EvidenceFamily,
+  EvidenceItem,
+} from "@/features/research-engine/types";
 
 /** Below this magnitude, a percent-claim difference is noise, not a real disagreement. */
 const MIN_DIRECT_MAGNITUDE = 0.5;
@@ -11,9 +16,49 @@ const TIMING_MATCH_TOLERANCE = 1;
 /** Two "same claim" reports this far apart in time are flagged, not silently treated as one fresh confirmation. */
 const TIMING_MISMATCH_HOURS = 24;
 
-const POSITIVE_KEYWORDS = ["beat", "beats", "up", "rose", "rise", "surged", "surge", "gained", "gain", "strong", "record", "rally"];
-const NEGATIVE_KEYWORDS = ["missed", "misses", "down", "fell", "fall", "dropped", "drop", "weak", "decline", "declined", "slump", "plunge", "plunged"];
-const INTERPRETIVE_KEYWORDS = ["could", "may", "might", "likely", "expected", "expect", "analysts", "believe", "estimate", "estimated", "forecast", "anticipate"];
+const POSITIVE_KEYWORDS = [
+  "beat",
+  "beats",
+  "up",
+  "rose",
+  "rise",
+  "surged",
+  "surge",
+  "gained",
+  "gain",
+  "strong",
+  "record",
+  "rally",
+];
+const NEGATIVE_KEYWORDS = [
+  "missed",
+  "misses",
+  "down",
+  "fell",
+  "fall",
+  "dropped",
+  "drop",
+  "weak",
+  "decline",
+  "declined",
+  "slump",
+  "plunge",
+  "plunged",
+];
+const INTERPRETIVE_KEYWORDS = [
+  "could",
+  "may",
+  "might",
+  "likely",
+  "expected",
+  "expect",
+  "analysts",
+  "believe",
+  "estimate",
+  "estimated",
+  "forecast",
+  "anticipate",
+];
 
 function containsAny(text: string, keywords: string[]): boolean {
   const lower = text.toLowerCase();
@@ -63,10 +108,16 @@ function sameEntity(a: EvidenceItem, b: EvidenceItem): boolean {
   return false;
 }
 
-function sameFamily(a: EvidenceItem, b: EvidenceItem, families: EvidenceFamily[] | undefined): boolean {
+function sameFamily(
+  a: EvidenceItem,
+  b: EvidenceItem,
+  families: EvidenceFamily[] | undefined,
+): boolean {
   if (!families) return false;
   return families.some(
-    (family) => family.memberEvidenceIds.includes(a.evidenceId) && family.memberEvidenceIds.includes(b.evidenceId),
+    (family) =>
+      family.memberEvidenceIds.includes(a.evidenceId) &&
+      family.memberEvidenceIds.includes(b.evidenceId),
   );
 }
 

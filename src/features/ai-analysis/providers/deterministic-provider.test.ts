@@ -352,6 +352,102 @@ describe("deterministicProvider.explainBrainFinding (Wavjor Intelligence Brain)"
   });
 });
 
+describe("deterministicProvider.explainResearchResult (Phase 2C.3 AI Research Presenter — required deterministic fallback)", () => {
+  const BASE_INPUT = {
+    question: "What drove NVDA's move today?",
+    status: "COMPLETED" as const,
+    evidenceSummary: "Collected 2 evidence items (1 primary) for: What drove NVDA's move today?",
+    confidenceTier: "HIGH" as const,
+    sourceCount: 2,
+    independentSourceCount: 2,
+    contradictions: [],
+    hypotheses: [],
+    missingEvidenceTypes: [],
+  };
+
+  it("is a fully functional, schema-valid response with zero AI/network involvement", async () => {
+    const result = await deterministicProvider.explainResearchResult(BASE_INPUT);
+    expect(aiExplanationSchema.safeParse(result).success).toBe(true);
+    expect(result.provider).toBe("deterministic");
+    expect(result.model).toBeNull();
+  });
+
+  it("returns ONLY prose (AiExplanation) — never a field that could be mistaken for status/confidence/evidence/contradictions/hypotheses", async () => {
+    const result = await deterministicProvider.explainResearchResult(BASE_INPUT);
+    expect(Object.keys(result).sort()).toEqual(
+      ["explanation", "generatedAt", "model", "provider"].sort(),
+    );
+  });
+
+  it("never invents a status/confidence/source count beyond what was supplied — every real value appears verbatim in the prose", async () => {
+    const result = await deterministicProvider.explainResearchResult(BASE_INPUT);
+    expect(result.explanation).toContain(BASE_INPUT.evidenceSummary);
+    expect(result.explanation).toContain("2 sources");
+  });
+
+  it("acknowledges a real contradiction without resolving which side is correct", async () => {
+    const result = await deterministicProvider.explainResearchResult({
+      ...BASE_INPUT,
+      status: "CONFLICTING_EVIDENCE",
+      contradictions: [
+        {
+          kind: "direct",
+          description: 'a states: "up 5%" — b states: "down 6%". Neither side is resolved.',
+        },
+      ],
+    });
+    expect(result.explanation).toContain("disagreement");
+    expect(result.explanation.toLowerCase()).not.toMatch(/is correct|is right|the winner/);
+  });
+
+  it("presents hypotheses as competing possibilities, carrying their own real status/confidence through unchanged", async () => {
+    const result = await deterministicProvider.explainResearchResult({
+      ...BASE_INPUT,
+      hypotheses: [
+        { statement: "Earnings-related event.", status: "SUPPORTED", confidence: 72 },
+        { statement: "Macro event.", status: "PROPOSED", confidence: 40 },
+      ],
+    });
+    expect(result.explanation).toContain("Earnings-related event.");
+    expect(result.explanation).toContain("SUPPORTED");
+    expect(result.explanation).toContain("72/100");
+    expect(result.explanation).toContain("Macro event.");
+    expect(result.explanation).toContain("PROPOSED");
+  });
+
+  it("is honest about missing evidence types rather than papering over the gap", async () => {
+    const result = await deterministicProvider.explainResearchResult({
+      ...BASE_INPUT,
+      status: "PARTIAL",
+      missingEvidenceTypes: ["macro"],
+    });
+    expect(result.explanation).toContain("macro");
+  });
+
+  it("never outputs a BUY/SELL trade instruction", async () => {
+    const result = await deterministicProvider.explainResearchResult(BASE_INPUT);
+    expect(result.explanation).not.toMatch(/\b(buy|sell|strong buy|strong sell)\b/i);
+  });
+
+  it("degrades gracefully for INSUFFICIENT_EVIDENCE/FAILED without crashing", async () => {
+    const insufficient = await deterministicProvider.explainResearchResult({
+      ...BASE_INPUT,
+      status: "INSUFFICIENT_EVIDENCE",
+      confidenceTier: "INSUFFICIENT",
+      sourceCount: 0,
+      independentSourceCount: 0,
+    });
+    expect(aiExplanationSchema.safeParse(insufficient).success).toBe(true);
+
+    const failed = await deterministicProvider.explainResearchResult({
+      ...BASE_INPUT,
+      status: "FAILED",
+      evidenceSummary: "Budget exhausted.",
+    });
+    expect(aiExplanationSchema.safeParse(failed).success).toBe(true);
+  });
+});
+
 describe("deterministicProvider.chatPersonalIntelligence — Wavjor Intelligence grounding (section 29)", () => {
   it("a 'why' question grounds its answer in context.intelligenceStories, the same evidence the Dashboard shows", async () => {
     const contextWithIntelligence: PersonalIntelligenceContext = {
@@ -416,5 +512,25 @@ describe("deterministicProvider.chatPersonalIntelligence — Wavjor Intelligence
     );
     expect(response.answer).toContain("Worth considering next");
     expect(response.answer).toContain("US Stocks makes up a significant share");
+  });
+
+  it("grounds a 'why' answer in context.memoryContext (Phase 3C Sprint 2) when present", async () => {
+    const contextWithMemory: PersonalIntelligenceContext = {
+      ...EMPTY_CONTEXT,
+      memoryContext: ["This has appeared 3 times recently (worsening)."],
+    };
+    const response = await deterministicProvider.chatPersonalIntelligence(
+      contextWithMemory,
+      "Why is my portfolio elevated right now?",
+    );
+    expect(response.answer).toContain("This has appeared 3 times recently");
+  });
+
+  it("still gives the honest 'nothing to explain' answer when memoryContext is also empty", async () => {
+    const response = await deterministicProvider.chatPersonalIntelligence(
+      { ...EMPTY_CONTEXT, memoryContext: [] },
+      "Why is my portfolio doing this?",
+    );
+    expect(response.answer.toLowerCase()).toContain("nothing");
   });
 });

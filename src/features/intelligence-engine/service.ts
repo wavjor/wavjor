@@ -3,6 +3,7 @@ import { buildIntelligenceFacts } from "@/features/intelligence-engine/fact-buil
 import { runAllEvaluators } from "@/features/intelligence-engine/evaluators";
 import { buildStories } from "@/features/intelligence-engine/story-engine";
 import { runBrain } from "@/features/intelligence-engine/brain/brain";
+import { peekCachedResearchResult } from "@/features/research-engine/service";
 import type { IntelligenceFactsInput } from "@/features/intelligence-engine/fact-builder";
 import type { WavjorIntelligenceContext } from "@/features/intelligence-engine/types";
 import type {
@@ -13,6 +14,7 @@ import type {
   PersonalContextBrainFinding,
   PersonalContextIntelligenceStory,
   PersonalContextNextConsideration,
+  PersonalContextResearchFinding,
 } from "@/features/ai-analysis/types";
 
 /** Section 26 — "the dashboard should show only the highest-value 3-5 stories." */
@@ -100,10 +102,42 @@ function compressNextConsideration(
   };
 }
 
+/**
+ * Phase 2C.3 — reads whatever the Research Engine's own cache already has
+ * (`peekCachedResearchResult()`, `research-engine/service.ts`) for every
+ * `researchRequired` request the Brain produced, WITHOUT ever starting a new
+ * research run — same read-only discipline as the Dashboard's own
+ * `getResearchStatusForFindingAction()`. This is the one and only place Ask
+ * Wavjor's context picks up research results, so it's always reading the
+ * exact same `ResearchResult` the Dashboard/drawer would show for that
+ * finding, never a second, independently-computed one.
+ */
+export function compressResearchFindings(brain: BrainOutput): PersonalContextResearchFinding[] {
+  const findings: PersonalContextResearchFinding[] = [];
+  for (const request of brain.researchRequests) {
+    if (!request.researchRequired) continue;
+    const result = peekCachedResearchResult(request);
+    if (!result) continue;
+    findings.push({
+      findingId: request.findingId,
+      question: result.question,
+      status: result.status,
+      confidenceTier: result.confidence.tier,
+      evidenceSummary: result.evidenceSummary,
+      sourceCount: result.sourceCount,
+      independentSourceCount: result.independentSourceCount,
+      contradictionCount: result.contradictions.length,
+      hypothesisCount: result.hypotheses.length,
+    });
+  }
+  return findings;
+}
+
 export type IntelligenceContextSummaries = {
   intelligenceStories?: PersonalContextIntelligenceStory[];
   brainFindings?: PersonalContextBrainFinding[];
   nextConsideration?: PersonalContextNextConsideration | null;
+  researchFindings?: PersonalContextResearchFinding[];
 };
 
 /**
@@ -119,10 +153,11 @@ export type IntelligenceContextSummaries = {
  *
  * As of the Brain integration, this makes exactly ONE
  * `buildWavjorIntelligenceContext()` call (no second Intelligence Engine/
- * Brain run) and derives three compressed views from its single result:
+ * Brain run) and derives four compressed views from its single result:
  * plain-story summaries (unchanged), compound/conflict finding summaries,
- * and the primary Next Consideration summary — never the full `BrainOutput`
- * or its Evidence Graph. Never throws — a failed engine run degrades to `{}`
+ * the primary Next Consideration summary, and (Phase 2C.3) already-cached
+ * Research Engine results — never the full `BrainOutput`, its Evidence
+ * Graph, or a second Research Engine run. Never throws — a failed engine run degrades to `{}`
  * (every field simply omitted) rather than blocking the caller's own AI
  * call; a Brain-specific failure (`context.brain === null`) degrades only
  * `brainFindings`/`nextConsideration` while `intelligenceStories` is still
@@ -149,6 +184,7 @@ export async function buildIntelligenceContextSummaries(
       intelligenceStories,
       brainFindings: compressBrainFindings(context.brain),
       nextConsideration: compressNextConsideration(context.brain.nextConsideration),
+      researchFindings: compressResearchFindings(context.brain),
     };
   } catch {
     return {};

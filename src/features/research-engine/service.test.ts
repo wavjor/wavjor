@@ -94,3 +94,53 @@ describe("runRealResearch (Phase 2B end-to-end)", () => {
     expect(descriptors.map((d) => d.sourceId)).toEqual(["internal:market-data", "internal:news"]);
   });
 });
+
+/**
+ * Phase 2C.3 — `peekCachedResearchResult()` is the ONLY research-status
+ * lookup this codebase's Dashboard integration ever calls automatically
+ * (`getResearchStatusForFindingAction()`, `research-engine/actions.ts`).
+ * These tests establish, at the function-signature level, why that's honest:
+ * `peekCachedResearchResult` takes only a `ResearchRequest` — no
+ * `collectEvidence`/`EvidenceCollector` parameter exists for it to invoke —
+ * so it is structurally incapable of running a collection pass, which is
+ * what "the Dashboard never auto-runs research" actually reduces to.
+ */
+describe("peekCachedResearchResult (Phase 2C.3 — read-only status; never runs collection)", () => {
+  beforeEach(() => {
+    clearResearchCache();
+  });
+
+  it("returns null, honestly, when nothing has ever been cached for this request", async () => {
+    const { peekCachedResearchResult } = await import("@/features/research-engine/service");
+    expect(
+      peekCachedResearchResult(buildResearchRequest({ findingId: "never-researched" })),
+    ).toBeNull();
+  });
+
+  it("reads back the exact ResearchResult a prior run() cached — the Dashboard would see the same result Ask Wavjor's context also reads", async () => {
+    const { runResearch } = await import("@/features/research-engine/orchestrator");
+    const { peekCachedResearchResult } = await import("@/features/research-engine/service");
+    const { buildEvidenceItem, buildFakeCollector } =
+      await import("@/features/research-engine/test-fixtures");
+
+    const request = buildResearchRequest({
+      findingId: "peek-test",
+      missingEvidenceTypes: ["news"],
+    });
+    const produced = await runResearch(request, {
+      collectEvidence: buildFakeCollector([buildEvidenceItem({ evidenceType: "news" })]),
+    });
+
+    const peeked = peekCachedResearchResult(
+      buildResearchRequest({ findingId: "peek-test", missingEvidenceTypes: ["news"] }),
+    );
+    expect(peeked).toEqual(produced);
+  });
+
+  it("repeated calls never mutate the cache or collect evidence as a side effect — calling it twice is as inert as calling it once", async () => {
+    const { peekCachedResearchResult } = await import("@/features/research-engine/service");
+    const request = buildResearchRequest({ findingId: "peek-idempotent" });
+    expect(peekCachedResearchResult(request)).toBeNull();
+    expect(peekCachedResearchResult(request)).toBeNull();
+  });
+});

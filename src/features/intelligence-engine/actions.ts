@@ -1,10 +1,26 @@
 "use server";
 
 import { resolveSession } from "@/lib/session";
+import { DEV_PREVIEW_USER } from "@/lib/dev-preview";
 import { getServerPersonalSummaryInput } from "@/features/personal-intelligence/service";
 import { buildWavjorIntelligenceContext } from "@/features/intelligence-engine/service";
+import {
+  recordAndSnapshotFindingMemory,
+  recordNextConsiderationObservation,
+  type FindingMemorySnapshot,
+  type FindingObservationInput,
+} from "@/features/memory-engine/integration";
 import type { AlertRuleFact } from "@/features/intelligence-engine/fact-builder";
-import type { WavjorIntelligenceContext } from "@/features/intelligence-engine/types";
+import type {
+  IntelligenceStory,
+  SignalEntity,
+  WavjorIntelligenceContext,
+} from "@/features/intelligence-engine/types";
+import type {
+  CompoundFinding,
+  ConflictFinding,
+  RankedFinding,
+} from "@/features/intelligence-engine/brain/types";
 
 /**
  * Real, currently-enabled `alert_rules` rows for the session's own user —
@@ -14,7 +30,7 @@ import type { WavjorIntelligenceContext } from "@/features/intelligence-engine/t
  * `alert_rules` rows to read, so it gets an honest empty list rather than a
  * fabricated one.
  */
-async function loadActiveAlertRuleFacts(): Promise<AlertRuleFact[]> {
+export async function loadActiveAlertRuleFacts(): Promise<AlertRuleFact[]> {
   const { user, isPreview, supabase } = await resolveSession();
   if (!user || isPreview) return [];
 
@@ -35,6 +51,71 @@ async function loadActiveAlertRuleFacts(): Promise<AlertRuleFact[]> {
   }));
 }
 
+/** Real session user id, or the stable dev-preview demo id — the one place `getWavjorIntelligenceAction` resolves "whose memory is this" from, never a client-suppliable value. */
+function resolveMemoryUserId(user: { id: string } | null, isPreview: boolean): string | null {
+  if (user) return user.id;
+  return isPreview ? DEV_PREVIEW_USER.id : null;
+}
+
+function observationFromStory(story: IntelligenceStory): FindingObservationInput {
+  return {
+    findingId: story.id,
+    evaluator: "story",
+    direction: story.direction,
+    priorityBand: story.priorityBand as "HIGH" | "MEDIUM" | "LOW",
+    confidence: story.confidence,
+    relatedEntities: [story.primaryEntity],
+  };
+}
+
+/**
+ * `CompoundFinding`/`ConflictFinding` carry no single `direction` field the
+ * way a plain story does (a compound finding is always risk-reinforcing per
+ * every relationship rule that exists today; a conflict finding is a
+ * genuine two-sided disagreement) — `"negative"`/`"mixed"` here are honest
+ * coarse labels for the memory record's `PRIOR_FINDING.direction`, not a
+ * value read off either finding shape.
+ */
+function observationFromRankedFinding(entry: RankedFinding): FindingObservationInput {
+  if (entry.kind === "story") return observationFromStory(entry.finding as IntelligenceStory);
+
+  if (entry.kind === "compound") {
+    const compound = entry.finding as CompoundFinding;
+    const relatedEntities: SignalEntity[] = [compound.entity];
+    return {
+      findingId: compound.id,
+      evaluator: "compound",
+      direction: "negative",
+      priorityBand: compound.priorityBand as "HIGH" | "MEDIUM" | "LOW",
+      confidence: compound.confidence,
+      relatedEntities,
+    };
+  }
+
+  const conflict = entry.finding as ConflictFinding;
+  const relatedEntities: SignalEntity[] = [conflict.entity];
+  return {
+    findingId: conflict.id,
+    evaluator: "conflict",
+    direction: "mixed",
+    priorityBand: conflict.priorityBand as "HIGH" | "MEDIUM" | "LOW",
+    confidence: conflict.confidence,
+    relatedEntities,
+  };
+}
+
+/** Mirrors `IntelligenceSurface`'s own `buildFindings()` fallback: Brain-ranked, non-suppressed findings when available, else the plain V1 story list — so memory only ever observes what the Dashboard actually renders. */
+function observationsFromContext(context: WavjorIntelligenceContext): FindingObservationInput[] {
+  if (context.brain) {
+    return context.brain.ranked
+      .filter((entry) => !entry.suppressed)
+      .map(observationFromRankedFinding);
+  }
+  return context.stories.map(observationFromStory);
+}
+
+export type FindingMemoryMap = Record<string, FindingMemorySnapshot>;
+
 /**
  * The Dashboard's single entry point into the Intelligence Engine
  * (supersedes the ad-hoc `getPersonalOpportunitiesAction`/
@@ -45,9 +126,18 @@ async function loadActiveAlertRuleFacts(): Promise<AlertRuleFact[]> {
  * `getServerPersonalSummaryInput()` — the same database-backed, non-client-
  * trusting helper Ask Wavjor and Portfolio AI Analysis already use — never
  * from client-supplied state.
+ *
+ * Phase 3C Sprint 2 — also reads/writes the Memory Engine for every
+ * currently-surfaced finding (badge/suppression snapshot keyed by
+ * `findingId`) and records the Brain's single selected Next Consideration,
+ * if any. Both are wrapped by `recordAndSnapshotFindingMemory`/
+ * `recordNextConsiderationObservation` themselves, which never throw — a
+ * Memory Engine failure degrades to an empty `memory` map, never blocks the
+ * Dashboard's real `context`.
  */
 export async function getWavjorIntelligenceAction(): Promise<
-  { error: string } | { success: true; context: WavjorIntelligenceContext }
+  | { error: string }
+  | { success: true; context: WavjorIntelligenceContext; memory: FindingMemoryMap }
 > {
   const { user, isPreview } = await resolveSession();
   if (!user && !isPreview) {
@@ -61,7 +151,26 @@ export async function getWavjorIntelligenceAction(): Promise<
     }
     const activeAlertRules = await loadActiveAlertRuleFacts();
     const context = await buildWavjorIntelligenceContext({ ...personalInput, activeAlertRules });
-    return { success: true, context };
+
+    const memoryUserId = resolveMemoryUserId(user, isPreview);
+    let memory: FindingMemoryMap = {};
+    if (memoryUserId) {
+      const now = new Date().toISOString();
+      const observations = observationsFromContext(context);
+      const snapshots = await recordAndSnapshotFindingMemory(memoryUserId, observations, now);
+      memory = Object.fromEntries(snapshots);
+
+      if (context.brain?.nextConsideration) {
+        const candidate = context.brain.nextConsideration;
+        await recordNextConsiderationObservation(
+          memoryUserId,
+          { id: candidate.id, headline: candidate.headline },
+          now,
+        );
+      }
+    }
+
+    return { success: true, context, memory };
   } catch (error) {
     return {
       error:

@@ -11,7 +11,9 @@ import {
   explainIntelligenceStoryAction,
 } from "@/features/ai-analysis/actions";
 import { getAiDisclaimer } from "@/features/ai-analysis/types";
+import { describeMemoryBadges } from "@/features/memory-engine/dashboard-badges";
 import { KIND_COLOR, KIND_ICON, KIND_LABEL } from "@/components/dashboard/intelligence-kind-meta";
+import { ResearchPanel } from "@/components/dashboard/research-panel";
 import type { IntelligenceFinding } from "@/components/dashboard/intelligence-types";
 
 function isPriorityBand(value: string): value is "HIGH" | "MEDIUM" | "LOW" {
@@ -119,6 +121,17 @@ export function IntelligenceSignalDrawer({
                 <p className="text-foreground/90 text-sm leading-relaxed">
                   {finding.detail ?? finding.description}
                 </p>
+                {(() => {
+                  const memorySummary = describeMemoryBadges(
+                    finding.memory.badges,
+                    finding.memory.occurrenceCount,
+                  );
+                  return memorySummary ? (
+                    <p className="text-muted-foreground/80 text-xs leading-relaxed">
+                      {memorySummary}
+                    </p>
+                  ) : null;
+                })()}
               </div>
 
               <div className="flex items-center gap-4">
@@ -193,6 +206,12 @@ export function IntelligenceSignalDrawer({
                   ))}
                 </ul>
               </div>
+
+              <ResearchPanel
+                findingId={finding.id}
+                eligible={finding.researchEligible}
+                open={open}
+              />
 
               <div className="flex flex-col gap-2">
                 <p className="text-muted-foreground text-xs font-semibold tracking-[0.14em] uppercase">

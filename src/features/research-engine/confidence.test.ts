@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { computeAdvancedResearchConfidence } from "@/features/research-engine/confidence";
-import { buildEvidenceItem, buildSourceQualityAssessment } from "@/features/research-engine/test-fixtures";
+import {
+  buildEvidenceItem,
+  buildSourceQualityAssessment,
+} from "@/features/research-engine/test-fixtures";
 import type { MissingEvidenceType } from "@/features/intelligence-engine/brain/types";
 
 const NO_REQUIRED: MissingEvidenceType[] = [];
@@ -50,7 +53,9 @@ describe("computeAdvancedResearchConfidence", () => {
     ];
     const result = computeAdvancedResearchConfidence({
       evidence,
-      qualityAssessments: [buildSourceQualityAssessment({ evidenceId: "solo", compositeScore: 100 })],
+      qualityAssessments: [
+        buildSourceQualityAssessment({ evidenceId: "solo", compositeScore: 100 }),
+      ],
       requiredEvidenceTypes: NO_REQUIRED,
       verificationResults: [{ evidenceId: "solo", checks: {}, overallStatus: "verified" }],
     });
@@ -105,7 +110,7 @@ describe("computeAdvancedResearchConfidence", () => {
       requiredEvidenceTypes: ["news", "macro"],
     });
     expect(withMissingType.factors.missingRequiredEvidenceCount).toBe(2);
-    expect((withMissingType.score as number)).toBeLessThan(strong.score as number);
+    expect(withMissingType.score as number).toBeLessThan(strong.score as number);
   });
 
   it("penalizes failed verification even for evidentiary evidence", () => {
@@ -122,7 +127,7 @@ describe("computeAdvancedResearchConfidence", () => {
       requiredEvidenceTypes: NO_REQUIRED,
       verificationResults: [{ evidenceId: "a", checks: {}, overallStatus: "failed" }],
     });
-    expect((failed.score as number)).toBeLessThan(verified.score as number);
+    expect(failed.score as number).toBeLessThan(verified.score as number);
   });
 
   it("independentSourceCount reflects deduplicated families, not raw evidentiary count", () => {
@@ -181,7 +186,9 @@ describe("computeAdvancedResearchConfidence", () => {
       qualityAssessments: [buildSourceQualityAssessment({ evidenceId: "a" })],
       requiredEvidenceTypes: NO_REQUIRED,
     };
-    expect(computeAdvancedResearchConfidence(input)).toEqual(computeAdvancedResearchConfidence(input));
+    expect(computeAdvancedResearchConfidence(input)).toEqual(
+      computeAdvancedResearchConfidence(input),
+    );
   });
 
   it("never computes a score from an LLM self-report — score is absent only for INSUFFICIENT, otherwise always factor-derived", () => {

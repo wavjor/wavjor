@@ -25,6 +25,35 @@ export type AiChatMessageMetadataRow = {
   model: string | null;
 };
 
+// Memory Engine (Phase 3B) — see `20260806000000_memory_engine_persistence.sql`.
+// Every enum here mirrors a union type in `src/features/memory-engine/types.ts` 1:1.
+export type MemoryType =
+  | "PRIOR_FINDING"
+  | "PRIOR_RESEARCH"
+  | "RECURRENCE"
+  | "EXPLICIT_PREFERENCE"
+  | "INFERRED_PREFERENCE"
+  | "DISMISSAL"
+  | "EVENT_SUMMARY"
+  | "SOURCE_RELIABILITY"
+  | "NEXT_CONSIDERATION_HISTORY";
+export type MemoryScopeKind =
+  "user-private" | "portfolio-specific" | "asset-specific" | "market-wide" | "system-global";
+export type MemorySourceRow =
+  "intelligence-engine" | "intelligence-brain" | "research-engine" | "user-interaction" | "system";
+export type MemoryConfidenceBasisRow =
+  "single-observation" | "repeated-observation" | "explicit-user-statement" | "system-derived";
+export type MemoryStatusRow =
+  "ACTIVE" | "STALE" | "SUPERSEDED" | "CONFLICTED" | "ARCHIVED" | "EXPIRED" | "DELETED";
+export type MemoryConflictKindRow =
+  "explicit-vs-inferred" | "inferred-vs-inferred" | "stale-vs-fresh-disagreement";
+export type MemoryConflictResolutionRuleRow =
+  "explicit-wins" | "most-recent-wins" | "manual-review-required";
+export type MemoryLinkKind = "conflicts-with";
+export type MemoryAccessActionRow =
+  "CREATE" | "REINFORCE" | "SUPERSEDE" | "CONFLICT" | "REJECT" | "READ";
+export type MemoryFeedbackSignal = "helpful" | "not-helpful" | "incorrect" | "dismiss";
+
 export type Database = {
   public: {
     Tables: {
@@ -463,6 +492,219 @@ export type Database = {
         };
         Relationships: [];
       };
+      memory_records: {
+        Row: {
+          id: string;
+          type: MemoryType;
+          scope_kind: MemoryScopeKind;
+          user_id: string | null;
+          portfolio_id: string | null;
+          symbol: string | null;
+          source: MemorySourceRow;
+          status: MemoryStatusRow;
+          confidence_score: number;
+          confidence_basis: MemoryConfidenceBasisRow;
+          observation_count: number;
+          subject_key: string;
+          related_entities: unknown;
+          related_finding_ids: string[];
+          related_research_ids: string[];
+          related_cache_fingerprint: string | null;
+          payload: unknown;
+          explicit_expires_at: string | null;
+          created_at: string;
+          last_observed_at: string;
+          last_accessed_at: string | null;
+          decay_half_life_days: number | null;
+          decay_floor_confidence: number;
+          decay_stale_after_days: number | null;
+          decay_expire_after_days: number | null;
+          supersedes: string | null;
+          written_by_engine: MemorySourceRow;
+          written_by_version: string;
+        };
+        Insert: {
+          id?: string;
+          type: MemoryType;
+          scope_kind: MemoryScopeKind;
+          user_id?: string | null;
+          portfolio_id?: string | null;
+          symbol?: string | null;
+          source: MemorySourceRow;
+          status?: MemoryStatusRow;
+          confidence_score: number;
+          confidence_basis: MemoryConfidenceBasisRow;
+          observation_count?: number;
+          subject_key: string;
+          related_entities?: unknown;
+          related_finding_ids?: string[];
+          related_research_ids?: string[];
+          related_cache_fingerprint?: string | null;
+          payload: unknown;
+          explicit_expires_at?: string | null;
+          created_at?: string;
+          last_observed_at?: string;
+          last_accessed_at?: string | null;
+          decay_half_life_days?: number | null;
+          decay_floor_confidence?: number;
+          decay_stale_after_days?: number | null;
+          decay_expire_after_days?: number | null;
+          supersedes?: string | null;
+          written_by_engine: MemorySourceRow;
+          written_by_version: string;
+        };
+        Update: {
+          id?: string;
+          type?: MemoryType;
+          scope_kind?: MemoryScopeKind;
+          user_id?: string | null;
+          portfolio_id?: string | null;
+          symbol?: string | null;
+          source?: MemorySourceRow;
+          status?: MemoryStatusRow;
+          confidence_score?: number;
+          confidence_basis?: MemoryConfidenceBasisRow;
+          observation_count?: number;
+          subject_key?: string;
+          related_entities?: unknown;
+          related_finding_ids?: string[];
+          related_research_ids?: string[];
+          related_cache_fingerprint?: string | null;
+          payload?: unknown;
+          explicit_expires_at?: string | null;
+          created_at?: string;
+          last_observed_at?: string;
+          last_accessed_at?: string | null;
+          decay_half_life_days?: number | null;
+          decay_floor_confidence?: number;
+          decay_stale_after_days?: number | null;
+          decay_expire_after_days?: number | null;
+          supersedes?: string | null;
+          written_by_engine?: MemorySourceRow;
+          written_by_version?: string;
+        };
+        Relationships: [];
+      };
+      memory_links: {
+        Row: {
+          id: string;
+          memory_record_id: string;
+          linked_record_id: string;
+          link_kind: MemoryLinkKind;
+          conflict_kind: MemoryConflictKindRow | null;
+          resolution_rule: MemoryConflictResolutionRuleRow | null;
+          description: string | null;
+          resolved_at: string | null;
+          created_at: string;
+        };
+        Insert: {
+          id?: string;
+          memory_record_id: string;
+          linked_record_id: string;
+          link_kind: MemoryLinkKind;
+          conflict_kind?: MemoryConflictKindRow | null;
+          resolution_rule?: MemoryConflictResolutionRuleRow | null;
+          description?: string | null;
+          resolved_at?: string | null;
+          created_at?: string;
+        };
+        Update: {
+          id?: string;
+          memory_record_id?: string;
+          linked_record_id?: string;
+          link_kind?: MemoryLinkKind;
+          conflict_kind?: MemoryConflictKindRow | null;
+          resolution_rule?: MemoryConflictResolutionRuleRow | null;
+          description?: string | null;
+          resolved_at?: string | null;
+          created_at?: string;
+        };
+        Relationships: [];
+      };
+      memory_access_log: {
+        Row: {
+          id: string;
+          action: MemoryAccessActionRow;
+          scope_kind: MemoryScopeKind;
+          user_id: string | null;
+          portfolio_id: string | null;
+          symbol: string | null;
+          subject_key: string | null;
+          memory_record_id: string | null;
+          occurred_at: string;
+        };
+        Insert: {
+          id?: string;
+          action: MemoryAccessActionRow;
+          scope_kind: MemoryScopeKind;
+          user_id?: string | null;
+          portfolio_id?: string | null;
+          symbol?: string | null;
+          subject_key?: string | null;
+          memory_record_id?: string | null;
+          occurred_at?: string;
+        };
+        Update: {
+          id?: string;
+          action?: MemoryAccessActionRow;
+          scope_kind?: MemoryScopeKind;
+          user_id?: string | null;
+          portfolio_id?: string | null;
+          symbol?: string | null;
+          subject_key?: string | null;
+          memory_record_id?: string | null;
+          occurred_at?: string;
+        };
+        Relationships: [];
+      };
+      memory_feedback: {
+        Row: {
+          id: string;
+          memory_record_id: string;
+          user_id: string;
+          signal: MemoryFeedbackSignal;
+          note: string | null;
+          created_at: string;
+        };
+        Insert: {
+          id?: string;
+          memory_record_id: string;
+          user_id: string;
+          signal: MemoryFeedbackSignal;
+          note?: string | null;
+          created_at?: string;
+        };
+        Update: {
+          id?: string;
+          memory_record_id?: string;
+          user_id?: string;
+          signal?: MemoryFeedbackSignal;
+          note?: string | null;
+          created_at?: string;
+        };
+        Relationships: [];
+      };
+      memory_tombstones: {
+        Row: {
+          id: string;
+          record_hash: string;
+          deleted_at: string;
+          reason: string;
+        };
+        Insert: {
+          id?: string;
+          record_hash: string;
+          deleted_at?: string;
+          reason: string;
+        };
+        Update: {
+          id?: string;
+          record_hash?: string;
+          deleted_at?: string;
+          reason?: string;
+        };
+        Relationships: [];
+      };
     };
     Views: Record<string, never>;
     Functions: {
@@ -504,6 +746,16 @@ export type Database = {
       notification_type: NotificationType;
       ai_chat_credit_transaction_type: AiChatCreditTransactionType;
       ai_chat_message_role: AiChatMessageRole;
+      memory_type: MemoryType;
+      memory_scope_kind: MemoryScopeKind;
+      memory_source: MemorySourceRow;
+      memory_confidence_basis: MemoryConfidenceBasisRow;
+      memory_status: MemoryStatusRow;
+      memory_conflict_kind: MemoryConflictKindRow;
+      memory_conflict_resolution_rule: MemoryConflictResolutionRuleRow;
+      memory_link_kind: MemoryLinkKind;
+      memory_access_action: MemoryAccessActionRow;
+      memory_feedback_signal: MemoryFeedbackSignal;
     };
     CompositeTypes: Record<string, never>;
   };

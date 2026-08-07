@@ -7,12 +7,19 @@ const REQUEST_ID = "test-finding-1";
 
 describe("buildHypotheses", () => {
   it("returns [] (an honest empty set) for zero evidence", () => {
-    expect(buildHypotheses({ requestId: REQUEST_ID, evidence: [], requiredEvidenceTypes: [] })).toEqual([]);
+    expect(
+      buildHypotheses({ requestId: REQUEST_ID, evidence: [], requiredEvidenceTypes: [] }),
+    ).toEqual([]);
   });
 
   it("returns [] when only non-evidentiary (MOCK/FALLBACK) evidence exists — the Critical Data Integrity Rule", () => {
-    const evidence = [buildEvidenceItem({ provenanceStatus: "MOCK" }), buildEvidenceItem({ provenanceStatus: "FALLBACK" })];
-    expect(buildHypotheses({ requestId: REQUEST_ID, evidence, requiredEvidenceTypes: [] })).toEqual([]);
+    const evidence = [
+      buildEvidenceItem({ provenanceStatus: "MOCK" }),
+      buildEvidenceItem({ provenanceStatus: "FALLBACK" }),
+    ];
+    expect(buildHypotheses({ requestId: REQUEST_ID, evidence, requiredEvidenceTypes: [] })).toEqual(
+      [],
+    );
   });
 
   it("builds one hypothesis from real supporting evidence, correctly categorized", () => {
@@ -20,7 +27,11 @@ describe("buildHypotheses", () => {
       buildEvidenceItem({ evidenceId: "a", evidenceType: "earnings-event", entityRefs: NVDA }),
       buildEvidenceItem({ evidenceId: "b", evidenceType: "earnings-event", entityRefs: NVDA }),
     ];
-    const hypotheses = buildHypotheses({ requestId: REQUEST_ID, evidence, requiredEvidenceTypes: [] });
+    const hypotheses = buildHypotheses({
+      requestId: REQUEST_ID,
+      evidence,
+      requiredEvidenceTypes: [],
+    });
     expect(hypotheses).toHaveLength(1);
     expect(hypotheses[0].category).toBe("earnings-related-event");
     expect(hypotheses[0].supportingEvidenceIds.sort()).toEqual(["a", "b"]);
@@ -33,7 +44,11 @@ describe("buildHypotheses", () => {
       buildEvidenceItem({ evidenceId: "b", evidenceType: "macro" }),
       buildEvidenceItem({ evidenceId: "c", evidenceType: "other" }),
     ];
-    const hypotheses = buildHypotheses({ requestId: REQUEST_ID, evidence, requiredEvidenceTypes: [] });
+    const hypotheses = buildHypotheses({
+      requestId: REQUEST_ID,
+      evidence,
+      requiredEvidenceTypes: [],
+    });
     for (const hypothesis of hypotheses) {
       expect(hypothesis.supportingEvidenceIds.length).toBeGreaterThan(0);
     }
@@ -44,7 +59,11 @@ describe("buildHypotheses", () => {
       buildEvidenceItem({ evidenceId: "earnings-1", evidenceType: "earnings-event" }),
       buildEvidenceItem({ evidenceId: "macro-1", evidenceType: "macro" }),
     ];
-    const hypotheses = buildHypotheses({ requestId: REQUEST_ID, evidence, requiredEvidenceTypes: [] });
+    const hypotheses = buildHypotheses({
+      requestId: REQUEST_ID,
+      evidence,
+      requiredEvidenceTypes: [],
+    });
     const categories = hypotheses.map((h) => h.category);
     expect(categories).toContain("earnings-related-event");
     expect(categories).toContain("macro-event");
@@ -107,17 +126,38 @@ describe("buildHypotheses", () => {
       buildEvidenceItem({ evidenceId: "conflict-2", evidenceType: "macro" }),
     ];
     const contradictions = [
-      { contradictionId: "c1", kind: "direct" as const, evidenceIds: ["supports", "conflict-1"] as [string, string], description: "x" },
-      { contradictionId: "c2", kind: "direct" as const, evidenceIds: ["supports", "conflict-2"] as [string, string], description: "x" },
+      {
+        contradictionId: "c1",
+        kind: "direct" as const,
+        evidenceIds: ["supports", "conflict-1"] as [string, string],
+        description: "x",
+      },
+      {
+        contradictionId: "c2",
+        kind: "direct" as const,
+        evidenceIds: ["supports", "conflict-2"] as [string, string],
+        description: "x",
+      },
     ];
-    const hypotheses = buildHypotheses({ requestId: REQUEST_ID, evidence, requiredEvidenceTypes: [], contradictions });
+    const hypotheses = buildHypotheses({
+      requestId: REQUEST_ID,
+      evidence,
+      requiredEvidenceTypes: [],
+      contradictions,
+    });
     const earningsHypothesis = hypotheses.find((h) => h.category === "earnings-related-event")!;
     expect(earningsHypothesis.status).toBe("REJECTED");
   });
 
   it("emits an explicit UNRESOLVED 'unexplained-movement' hypothesis when only bare technical/price data exists", () => {
-    const evidence = [buildEvidenceItem({ evidenceId: "quote", evidenceType: "other", sourceClass: "market-data" })];
-    const hypotheses = buildHypotheses({ requestId: REQUEST_ID, evidence, requiredEvidenceTypes: [] });
+    const evidence = [
+      buildEvidenceItem({ evidenceId: "quote", evidenceType: "other", sourceClass: "market-data" }),
+    ];
+    const hypotheses = buildHypotheses({
+      requestId: REQUEST_ID,
+      evidence,
+      requiredEvidenceTypes: [],
+    });
     const unexplained = hypotheses.find((h) => h.category === "unexplained-movement");
     expect(unexplained).toBeDefined();
     expect(unexplained!.status).toBe("UNRESOLVED");
@@ -125,8 +165,14 @@ describe("buildHypotheses", () => {
   });
 
   it("does not emit the unexplained-movement fallback when real explanatory evidence exists", () => {
-    const evidence = [buildEvidenceItem({ evidenceId: "earnings", evidenceType: "earnings-event" })];
-    const hypotheses = buildHypotheses({ requestId: REQUEST_ID, evidence, requiredEvidenceTypes: [] });
+    const evidence = [
+      buildEvidenceItem({ evidenceId: "earnings", evidenceType: "earnings-event" }),
+    ];
+    const hypotheses = buildHypotheses({
+      requestId: REQUEST_ID,
+      evidence,
+      requiredEvidenceTypes: [],
+    });
     expect(hypotheses.some((h) => h.category === "unexplained-movement")).toBe(false);
   });
 
@@ -143,7 +189,11 @@ describe("buildHypotheses", () => {
 
   it("reuses the Intelligence Brain's own Hypothesis field shape verbatim", () => {
     const evidence = [buildEvidenceItem({ evidenceId: "a", evidenceType: "earnings-event" })];
-    const [hypothesis] = buildHypotheses({ requestId: REQUEST_ID, evidence, requiredEvidenceTypes: [] });
+    const [hypothesis] = buildHypotheses({
+      requestId: REQUEST_ID,
+      evidence,
+      requiredEvidenceTypes: [],
+    });
     expect(Object.keys(hypothesis).sort()).toEqual(
       [
         "hypothesisId",
@@ -164,8 +214,16 @@ describe("buildHypotheses", () => {
   it("produces deterministic, stable hypothesisIds regardless of evidence array order", () => {
     const a = buildEvidenceItem({ evidenceId: "a", evidenceType: "earnings-event" });
     const b = buildEvidenceItem({ evidenceId: "b", evidenceType: "earnings-event" });
-    const first = buildHypotheses({ requestId: REQUEST_ID, evidence: [a, b], requiredEvidenceTypes: [] });
-    const second = buildHypotheses({ requestId: REQUEST_ID, evidence: [b, a], requiredEvidenceTypes: [] });
+    const first = buildHypotheses({
+      requestId: REQUEST_ID,
+      evidence: [a, b],
+      requiredEvidenceTypes: [],
+    });
+    const second = buildHypotheses({
+      requestId: REQUEST_ID,
+      evidence: [b, a],
+      requiredEvidenceTypes: [],
+    });
     expect(first[0].hypothesisId).toBe(second[0].hypothesisId);
   });
 
@@ -174,13 +232,22 @@ describe("buildHypotheses", () => {
       buildEvidenceItem({ evidenceId: "a", evidenceType: "earnings-event" }),
       buildEvidenceItem({ evidenceId: "b", evidenceType: "macro" }),
     ];
-    const input = { requestId: REQUEST_ID, evidence, requiredEvidenceTypes: [], now: 1_700_000_000_000 };
+    const input = {
+      requestId: REQUEST_ID,
+      evidence,
+      requiredEvidenceTypes: [],
+      now: 1_700_000_000_000,
+    };
     expect(buildHypotheses(input)).toEqual(buildHypotheses(input));
   });
 
   it("never uses AI — confidence is always a plain factor-derived number, never a self-reported value", () => {
     const evidence = [buildEvidenceItem({ evidenceId: "a", evidenceType: "earnings-event" })];
-    const [hypothesis] = buildHypotheses({ requestId: REQUEST_ID, evidence, requiredEvidenceTypes: [] });
+    const [hypothesis] = buildHypotheses({
+      requestId: REQUEST_ID,
+      evidence,
+      requiredEvidenceTypes: [],
+    });
     expect(typeof hypothesis.confidence).toBe("number");
     expect(hypothesis.confidence).toBeGreaterThanOrEqual(0);
     expect(hypothesis.confidence).toBeLessThanOrEqual(100);
