@@ -302,26 +302,72 @@ export async function buildIntelligenceContextSummaries(
 ): Promise<IntelligenceContextSummaries> {
   try {
     const context = await buildWavjorIntelligenceContext({ activeAlertRules: [], ...input });
-    const intelligenceStories = context.stories.map((story) => ({
-      headline: story.headline,
-      summary: story.summary,
-      // `stories` only ever contains active (non-SUPPRESS-band) signals.
-      priorityBand: story.priorityBand as "HIGH" | "MEDIUM" | "LOW",
-      direction: story.direction,
-    }));
-
-    if (!context.brain) {
-      return { intelligenceStories };
-    }
-
-    return {
-      intelligenceStories,
-      brainFindings: compressBrainFindings(context.brain),
-      nextConsideration: compressNextConsideration(context.brain.nextConsideration),
-      researchFindings: compressResearchFindings(context.brain),
-      reasoningFindings: compressReasoningFindings(context, memory),
-    };
+    return summarizeIntelligenceContext(context, memory);
   } catch {
     return {};
+  }
+}
+
+/** The shared compression step both `buildIntelligenceContextSummaries` and `buildAskWavjorIntelligenceBundle` apply to ONE already-built context — extracted so the Ask bundle never triggers a second Intelligence Engine/Brain/Fusion run. */
+function summarizeIntelligenceContext(
+  context: WavjorIntelligenceContext,
+  memory: CompressedMemoryContext,
+): IntelligenceContextSummaries {
+  const intelligenceStories = context.stories.map((story) => ({
+    headline: story.headline,
+    summary: story.summary,
+    // `stories` only ever contains active (non-SUPPRESS-band) signals.
+    priorityBand: story.priorityBand as "HIGH" | "MEDIUM" | "LOW",
+    direction: story.direction,
+  }));
+
+  if (!context.brain) {
+    return { intelligenceStories };
+  }
+
+  return {
+    intelligenceStories,
+    brainFindings: compressBrainFindings(context.brain),
+    nextConsideration: compressNextConsideration(context.brain.nextConsideration),
+    researchFindings: compressResearchFindings(context.brain),
+    reasoningFindings: compressReasoningFindings(context, memory),
+  };
+}
+
+export type AskWavjorIntelligenceBundle = {
+  summaries: IntelligenceContextSummaries;
+  /**
+   * Phase 5I — the SAME single engine run's Fusion output, returned
+   * alongside (never inside) `summaries` so Ask Wavjor's deterministic
+   * adapter (`features/ai-chat/intelligence-context.ts`) can select/
+   * translate a bounded subset for the question. Deliberately a separate
+   * field rather than a member of `IntelligenceContextSummaries`: callers
+   * spread `summaries` directly into an AI-facing context object, and raw
+   * `FusedSituation`s (internal enums, refIds, full evidence arrays) must
+   * never ride along into a model prompt that way.
+   */
+  fusedSituations: FusedSituation[];
+};
+
+/**
+ * Phase 5I — Ask Wavjor's variant of `buildIntelligenceContextSummaries`:
+ * ONE `buildWavjorIntelligenceContext()` call (identical engine/provider
+ * cost — no second fact build, no second Fusion run), returning both the
+ * compressed summaries and the raw fused situations for the Ask adapter.
+ * Same never-throws discipline: a failed engine run degrades to empty
+ * summaries and no situations, never a blocked chat turn.
+ */
+export async function buildAskWavjorIntelligenceBundle(
+  input: IntelligenceFactsInput,
+  memory: CompressedMemoryContext = { facts: [], retrievedAt: new Date().toISOString() },
+): Promise<AskWavjorIntelligenceBundle> {
+  try {
+    const context = await buildWavjorIntelligenceContext({ activeAlertRules: [], ...input });
+    return {
+      summaries: summarizeIntelligenceContext(context, memory),
+      fusedSituations: context.fusedSituations ?? [],
+    };
+  } catch {
+    return { summaries: {}, fusedSituations: [] };
   }
 }

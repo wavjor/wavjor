@@ -1,4 +1,5 @@
 import { deriveAiScore, deriveSentiment } from "@/lib/market-data";
+import { AI_CHAT_MAX_KEY_POINTS } from "@/features/ai-analysis/response-schema";
 import { computePortfolioMetrics } from "@/lib/portfolio-metrics";
 import { formatCompactNumber } from "@/lib/utils";
 import type {
@@ -153,6 +154,64 @@ function matchChatIntent(question: string): ChatIntent | null {
  * `confidence`.
  */
 type ChatIntentResult = { points: string[]; relatedAssets: string[]; hasData: boolean };
+
+/** Plain labels for `PersonalContextSituation.kind` — already user-safe vocabulary (the adapter translated every internal enum before it reached this context). */
+const SITUATION_KIND_LABEL: Record<string, string> = {
+  "asset-event": "a company development",
+  "asset-move": "a notable price move",
+  "sector-move": "a sector-level move",
+  "market-move": "a broad market move",
+  "macro-shift": "a macroeconomic shift",
+};
+
+/**
+ * Phase 5I — grounds a chat answer in the top cross-domain situation the
+ * adapter already selected/translated for this question
+ * (`context.situations`, see `ai-chat/intelligence-context.ts`). Matches a
+ * situation whose symbols the question explicitly mentions, or falls back
+ * to the top-ranked situation for why/moved/happening-style questions.
+ * Every sentence is copied from the already-translated situation — the
+ * causality/sample-data cautions travel with it verbatim, and `confidence`
+ * is the situation's own deterministic score, never re-derived here.
+ */
+function answerFromSituations(
+  context: PersonalIntelligenceContext,
+  question: string,
+): { result: ChatIntentResult; confidence: number } | null {
+  const situations = context.situations ?? [];
+  if (situations.length === 0) return null;
+
+  const symbolMatched = situations.find((situation) =>
+    situation.relatedSymbols.some((symbol) =>
+      new RegExp(
+        `(^|[^A-Za-z0-9])${symbol.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}([^A-Za-z0-9]|$)`,
+        symbol.length >= 2 ? "i" : "",
+      ).test(question),
+    ),
+  );
+  const matched =
+    symbolMatched ??
+    (/\b(why|moved?|moving|happening|going on|caused?)\b/i.test(question) ? situations[0] : null);
+  if (!matched) return null;
+
+  // Assembled most-important-last-dropped: headline line, scope, cautions,
+  // and the research suggestion outrank raw fact lines when the schema's
+  // key-point cap forces truncation (`AI_CHAT_MAX_KEY_POINTS`).
+  const toneSuffix = matched.tone !== "unclear" ? ` (${matched.tone})` : "";
+  const points = [
+    `${matched.subject}: ${SITUATION_KIND_LABEL[matched.kind] ?? "a situation"}${toneSuffix}.`,
+    ...(matched.scope ? [matched.scope] : []),
+    ...matched.cautions,
+    ...(matched.researchSuggestion ? [matched.researchSuggestion] : []),
+    ...matched.facts,
+    ...(matched.personalNote ? [matched.personalNote] : []),
+  ].slice(0, AI_CHAT_MAX_KEY_POINTS);
+
+  return {
+    result: { points, relatedAssets: matched.relatedSymbols, hasData: true },
+    confidence: matched.confidence,
+  };
+}
 
 /**
  * Section 29's deterministic-provider counterpart to the OpenAI provider's
@@ -609,6 +668,25 @@ export const deterministicProvider: AiProvider = {
     context: PersonalIntelligenceContext,
     question: string,
   ): Promise<AiChatResponse> {
+    // Phase 5I — a question about an asset/move the Fusion adapter already
+    // selected a situation for is answered from that situation first: the
+    // already-translated facts/scope/cautions ARE the safe answer, and its
+    // deterministic confidence is authoritative. Everything else falls
+    // through to the pre-5I intent templates unchanged.
+    const situationAnswer = answerFromSituations(context, question);
+    if (situationAnswer) {
+      return {
+        answer: situationAnswer.result.points.join(" "),
+        keyPoints: situationAnswer.result.points,
+        relatedAssets: situationAnswer.result.relatedAssets,
+        warnings: [CHAT_STANDARD_WARNING],
+        confidence: situationAnswer.confidence,
+        generatedAt: new Date().toISOString(),
+        provider: "deterministic",
+        model: null,
+      };
+    }
+
     const intent = matchChatIntent(question);
     const result: ChatIntentResult = intent
       ? CHAT_INTENT_ANSWERERS[intent](context)

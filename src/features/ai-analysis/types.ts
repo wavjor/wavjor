@@ -577,6 +577,49 @@ export type PersonalContextNewsItem = {
 };
 
 /**
+ * Phase 5I — a compressed, ALREADY-TRANSLATED summary of ONE Intelligence
+ * Fusion situation (`features/intelligence-fusion/types.ts`'s
+ * `FusedSituation`), deliberately not that type itself: no subjectKey, no
+ * evidence refIds, no enum vocabulary (`COMPANY_SPECIFIC`/`DIRECTION_MISMATCH`/
+ * `researchNeed` never appear — every field is plain language a provider can
+ * quote safely), and no raw fact arrays — the same "compressed structured
+ * summaries only" leaf-layer discipline as `PersonalContextResearchFinding`.
+ * Populated exclusively by `features/ai-chat/intelligence-context.ts`'s
+ * deterministic adapter (bounded, ranked, translated — zero LLM involvement)
+ * from the SAME single engine run that already produced `intelligenceStories`;
+ * never a second Intelligence Engine/Fusion build.
+ *
+ * Causality discipline travels inside the data: when an event merely
+ * CO-OCCURS with a move, `cautions` carries the explicit
+ * "evidence does not establish that it caused the move" sentence — a
+ * provider repeating the supplied fields verbatim is already honest.
+ */
+export type PersonalContextSituation = {
+  /** Plain subject label — "AAPL", "Technology sector", "the broader market", "inflation (CPI, year over year)". */
+  subject: string;
+  /** Ticker symbols this situation concerns — same never-invented rule as `relatedAssets`. */
+  relatedSymbols: string[];
+  kind: "asset-event" | "asset-move" | "sector-move" | "market-move" | "macro-shift";
+  /** Deterministic plain-language fact lines translated from already-computed intelligence — a provider may quote/organize them, never alter their numbers. */
+  facts: string[];
+  /** Plain-language company-vs-sector-vs-market scope sentence, already translated from the deterministic classification — `null` when scope is genuinely unknown (never guessed). */
+  scope: string | null;
+  tone: "positive" | "negative" | "mixed" | "unclear";
+  /** Objective importance band — computed with zero personal input upstream; personal connection lives ONLY in `personalNote`. */
+  importance: "HIGH" | "MEDIUM" | "LOW";
+  /** Deterministic 0-100 from the intelligence layer — authoritative; a provider communicates it, never replaces it with its own. */
+  confidence: number;
+  /** e.g. "You hold AAPL — about 22% of your portfolio." — relevance only, never a reason the situation itself is more severe. `null` when not personally connected. */
+  personalNote: string | null;
+  /** Causality/uncertainty/sample-data caveats, plain language — material ones must be reflected in an answer that relies on this situation. */
+  cautions: string[];
+  /** Non-null when a USER-STARTED Research run could help — informational only; nothing here ever triggers Research. */
+  researchSuggestion: string | null;
+  /** "live" = verified data only; "sample" = illustrative/simulated data (must never be presented as verified news/live facts); "mixed". */
+  dataState: "live" | "sample" | "mixed";
+};
+
+/**
  * The one AI-safe contract this app will ever hand to a future `AiProvider`
  * method for "explain my Personal Intelligence" operations — built
  * exclusively by `buildPersonalIntelligenceContext()`
@@ -627,5 +670,23 @@ export type PersonalIntelligenceContext = {
    * never a reason to block the rest of the context.
    */
   memoryContext?: string[];
+  /**
+   * Phase 5I — the top cross-domain intelligence situations selected and
+   * translated for THIS question by `features/ai-chat/intelligence-context.ts`'s
+   * deterministic adapter (bounded to its own caps, ranked queried-asset
+   * first) — see `PersonalContextSituation`'s own doc comment. Optional/
+   * absent for callers that don't wire Fusion in (the briefing path) and
+   * when Fusion was unavailable upstream — never a reason to block the rest
+   * of the context.
+   */
+  situations?: PersonalContextSituation[];
+  /**
+   * Phase 5I — explicit, deterministic honesty constraints about what this
+   * context does NOT contain (e.g. no verified live news, no current macro
+   * figures), phrased as directives a provider must obey — the structural
+   * defense against a model silently filling data gaps from its general
+   * knowledge. Optional/absent when a caller doesn't compute them.
+   */
+  dataLimitations?: string[];
   generatedAt: string;
 };

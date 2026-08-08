@@ -655,3 +655,97 @@ describe("deterministicProvider.chatPersonalIntelligence — Wavjor Intelligence
     expect(response.answer.toLowerCase()).toContain("nothing");
   });
 });
+
+describe("deterministicProvider.chatPersonalIntelligence — Fusion situations (Phase 5I)", () => {
+  const SITUATION_CONTEXT: PersonalIntelligenceContext = {
+    ...EMPTY_CONTEXT,
+    situations: [
+      {
+        subject: "AAPL",
+        relatedSymbols: ["AAPL"],
+        kind: "asset-move",
+        facts: ["Price change over the last ~5 trading days: -8.3%"],
+        scope:
+          "The move appears specific to AAPL rather than driven by its sector or the broader market.",
+        tone: "negative",
+        importance: "HIGH",
+        confidence: 64,
+        personalNote:
+          "You hold AAPL — about 22% of your portfolio. This affects how relevant it is to you, not how significant the situation itself is.",
+        cautions: [
+          "Wavjor can see the move, but does not yet have enough evidence to establish the reason.",
+        ],
+        researchSuggestion:
+          "Wavjor has not established the cause — a Research run (which you can start yourself) could investigate it.",
+        dataState: "live",
+      },
+    ],
+  };
+
+  it("answers a queried-symbol question from the matching situation with its deterministic confidence", async () => {
+    const response = await deterministicProvider.chatPersonalIntelligence(
+      SITUATION_CONTEXT,
+      "Why is AAPL down?",
+    );
+    expect(response.answer).toContain("-8.3%");
+    expect(response.answer).toContain("specific to AAPL");
+    expect(response.answer).toContain("enough evidence to establish the reason");
+    expect(response.relatedAssets).toEqual(["AAPL"]);
+    // Deterministic Fusion confidence is authoritative — not the intent-template 85/35/15.
+    expect(response.confidence).toBe(64);
+  });
+
+  it("grounds a general why-question in the top situation when no symbol is named", async () => {
+    const response = await deterministicProvider.chatPersonalIntelligence(
+      SITUATION_CONTEXT,
+      "why did things move today?",
+    );
+    expect(response.answer).toContain("AAPL");
+    expect(response.confidence).toBe(64);
+  });
+
+  it("mentions the research suggestion without triggering anything", async () => {
+    const response = await deterministicProvider.chatPersonalIntelligence(
+      SITUATION_CONTEXT,
+      "Why is AAPL down?",
+    );
+    expect(response.answer).toContain("Research run");
+    expect(response.answer).toContain("start");
+  });
+
+  it("passes through sample-data disclosure for a simulated situation", async () => {
+    const simulated: PersonalIntelligenceContext = {
+      ...EMPTY_CONTEXT,
+      situations: [
+        {
+          ...SITUATION_CONTEXT.situations![0],
+          dataState: "sample",
+          cautions: [
+            "Part of this is based on illustrative sample data, not verified live information.",
+          ],
+        },
+      ],
+    };
+    const response = await deterministicProvider.chatPersonalIntelligence(
+      simulated,
+      "Why is AAPL down?",
+    );
+    expect(response.answer).toContain("illustrative sample data");
+  });
+
+  it("falls back to pre-5I behavior when the question matches no situation", async () => {
+    const response = await deterministicProvider.chatPersonalIntelligence(
+      SITUATION_CONTEXT,
+      "what is on my watchlist?",
+    );
+    expect(response.answer).not.toContain("-8.3%");
+  });
+
+  it("still validates against the unchanged response schema", async () => {
+    const response = await deterministicProvider.chatPersonalIntelligence(
+      SITUATION_CONTEXT,
+      "Why is AAPL down?",
+    );
+    expect(aiChatResponseSchema.safeParse(response).success).toBe(true);
+  });
+});

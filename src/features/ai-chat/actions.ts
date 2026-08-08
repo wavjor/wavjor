@@ -11,7 +11,8 @@ import {
   getPersonalIntelligenceContext,
   getServerPersonalSummaryInput,
 } from "@/features/personal-intelligence/service";
-import { buildIntelligenceContextSummaries } from "@/features/intelligence-engine/service";
+import { buildAskWavjorIntelligenceBundle } from "@/features/intelligence-engine/service";
+import { buildAskIntelligenceContext } from "@/features/ai-chat/intelligence-context";
 import { getCompressedMemoryForUser } from "@/features/memory-engine/integration";
 import { chatPersonalIntelligenceAction } from "@/features/ai-analysis/actions";
 import type {
@@ -221,13 +222,29 @@ export async function sendChatMessageAction(input: {
     // one would compute a different cache fingerprint and silently miss a
     // real cached `ReasoningResult`.
     const compressedMemory = await getCompressedMemoryForUser(user.id, new Date().toISOString());
-    const [baseContext, intelligenceSummaries] = await Promise.all([
+    // Phase 5I — ONE engine run produces both the compressed summaries and
+    // the Fusion situations (`buildAskWavjorIntelligenceBundle` — identical
+    // provider/engine cost to the previous `buildIntelligenceContextSummaries`
+    // call, never a second fact build). The raw `FusedSituation`s are handed
+    // ONLY to the deterministic adapter below; they are never spread into
+    // the provider-facing context themselves.
+    const [baseContext, intelligenceBundle] = await Promise.all([
       getPersonalIntelligenceContext(personalContextInput),
-      buildIntelligenceContextSummaries(personalContextInput, compressedMemory),
+      buildAskWavjorIntelligenceBundle(personalContextInput, compressedMemory),
     ]);
+    // Deterministic, question-aware selection + plain-language translation
+    // (`ai-chat/intelligence-context.ts`) — zero LLM involvement; Fusion
+    // being unavailable simply yields no `situations`, and the chat degrades
+    // to exactly the pre-5I context.
+    const askIntelligence = buildAskIntelligenceContext({
+      fusedSituations: intelligenceBundle.fusedSituations,
+      question: parsed.data.content,
+    });
     const context = {
       ...baseContext,
-      ...intelligenceSummaries,
+      ...intelligenceBundle.summaries,
+      situations: askIntelligence.situations,
+      dataLimitations: askIntelligence.dataLimitations,
       memoryContext: compressedMemory.facts.map((fact) => fact.text),
     };
     const chatResult = await chatPersonalIntelligenceAction(context, parsed.data.content);
