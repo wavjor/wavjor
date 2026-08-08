@@ -1,0 +1,571 @@
+import { describe, expect, it } from "vitest";
+import {
+  buildFusedSituations,
+  MAX_FUSED_SITUATIONS,
+  MAX_MACRO_CONTEXT_FACTS,
+} from "@/features/intelligence-fusion/builder";
+import { buildRelationshipGraph } from "@/features/relationship-graph/builder";
+import {
+  buildCompanySectorFact,
+  buildFusionEvent,
+  buildFusionInput,
+  buildMacroFactFixture,
+  buildMomentumFact,
+  buildMoveClassificationFact,
+  buildNumericCompanyFact,
+  buildSectorBenchmarkReturnFact,
+  buildSectorVsMarketFact,
+  buildSignalFixture,
+} from "@/features/intelligence-fusion/test-fixtures";
+import type { FusionFactsInput } from "@/features/intelligence-fusion/builder";
+
+/** The canonical merge scenario: AAPL has a classified company-specific down-move AND exactly one live event — the phase's "should become ONE AAPL situation" example. */
+function mergeScenario(overrides: Partial<FusionFactsInput> = {}): FusionFactsInput {
+  return buildFusionInput({
+    marketFacts: [buildMomentumFact("AAPL", "5D", -4.2)],
+    sectorFacts: [
+      buildMoveClassificationFact({
+        assetSymbol: "AAPL",
+        sector: "Technology",
+        value: "COMPANY_SPECIFIC",
+        classificationReasons: ["asset-diverged-from-sector", "sector-tracked-market"],
+      }),
+    ],
+    financialEvents: [
+      buildFusionEvent(
+        { id: "fev:aapl:earnings:1", affectedAssets: ["AAPL"] },
+        { direction: "NEGATIVE", materiality: "HIGH" },
+      ),
+    ],
+    ...overrides,
+  });
+}
+
+describe("buildFusedSituations — identity and determinism", () => {
+  it("produces deterministic ids and subject keys", () => {
+    const situations = buildFusedSituations(mergeScenario());
+    expect(situations).toHaveLength(1);
+    expect(situations[0].id).toBe("fus:company_event:asset:AAPL:event:fev:aapl:earnings:1");
+    expect(situations[0].subjectKey).toBe("asset:AAPL:event:fev:aapl:earnings:1");
+  });
+
+  it("is input-order independent", () => {
+    const input = buildFusionInput({
+      marketFacts: [buildMomentumFact("AAPL", "5D", -4.2), buildMomentumFact("MSFT", "5D", 2)],
+      sectorFacts: [
+        buildMoveClassificationFact({
+          assetSymbol: "AAPL",
+          sector: "Technology",
+          value: "COMPANY_SPECIFIC",
+          classificationReasons: ["asset-diverged-from-sector", "sector-tracked-market"],
+        }),
+        buildMoveClassificationFact({
+          assetSymbol: "MSFT",
+          sector: "Technology",
+          value: "MARKET_ALIGNED",
+        }),
+      ],
+      financialEvents: [buildFusionEvent({ id: "fev:b" }), buildFusionEvent({ id: "fev:a" })],
+      macroFacts: [buildMacroFactFixture("FED_FUNDS_RATE", { trend: "RISING" })],
+    });
+    const reversed: FusionFactsInput = {
+      ...input,
+      marketFacts: [...input.marketFacts].reverse(),
+      sectorFacts: [...input.sectorFacts].reverse(),
+      financialEvents: [...input.financialEvents].reverse(),
+      macroFacts: [...input.macroFacts].reverse(),
+    };
+    expect(buildFusedSituations(input)).toEqual(buildFusedSituations(reversed));
+  });
+
+  it("is repeatable", () => {
+    const input = mergeScenario();
+    expect(buildFusedSituations(input)).toEqual(buildFusedSituations(input));
+  });
+
+  it("dedupes duplicate evidence — the same fact supplied twice counts once", () => {
+    const momentum = buildMomentumFact("AAPL", "5D", -4.2);
+    const situations = buildFusedSituations(
+      mergeScenario({ marketFacts: [momentum, { ...momentum }] }),
+    );
+    const refIds = situations[0].evidence.map((item) => item.refId);
+    expect(new Set(refIds).size).toBe(refIds.length);
+  });
+});
+
+describe("buildFusedSituations — one real situation once (Rule #1)", () => {
+  it("merges a classified move with its single live event into ONE situation", () => {
+    const situations = buildFusedSituations(mergeScenario());
+    expect(situations).toHaveLength(1);
+    const [situation] = situations;
+    expect(situation.situationType).toBe("COMPANY_EVENT");
+    expect(situation.scope).toBe("COMPANY_SPECIFIC");
+    // Both the event AND the movement evidence live in the one situation.
+    expect(situation.supportingEventIds).toContain("fev:aapl:earnings:1");
+    expect(situation.supportingFactIds.length).toBeGreaterThan(0);
+  });
+
+  it("keeps genuinely different events separate — and the move stays its own situation when attribution is ambiguous", () => {
+    const situations = buildFusedSituations(
+      mergeScenario({
+        financialEvents: [
+          buildFusionEvent({ id: "fev:aapl:earnings:1", affectedAssets: ["AAPL"] }),
+          buildFusionEvent(
+            { id: "fev:aapl:lawsuit:1", affectedAssets: ["AAPL"] },
+            { eventType: "LAWSUIT", canonicalTitle: "Apple faces class action lawsuit" },
+          ),
+        ],
+      }),
+    );
+    const eventSituations = situations.filter((s) => s.situationType === "COMPANY_EVENT");
+    const moveSituations = situations.filter((s) => s.situationType === "ASSET_MOVE");
+    expect(eventSituations).toHaveLength(2);
+    expect(moveSituations).toHaveLength(1);
+    // The unabsorbed move links both events as CO_OCCURRING evidence.
+    expect(moveSituations[0].supportingEventIds).toHaveLength(2);
+  });
+
+  it("an absorbed move never also emits a separate ASSET_MOVE situation", () => {
+    const situations = buildFusedSituations(mergeScenario());
+    expect(situations.filter((s) => s.situationType === "ASSET_MOVE")).toHaveLength(0);
+  });
+});
+
+describe("buildFusedSituations — facts do not become causes (Rule #2)", () => {
+  it("event + move co-occurrence is CO_OCCURRING with explicit causality uncertainty, never causal", () => {
+    const [situation] = buildFusedSituations(mergeScenario());
+    const movementEvidence = situation.evidence.filter(
+      (item) => item.family === "market" || item.family === "sector",
+    );
+    expect(movementEvidence.length).toBeGreaterThan(0);
+    for (const item of movementEvidence) expect(item.association).toBe("CO_OCCURRING");
+    expect(situation.uncertaintyReasons).toContain("event-move-causality-not-established");
+  });
+
+  it("no association vocabulary value expresses causation", () => {
+    const [situation] = buildFusedSituations(mergeScenario());
+    for (const item of situation.evidence) {
+      expect(["CONFIRMED_RELATIONSHIP", "CO_OCCURRING", "CONTEXT_ONLY"]).toContain(
+        item.association,
+      );
+    }
+  });
+});
+
+describe("buildFusedSituations — scope sourced from 5F (Rule #4)", () => {
+  const scopes = [
+    ["COMPANY_SPECIFIC", "COMPANY_SPECIFIC"],
+    ["SECTOR_ALIGNED", "SECTOR_LEVEL"],
+    ["MARKET_ALIGNED", "MARKET_LEVEL"],
+    ["MIXED", "MIXED"],
+  ] as const;
+
+  for (const [classification, expectedScope] of scopes) {
+    it(`maps 5F ${classification} to ${expectedScope} without recomputing`, () => {
+      const situations = buildFusedSituations(
+        buildFusionInput({
+          // An extreme momentum value that would NOT match the classification
+          // if Fusion recomputed scope from returns — proving 5F is trusted.
+          marketFacts: [buildMomentumFact("AAPL", "5D", -25)],
+          sectorFacts: [
+            buildMoveClassificationFact({
+              assetSymbol: "AAPL",
+              sector: "Technology",
+              value: classification,
+            }),
+          ],
+        }),
+      );
+      const move = situations.find((s) => s.situationType === "ASSET_MOVE")!;
+      expect(move.scope).toBe(expectedScope);
+    });
+  }
+
+  it("MIXED classification records a SCOPE_MISMATCH tension", () => {
+    const situations = buildFusedSituations(
+      buildFusionInput({
+        sectorFacts: [
+          buildMoveClassificationFact({
+            assetSymbol: "AAPL",
+            sector: "Technology",
+            value: "MIXED",
+          }),
+        ],
+      }),
+    );
+    const move = situations.find((s) => s.situationType === "ASSET_MOVE")!;
+    expect(move.conflicts.some((c) => c.type === "SCOPE_MISMATCH")).toBe(true);
+  });
+});
+
+describe("buildFusedSituations — events enrich, never override (Rule #5)", () => {
+  it("preserves a direction mismatch as tension while keeping both directions", () => {
+    const situations = buildFusedSituations(
+      mergeScenario({
+        marketFacts: [buildMomentumFact("AAPL", "5D", 6)], // positive move
+        financialEvents: [
+          buildFusionEvent(
+            { id: "fev:aapl:earnings:1", affectedAssets: ["AAPL"] },
+            { direction: "NEGATIVE" },
+          ),
+        ],
+      }),
+    );
+    const [situation] = situations;
+    // Anchor (event) direction survives; the move's own direction survives
+    // on its evidence — nothing is "corrected".
+    expect(situation.direction).toBe("NEGATIVE");
+    const momentumEvidence = situation.evidence.find((item) => item.family === "market")!;
+    expect(momentumEvidence.direction).toBe("POSITIVE");
+    expect(situation.conflicts.some((c) => c.type === "DIRECTION_MISMATCH")).toBe(true);
+  });
+
+  it("flags TIME_MISMATCH when an associated event's timing is not established as current", () => {
+    const situations = buildFusedSituations(
+      mergeScenario({
+        financialEvents: [
+          buildFusionEvent(
+            { id: "fev:aapl:earnings:1", affectedAssets: ["AAPL"] },
+            { novelty: "UNKNOWN" },
+          ),
+        ],
+      }),
+    );
+    expect(situations[0].conflicts.some((c) => c.type === "TIME_MISMATCH")).toBe(true);
+  });
+});
+
+describe("buildFusedSituations — macro is context (Rule #6)", () => {
+  it("attaches bounded, CONTEXT_ONLY macro facts to MARKET_MOVE situations only", () => {
+    const macroFacts = [
+      buildMacroFactFixture("FED_FUNDS_RATE", { trend: "RISING" }),
+      buildMacroFactFixture("CPI_YOY", { id: "macro:cpi_yoy:2026-07-01", trend: "ACCELERATING" }),
+      buildMacroFactFixture("UNEMPLOYMENT_RATE", { id: "macro:unemployment_rate:2026-07-01" }),
+      buildMacroFactFixture("REAL_GDP", { id: "macro:real_gdp:2026-07-01" }),
+      buildMacroFactFixture("TREASURY_YIELD_10Y", { id: "macro:treasury_yield_10y:2026-07-01" }),
+    ];
+    const situations = buildFusedSituations(
+      buildFusionInput({
+        sectorFacts: [
+          buildMoveClassificationFact({
+            assetSymbol: "AAPL",
+            sector: "Technology",
+            value: "MARKET_ALIGNED",
+          }),
+        ],
+        macroFacts,
+      }),
+    );
+    const market = situations.find((s) => s.situationType === "MARKET_MOVE")!;
+    const macroEvidence = market.evidence.filter((item) => item.family === "macro");
+    expect(macroEvidence.length).toBeLessThanOrEqual(MAX_MACRO_CONTEXT_FACTS);
+    for (const item of macroEvidence) expect(item.association).toBe("CONTEXT_ONLY");
+
+    const assetMove = situations.find((s) => s.situationType === "ASSET_MOVE");
+    if (assetMove) {
+      expect(assetMove.evidence.filter((item) => item.family === "macro")).toHaveLength(0);
+    }
+  });
+
+  it("asset situations never carry macro evidence", () => {
+    const situations = buildFusedSituations(
+      mergeScenario({
+        macroFacts: [buildMacroFactFixture("FED_FUNDS_RATE", { trend: "RISING" })],
+      }),
+    );
+    const eventSituation = situations.find((s) => s.situationType === "COMPANY_EVENT")!;
+    expect(eventSituation.evidence.filter((item) => item.family === "macro")).toHaveLength(0);
+  });
+
+  it("a macro fact with a real shift anchors its own non-causal MACRO_SHIFT situation", () => {
+    const situations = buildFusedSituations(
+      buildFusionInput({
+        macroFacts: [
+          buildMacroFactFixture("FED_FUNDS_RATE", { trend: "RISING" }),
+          buildMacroFactFixture("CPI_YOY", { id: "macro:cpi_yoy:2026-07-01", trend: "STABLE" }),
+        ],
+      }),
+    );
+    expect(situations).toHaveLength(1);
+    expect(situations[0].situationType).toBe("MACRO_SHIFT");
+    expect(situations[0].subjectKey).toBe("macro:FED_FUNDS_RATE:2026-07-01");
+    // Non-causal: no affected assets, no market-direction claim.
+    expect(situations[0].affectedAssets).toEqual([]);
+    expect(situations[0].direction).toBe("UNKNOWN");
+  });
+});
+
+describe("buildFusedSituations — company facts (Rule #7)", () => {
+  it("attaches only the policy-relevant fundamentals to an earnings event", () => {
+    const situations = buildFusedSituations(
+      mergeScenario({
+        companyFacts: [
+          buildNumericCompanyFact("AAPL", "REVENUE_GROWTH", 0.12),
+          buildNumericCompanyFact("AAPL", "GROSS_MARGIN", 0.44),
+          buildNumericCompanyFact("AAPL", "PB", 40), // NOT in the EARNINGS table
+        ],
+      }),
+    );
+    const [situation] = situations;
+    const companyRefs = situation.evidence.filter((item) => item.family === "company");
+    expect(companyRefs.map((item) => item.refId).sort()).toEqual([
+      "company:gross_margin:AAPL:2026-08-09",
+      "company:revenue_growth:AAPL:2026-08-09",
+    ]);
+    for (const item of companyRefs) expect(item.association).toBe("CONTEXT_ONLY");
+  });
+
+  it("a plain price move never carries fundamentals", () => {
+    const situations = buildFusedSituations(
+      buildFusionInput({
+        sectorFacts: [
+          buildMoveClassificationFact({
+            assetSymbol: "AAPL",
+            sector: "Technology",
+            value: "COMPANY_SPECIFIC",
+          }),
+        ],
+        companyFacts: [buildNumericCompanyFact("AAPL", "PE", 30)],
+      }),
+    );
+    const move = situations.find((s) => s.situationType === "ASSET_MOVE")!;
+    expect(move.evidence.filter((item) => item.family === "company")).toHaveLength(0);
+  });
+});
+
+describe("buildFusedSituations — sector/market situations and graph consumption (Rule #10)", () => {
+  it("builds a SECTOR_MOVE from the 5G divergence edges without recomputing", () => {
+    const sectorFacts = [
+      buildMoveClassificationFact({
+        assetSymbol: "AAPL",
+        sector: "Technology",
+        value: "SECTOR_ALIGNED",
+        classificationReasons: ["asset-tracked-sector", "sector-diverged-from-market"],
+      }),
+      buildSectorVsMarketFact({ sector: "Technology" }),
+      buildSectorBenchmarkReturnFact({ sector: "Technology", benchmarkSymbol: "XLK" }),
+    ];
+    const companyFacts = [buildCompanySectorFact("AAPL", "Technology")];
+    const graph = buildRelationshipGraph({
+      marketFacts: [],
+      companyFacts,
+      financialEvents: [],
+      macroFacts: [],
+      sectorFacts,
+      portfolioSymbols: ["AAPL"],
+      watchlistSymbols: [],
+      observedAt: "2026-08-09T12:00:00.000Z",
+    });
+    const situations = buildFusedSituations(
+      buildFusionInput({ sectorFacts, companyFacts, relationshipGraph: graph }),
+    );
+    const sectorMove = situations.find((s) => s.situationType === "SECTOR_MOVE")!;
+    expect(sectorMove).toBeDefined();
+    expect(sectorMove.scope).toBe("SECTOR_LEVEL");
+    expect(sectorMove.supportingRelationshipEdgeIds.length).toBeGreaterThan(0);
+    expect(sectorMove.affectedAssets).toContain("AAPL");
+    // The sector ETF's own positive return gives the situation direction.
+    expect(sectorMove.direction).toBe("POSITIVE");
+  });
+
+  it("builds one MARKET_MOVE when 5F classified assets market-aligned", () => {
+    const situations = buildFusedSituations(
+      buildFusionInput({
+        sectorFacts: [
+          buildMoveClassificationFact({
+            assetSymbol: "AAPL",
+            sector: "Technology",
+            value: "MARKET_ALIGNED",
+          }),
+          buildMoveClassificationFact({
+            assetSymbol: "MSFT",
+            sector: "Technology",
+            value: "MARKET_ALIGNED",
+          }),
+        ],
+      }),
+    );
+    const marketMoves = situations.filter((s) => s.situationType === "MARKET_MOVE");
+    expect(marketMoves).toHaveLength(1);
+    expect(marketMoves[0].affectedAssets).toEqual(["AAPL", "MSFT"]);
+    expect(marketMoves[0].scope).toBe("MARKET_LEVEL");
+  });
+});
+
+describe("buildFusedSituations — simulation (Rule #13)", () => {
+  it("a situation anchored by a simulated event is simulated, fail-closed", () => {
+    const situations = buildFusedSituations(
+      buildFusionInput({
+        financialEvents: [buildFusionEvent({ id: "fev:mock:1", isSimulated: true })],
+      }),
+    );
+    expect(situations[0].isSimulated).toBe(true);
+    expect(situations[0].provenance).toBe("MOCK");
+  });
+
+  it("a live move with an attached simulated event stays live, with the simulated evidence individually flagged", () => {
+    const situations = buildFusedSituations(
+      mergeScenario({
+        financialEvents: [
+          buildFusionEvent({ id: "fev:mock:1", affectedAssets: ["AAPL"], isSimulated: true }),
+        ],
+      }),
+    );
+    // Simulated events never absorb the move — it stays its own live situation.
+    const move = situations.find((s) => s.situationType === "ASSET_MOVE")!;
+    expect(move.isSimulated).toBe(false);
+    const simulatedEvidence = move.evidence.find((item) => item.refId === "fev:mock:1")!;
+    expect(simulatedEvidence.isSimulated).toBe(true);
+  });
+
+  it("simulated evidence never increases confidence", () => {
+    const withSimulatedEvent = buildFusedSituations(
+      mergeScenario({
+        financialEvents: [
+          buildFusionEvent({ id: "fev:mock:1", affectedAssets: ["AAPL"], isSimulated: true }),
+        ],
+      }),
+    ).find((s) => s.situationType === "ASSET_MOVE")!;
+    const withoutEvent = buildFusedSituations(mergeScenario({ financialEvents: [] })).find(
+      (s) => s.situationType === "ASSET_MOVE",
+    )!;
+
+    const diversityReason = (reasons: string[]) =>
+      reasons.find((reason) => reason.startsWith("bonus:live-family-diversity"));
+    expect(diversityReason(withSimulatedEvent.confidence.reasons)).toEqual(
+      diversityReason(withoutEvent.confidence.reasons),
+    );
+  });
+});
+
+describe("buildFusedSituations — missing data and uncertainty (Rule #14)", () => {
+  it("a company-specific move with no explanatory event records an EVIDENCE_GAP, not a negative claim", () => {
+    const situations = buildFusedSituations(
+      buildFusionInput({
+        marketFacts: [buildMomentumFact("AAPL", "5D", -8)],
+        sectorFacts: [
+          buildMoveClassificationFact({
+            assetSymbol: "AAPL",
+            sector: "Technology",
+            value: "COMPANY_SPECIFIC",
+          }),
+        ],
+      }),
+    );
+    const move = situations.find((s) => s.situationType === "ASSET_MOVE")!;
+    expect(move.conflicts.some((c) => c.type === "EVIDENCE_GAP")).toBe(true);
+    expect(move.uncertaintyReasons).toContain("no-explanatory-event");
+  });
+
+  it("a missing momentum fact yields UNKNOWN direction with an explicit uncertainty reason", () => {
+    const situations = buildFusedSituations(
+      buildFusionInput({
+        sectorFacts: [
+          buildMoveClassificationFact({
+            assetSymbol: "AAPL",
+            sector: "Technology",
+            value: "SECTOR_ALIGNED",
+          }),
+        ],
+      }),
+    );
+    const move = situations.find((s) => s.situationType === "ASSET_MOVE")!;
+    expect(move.direction).toBe("UNKNOWN");
+    expect(move.uncertaintyReasons).toContain("movement-direction-unavailable");
+  });
+});
+
+describe("buildFusedSituations — novelty (Rule #15)", () => {
+  it("reuses event novelty for event situations, UNKNOWN everywhere else", () => {
+    const situations = buildFusedSituations(
+      mergeScenario({
+        financialEvents: [
+          buildFusionEvent(
+            { id: "fev:aapl:earnings:1", affectedAssets: ["AAPL"] },
+            { novelty: "NEW" },
+          ),
+          buildFusionEvent({ id: "fev:aapl:lawsuit:1", affectedAssets: ["AAPL"] }),
+        ],
+      }),
+    );
+    for (const situation of situations) {
+      if (situation.situationType === "COMPANY_EVENT") {
+        expect(["NEW", "UPDATE", "UNKNOWN"]).toContain(situation.novelty);
+      } else {
+        expect(situation.novelty).toBe("UNKNOWN");
+      }
+    }
+  });
+});
+
+describe("buildFusedSituations — researchNeed", () => {
+  it("RECOMMENDED for an unexplained company-specific divergence", () => {
+    const situations = buildFusedSituations(
+      buildFusionInput({
+        sectorFacts: [
+          buildMoveClassificationFact({
+            assetSymbol: "AAPL",
+            sector: "Technology",
+            value: "COMPANY_SPECIFIC",
+          }),
+        ],
+      }),
+    );
+    expect(situations.find((s) => s.situationType === "ASSET_MOVE")!.researchNeed).toBe(
+      "RECOMMENDED",
+    );
+  });
+
+  it("OPTIONAL when a co-occurring event leaves causality unresolved", () => {
+    const [situation] = buildFusedSituations(mergeScenario());
+    expect(situation.researchNeed).toBe("OPTIONAL");
+  });
+
+  it("NONE for a routine market-aligned move", () => {
+    const situations = buildFusedSituations(
+      buildFusionInput({
+        marketFacts: [buildMomentumFact("AAPL", "5D", 2)],
+        sectorFacts: [
+          buildMoveClassificationFact({
+            assetSymbol: "AAPL",
+            sector: "Technology",
+            value: "MARKET_ALIGNED",
+          }),
+        ],
+      }),
+    );
+    expect(situations.find((s) => s.situationType === "ASSET_MOVE")!.researchNeed).toBe("NONE");
+  });
+});
+
+describe("buildFusedSituations — signals as additive evidence (Rule #9)", () => {
+  it("attaches matching evaluator signals as CONTEXT_ONLY evidence", () => {
+    const situations = buildFusedSituations(mergeScenario(), [buildSignalFixture("AAPL")]);
+    const [situation] = situations;
+    expect(situation.supportingSignalIds).toEqual(["sig:test:AAPL"]);
+    const signalEvidence = situation.evidence.find((item) => item.family === "signal")!;
+    expect(signalEvidence.association).toBe("CONTEXT_ONLY");
+  });
+});
+
+describe("buildFusedSituations — caps and truncation", () => {
+  it("caps total situations deterministically at MAX_FUSED_SITUATIONS", () => {
+    const events = Array.from({ length: MAX_FUSED_SITUATIONS + 5 }, (_, i) =>
+      buildFusionEvent({
+        id: `fev:evt:${String(i).padStart(2, "0")}`,
+        affectedAssets: [`SYM${i}`],
+      }),
+    );
+    const situations = buildFusedSituations(buildFusionInput({ financialEvents: events }));
+    expect(situations).toHaveLength(MAX_FUSED_SITUATIONS);
+    // Deterministic under reversal.
+    const reversed = buildFusedSituations(
+      buildFusionInput({ financialEvents: [...events].reverse() }),
+    );
+    expect(reversed).toEqual(situations);
+  });
+
+  it("empty input produces no situations — never a fabricated one", () => {
+    expect(buildFusedSituations(buildFusionInput())).toEqual([]);
+  });
+});

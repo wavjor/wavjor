@@ -3,6 +3,8 @@ import { buildIntelligenceFacts } from "@/features/intelligence-engine/fact-buil
 import { runAllEvaluators } from "@/features/intelligence-engine/evaluators";
 import { buildStories } from "@/features/intelligence-engine/story-engine";
 import { runBrain } from "@/features/intelligence-engine/brain/brain";
+import { buildFusedSituations } from "@/features/intelligence-fusion/builder";
+import type { FusedSituation } from "@/features/intelligence-fusion/types";
 import { peekCachedResearchResult } from "@/features/research-engine/service";
 import {
   peekReasoningAvailability,
@@ -93,11 +95,28 @@ export async function buildWavjorIntelligenceContext(
     );
   }
 
+  // Phase 5H — Intelligence Fusion, a pure sibling pass over the SAME
+  // already-built `facts` (5B–5G families + relationship graph) and the
+  // SAME `activeSignals` — zero additional provider calls, no second fact
+  // build, no circularity (evaluators/Brain above never see Fusion's
+  // output). Same isolation discipline as `brain`: an unexpected Fusion
+  // failure degrades to `[]`, never takes down the context.
+  let fusedSituations: FusedSituation[] = [];
+  try {
+    fusedSituations = buildFusedSituations(facts, activeSignals);
+  } catch (error) {
+    console.error(
+      "[intelligence-engine/service] buildFusedSituations() failed — degrading to fusedSituations: [], stories/signals/brain are unaffected",
+      error,
+    );
+  }
+
   return {
     stories,
     signals: activeSignals,
     generatedAt: new Date().toISOString(),
     brain,
+    fusedSituations,
   };
 }
 

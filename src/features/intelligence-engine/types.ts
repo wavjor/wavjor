@@ -1,4 +1,5 @@
 import type { BrainOutput } from "@/features/intelligence-engine/brain/types";
+import type { FusedSituation } from "@/features/intelligence-fusion/types";
 
 /**
  * Wavjor Intelligence Engine V1 — the shared signal/story/context contract.
@@ -127,4 +128,17 @@ export type WavjorIntelligenceContext = {
    * never treat it as a reason the whole context is invalid.
    */
   brain: BrainOutput | null;
+  /**
+   * Phase 5H — the Intelligence Fusion layer's cross-domain
+   * `FusedSituation`s (`features/intelligence-fusion/builder.ts`), a pure
+   * SIBLING output computed once from the same `facts`/`activeSignals` this
+   * context is already built from — evaluators/Brain never consume it (no
+   * circularity), and no Dashboard surface renders it yet (no duplicate
+   * cards; consumption is 5I/UI-redesign scope). Optional so contexts
+   * hand-built before 5H (older test fixtures) stay valid: absent means
+   * "fusion unavailable", and `buildWavjorIntelligenceContext()` always
+   * populates it (possibly `[]`; degrades to `[]` on an unexpected Fusion
+   * failure, same isolation discipline as `brain`).
+   */
+  fusedSituations?: FusedSituation[];
 };
