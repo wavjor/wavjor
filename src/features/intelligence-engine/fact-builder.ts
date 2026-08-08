@@ -41,6 +41,8 @@ import {
   type SectorHoldingInput,
 } from "@/features/sector-intelligence/builder";
 import type { SectorFact } from "@/features/sector-intelligence/types";
+import { buildRelationshipGraph } from "@/features/relationship-graph/builder";
+import type { RelationshipGraph } from "@/features/relationship-graph/types";
 import type { PortfolioAssetType, PortfolioHolding } from "@/lib/mock-portfolio-data";
 import type {
   PersonalSummaryInput,
@@ -172,6 +174,18 @@ export type IntelligenceFacts = {
    * never a fabricated fact.
    */
   sectorFacts: SectorFact[];
+  /**
+   * Phase 5G — the deterministic in-memory Relationship Graph
+   * (`features/relationship-graph/builder.ts`'s `buildRelationshipGraph()`),
+   * built ONCE per request as a pure structural restatement of the
+   * already-built 5B–5F fact families above — ZERO additional provider
+   * calls, no persistence, no AI. Every edge cites the fact/event ids that
+   * established it (`sourceRefs`), so 5H Fusion can always answer "why
+   * does this relationship exist?". Objective edges are identical for
+   * every user; personalization lives only in ASSET nodes'
+   * `personalContext` relevance metadata.
+   */
+  relationshipGraph: RelationshipGraph;
   generatedAt: string;
 };
 
@@ -498,6 +512,20 @@ export async function buildIntelligenceFacts(
     observedAt: generatedAt,
   });
 
+  // Phase 5G — built LAST, after every prerequisite fact family above has
+  // resolved, from those exact arrays — pure local CPU work, zero
+  // additional provider calls, nothing recomputed.
+  const relationshipGraph = buildRelationshipGraph({
+    marketFacts,
+    companyFacts,
+    financialEvents,
+    macroFacts,
+    sectorFacts,
+    portfolioSymbols: holdings.map((holding) => holding.symbol),
+    watchlistSymbols,
+    observedAt: generatedAt,
+  });
+
   return {
     hasPortfolio: holdings.length > 0,
     hasWatchlist: watchlistSymbols.length > 0,
@@ -516,6 +544,7 @@ export async function buildIntelligenceFacts(
     financialEvents,
     macroFacts,
     sectorFacts,
+    relationshipGraph,
     generatedAt,
   };
 }

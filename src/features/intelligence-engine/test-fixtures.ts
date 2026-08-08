@@ -50,6 +50,12 @@ const BASE_FACTS: IntelligenceFacts = {
   financialEvents: [],
   macroFacts: [],
   sectorFacts: [],
+  relationshipGraph: {
+    nodes: [],
+    edges: [],
+    observedAt: new Date().toISOString(),
+    truncated: false,
+  },
   generatedAt: new Date().toISOString(),
 };
 
