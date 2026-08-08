@@ -14,6 +14,7 @@ import type { WavjorIntelligenceContext } from "@/features/intelligence-engine/t
 import type {
   BrainOutput,
   NextConsiderationCandidate,
+  UserModel,
 } from "@/features/intelligence-engine/brain/types";
 import type { CompressedMemoryContext } from "@/features/memory-engine/context";
 import type {
@@ -26,6 +27,22 @@ import type {
 
 /** Section 26 — "the dashboard should show only the highest-value 3-5 stories." */
 const MAX_CONTEXT_STORIES = 5;
+
+export type BuildWavjorIntelligenceContextOptions = {
+  /**
+   * Phase 3D — Memory-derived relevance input for the Brain's Relevance
+   * Adjustment step (`applyUserModelRelevance()`), resolved by the caller
+   * via `memory-engine/integration.ts`'s `getMemoryContextForUser()` +
+   * `intelligence-engine/brain/memory-hydration.ts`'s
+   * `hydrateUserModelFromMemory()` — this function never reads Memory
+   * itself. `undefined`/`null`/omitted are all identical: `applyUserModelRelevance`'s
+   * own `!userModel` branch is the exact same "same array, same order, zero
+   * adjustments" identity path as before this option existed, so a caller
+   * with no Memory available (or one that fails to resolve it) gets
+   * byte-for-byte today's behavior, never a degraded/different one.
+   */
+  userModel?: UserModel | null;
+};
 
 /**
  * The Wavjor Intelligence Engine's single orchestration entry point (section
@@ -40,6 +57,7 @@ const MAX_CONTEXT_STORIES = 5;
  */
 export async function buildWavjorIntelligenceContext(
   input: IntelligenceFactsInput,
+  options: BuildWavjorIntelligenceContextOptions = {},
 ): Promise<WavjorIntelligenceContext> {
   const facts = await buildIntelligenceFacts(input);
   const allSignals = runAllEvaluators(facts);
@@ -59,10 +77,15 @@ export async function buildWavjorIntelligenceContext(
   // anywhere in it). Deliberately isolated in its own try/catch: an
   // unexpected Brain failure must never take down the whole context or hide
   // the real V1 `stories`/`signals` a caller already has — it only ever
-  // degrades `brain` to `null`.
+  // degrades `brain` to `null`. `options.userModel` (Phase 3D) only ever
+  // changes the RELEVANCE ORDERING `runBrain()`'s own Relevance Adjustment
+  // step produces internally — it never reaches the Fact Builder/evaluators/
+  // Story Engine above, so it can never alter a factual signal, a
+  // confidence score, or a priority band, only the order compound/conflict
+  // findings are ranked in.
   let brain: BrainOutput | null = null;
   try {
-    brain = runBrain({ signals: activeSignals, stories });
+    brain = runBrain({ signals: activeSignals, stories, userModel: options.userModel ?? null });
   } catch (error) {
     console.error(
       "[intelligence-engine/service] runBrain() failed — degrading to brain: null, V1 stories/signals are unaffected",

@@ -8,8 +8,10 @@ import {
   buildWavjorIntelligenceContext,
   type ReasoningAvailabilityMap,
 } from "@/features/intelligence-engine/service";
+import { hydrateUserModelFromMemory } from "@/features/intelligence-engine/brain/memory-hydration";
 import {
   getCompressedMemoryForUser,
+  getMemoryContextForUser,
   recordAndSnapshotFindingMemory,
   recordNextConsiderationObservation,
   type FindingMemorySnapshot,
@@ -25,6 +27,7 @@ import type {
   CompoundFinding,
   ConflictFinding,
   RankedFinding,
+  UserModel,
 } from "@/features/intelligence-engine/brain/types";
 
 /**
@@ -60,6 +63,34 @@ export async function loadActiveAlertRuleFacts(): Promise<AlertRuleFact[]> {
 function resolveMemoryUserId(user: { id: string } | null, isPreview: boolean): string | null {
   if (user) return user.id;
   return isPreview ? DEV_PREVIEW_USER.id : null;
+}
+
+/**
+ * Phase 3D — wires the EXISTING, previously-unused
+ * `hydrateUserModelFromMemory()` into the real Brain path: reads only
+ * `EXPLICIT_PREFERENCE`/`INFERRED_PREFERENCE` memory (bounded by
+ * `getMemoryContextForUser`'s own `types` filter — never the user's full
+ * memory history) and turns it into the `UserModel` `runBrain()`'s
+ * Relevance Adjustment step already knows how to consume. Never throws: a
+ * Memory Engine outage (or simply "nothing to hydrate") degrades to `null`,
+ * which is `applyUserModelRelevance()`'s own documented identity path — the
+ * Brain then runs exactly as it did before this wiring existed, never a
+ * broken or different default.
+ */
+async function resolveUserModel(userId: string, now: string): Promise<UserModel | null> {
+  try {
+    const memoryContext = await getMemoryContextForUser(userId, now, {
+      types: ["EXPLICIT_PREFERENCE", "INFERRED_PREFERENCE"],
+      purpose: "brain-context",
+    });
+    return hydrateUserModelFromMemory(memoryContext, now);
+  } catch (error) {
+    console.error(
+      "[intelligence-engine/actions] resolveUserModel failed — Brain runs with its current default relevance",
+      error,
+    );
+    return null;
+  }
 }
 
 function observationFromStory(story: IntelligenceStory): FindingObservationInput {
@@ -173,9 +204,23 @@ export async function getWavjorIntelligenceAction(): Promise<
       return { error: "Not authenticated." };
     }
     const activeAlertRules = await loadActiveAlertRuleFacts();
-    const context = await buildWavjorIntelligenceContext({ ...personalInput, activeAlertRules });
 
+    // Phase 3D — resolved BEFORE the context/Brain run (not after, like the
+    // per-finding memory writes below) because Relevance Adjustment happens
+    // INSIDE `runBrain()`, as part of building this same context — there is
+    // no later point at which a userModel could still influence this run's
+    // ranking. `memoryUserId` itself is unchanged from before this wiring:
+    // still the one place "whose memory is this" is resolved from the real
+    // session, never a client-suppliable value.
     const memoryUserId = resolveMemoryUserId(user, isPreview);
+    const userModel = memoryUserId
+      ? await resolveUserModel(memoryUserId, new Date().toISOString())
+      : null;
+    const context = await buildWavjorIntelligenceContext(
+      { ...personalInput, activeAlertRules },
+      { userModel },
+    );
+
     let memory: FindingMemoryMap = {};
     let reasoning: ReasoningAvailabilityMap = {};
     if (memoryUserId) {

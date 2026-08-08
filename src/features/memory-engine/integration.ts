@@ -3,8 +3,10 @@ import type {
   MemoryConfidence,
   MemoryPayload,
   MemoryRecord,
+  MemoryRetrievalPurpose,
   MemoryScope,
   MemoryTrend,
+  MemoryType,
   MemoryWriteCandidate,
 } from "@/features/memory-engine/types";
 import type { SignalEntity } from "@/features/intelligence-engine/types";
@@ -17,6 +19,7 @@ import {
   buildMemoryContext,
   compressMemoryContext,
   type CompressedMemoryContext,
+  type MemoryContext,
 } from "@/features/memory-engine/context";
 import { classifyNovelty } from "@/features/memory-engine/novelty";
 import { classifyRecurrence, type RecurrenceInfo } from "@/features/memory-engine/recurrence";
@@ -27,6 +30,8 @@ import {
 import { applyDecay } from "@/features/memory-engine/decay";
 import { deriveMemoryBadges, type MemoryBadge } from "@/features/memory-engine/dashboard-badges";
 import type { MemoryRepository } from "@/features/memory-engine/in-memory-repository";
+import { getProductionMemoryRepository } from "@/features/memory-engine/persistence";
+import { DEV_PREVIEW_USER } from "@/lib/dev-preview";
 
 /**
  * Sprint 2 (Phase 3C) — the ONE integration layer Dashboard/Ask Wavjor
@@ -50,6 +55,14 @@ import type { MemoryRepository } from "@/features/memory-engine/in-memory-reposi
  * its RECURRENCE-specific branch — see `decideWrite`'s `reinforceable`
  * filter). `EXPLICIT_PREFERENCE` keeps its own bare `key` as subjectKey,
  * matching `test-fixtures.ts`'s existing convention.
+ *
+ * Phase 3D — every exported function below resolves its OWN repository via
+ * `resolveRepository()` (a real, durable `getProductionMemoryRepository()`
+ * for a real user; the dev-preview demo user still gets `orchestrator.ts`'s
+ * in-memory default) rather than ever relying on that in-memory default for
+ * a real user. `options.repository` remains the explicit override every
+ * test in this feature already injects — production callers simply never
+ * supply one, so they always get the durable path.
  */
 
 export type PriorityBandLike = "HIGH" | "MEDIUM" | "LOW";
@@ -63,6 +76,30 @@ export type MemoryIntegrationOptions = {
   repository?: MemoryRepository;
   generateId?: () => string;
 };
+
+/**
+ * Phase 3D — the one place a production Memory call resolves ITS repository.
+ * `options.repository` (explicit dependency injection — every test in this
+ * feature already uses this) always wins, exactly as before. Otherwise: the
+ * dev-preview demo user gets `undefined`, which falls through to
+ * `orchestrator.ts`'s own in-memory default — there is no real Supabase
+ * auth session in dev-preview mode (no cookie-bound `auth.uid()`), so a
+ * persisted read/write would either see nothing (RLS) or violate the
+ * `profiles` foreign key, the same "never silently reads/writes the demo
+ * account" discipline `reasoning-engine/service.ts`'s `hydrateFromPersistence`/
+ * `persistSafely` already follow for Reasoning. Every other (real) user gets
+ * a freshly-resolved, request-scoped `getProductionMemoryRepository()` —
+ * never a module-level singleton, so this introduces no global mutable
+ * production state.
+ */
+async function resolveRepository(
+  userId: string,
+  options: MemoryIntegrationOptions,
+): Promise<MemoryRepository | undefined> {
+  if (options.repository) return options.repository;
+  if (userId === DEV_PREVIEW_USER.id) return undefined;
+  return getProductionMemoryRepository();
+}
 
 export function buildUserMemoryScope(userId: string): MemoryScope {
   return { kind: "user-private", userId };
@@ -119,11 +156,46 @@ export async function getUserMemoryRecords(
   options: MemoryIntegrationOptions = {},
 ): Promise<{ records: MemoryRecord[]; bySubject: Map<string, MemoryRecord[]> }> {
   const scope = buildUserMemoryScope(userId);
+  const repository = await resolveRepository(userId, options);
   const retrieval = await retrieveMemoryContext(
     { scope, maxResults: MAX_MEMORY_RECORDS, purpose },
-    { repository: options.repository, now },
+    { repository, now },
   );
   return { records: retrieval.records, bySubject: groupRecordsBySubject(retrieval.records) };
+}
+
+/**
+ * Phase 3D — the Brain's one Memory-facing read: a raw (uncompressed)
+ * `MemoryContext`, bounded to the `types` a caller actually needs (e.g.
+ * `EXPLICIT_PREFERENCE`/`INFERRED_PREFERENCE` for
+ * `hydrateUserModelFromMemory()`). Distinct from `getCompressedMemoryForUser`
+ * below, which is for AI/UI-safe deterministic sentences only — this returns
+ * the typed `MemoryContext` a caller needs to derive its OWN typed shape
+ * from (never a raw `MemoryRecord[]`/repository). Never throws: a failure
+ * degrades to a valid, empty `MemoryContext` for this scope, matching every
+ * other read in this module's own never-break-the-caller discipline.
+ */
+export async function getMemoryContextForUser(
+  userId: string,
+  now: string,
+  query: { types?: MemoryType[]; purpose: MemoryRetrievalPurpose },
+  options: MemoryIntegrationOptions = {},
+): Promise<MemoryContext> {
+  const scope = buildUserMemoryScope(userId);
+  try {
+    const repository = await resolveRepository(userId, options);
+    const retrieval = await retrieveMemoryContext(
+      { scope, types: query.types, maxResults: MAX_MEMORY_RECORDS, purpose: query.purpose },
+      { repository, now },
+    );
+    return buildMemoryContext(retrieval, now);
+  } catch (error) {
+    console.error(
+      "[memory-engine/integration] getMemoryContextForUser failed — degrading to empty context",
+      error,
+    );
+    return { scope, entries: [], conflicts: [], retrievedAt: now };
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -309,8 +381,9 @@ export async function recordAndSnapshotFindingMemory(
   try {
     const { bySubject } = await getUserMemoryRecords(userId, "dashboard-badge", now, options);
     const { snapshots, candidates } = computeFindingMemory(observations, scope, bySubject, now);
+    const repository = await resolveRepository(userId, options);
     await recordMemoryEvents(candidates, {
-      repository: options.repository,
+      repository,
       now,
       generateId: options.generateId,
     });
@@ -357,8 +430,9 @@ export async function recordNextConsiderationObservation(
     writtenBy: { engine: "intelligence-brain", version: "phase-3c-sprint2" },
   };
   try {
+    const repository = await resolveRepository(userId, options);
     return await recordMemoryEvents([write], {
-      repository: options.repository,
+      repository,
       now,
       generateId: options.generateId,
     });
@@ -417,8 +491,9 @@ export async function recordResearchCompletion(
     writtenBy: { engine: "research-engine", version: "phase-3c-sprint2" },
   };
   try {
+    const repository = await resolveRepository(userId, options);
     return await recordMemoryEvents([write], {
-      repository: options.repository,
+      repository,
       now,
       generateId: options.generateId,
     });
@@ -454,8 +529,9 @@ export async function recordExplicitPreference(
     explicitExpiresAt: null,
     writtenBy: { engine: "user-interaction", version: "phase-3c-sprint2" },
   };
+  const repository = await resolveRepository(userId, options);
   return recordMemoryEvents([write], {
-    repository: options.repository,
+    repository,
     now,
     generateId: options.generateId,
   });
@@ -479,9 +555,10 @@ export async function getCompressedMemoryForUser(
 ): Promise<CompressedMemoryContext> {
   try {
     const scope = buildUserMemoryScope(userId);
+    const repository = await resolveRepository(userId, options);
     const retrieval = await retrieveMemoryContext(
       { scope, maxResults: MAX_MEMORY_RECORDS, purpose: "ask-wavjor-context" },
-      { repository: options.repository, now },
+      { repository, now },
     );
     const context = buildMemoryContext(retrieval, now);
     return compressMemoryContext(context);
