@@ -33,6 +33,14 @@ import { MARKET_PROXY_SERIES } from "@/features/macro-intelligence/catalog";
 import { fetchAllFredSeries } from "@/features/macro-intelligence/fred-adapter";
 import { buildMacroFacts } from "@/features/macro-intelligence/builder";
 import type { MacroFact } from "@/features/macro-intelligence/types";
+import { resolveSectorBenchmark } from "@/features/sector-intelligence/catalog";
+import {
+  buildSectorFacts,
+  selectSectorsForBenchmarking,
+  type SectorBenchmarkHistoryInput,
+  type SectorHoldingInput,
+} from "@/features/sector-intelligence/builder";
+import type { SectorFact } from "@/features/sector-intelligence/types";
 import type { PortfolioAssetType, PortfolioHolding } from "@/lib/mock-portfolio-data";
 import type {
   PersonalSummaryInput,
@@ -151,6 +159,19 @@ export type IntelligenceFacts = {
    * `isFredConfigured()`.
    */
   macroFacts: MacroFact[];
+  /**
+   * Phase 5F — deterministic `SectorFact`s built ONCE per request
+   * (`features/sector-intelligence/builder.ts`'s `buildSectorFacts()`)
+   * from the SAME company-enrichment `CompanyFact` `SECTOR` values (5C)
+   * and the SAME broad-market benchmark series (5B) already fetched above
+   * — never a second, independent company/market fetch. Real sector
+   * identity ONLY — never `AssetCategory` (see `builder.ts`'s own doc
+   * comment). Bounded to at most `MAX_SECTOR_BENCHMARKS_PER_REQUEST`
+   * unique sector ETF benchmarks per request. Empty for any holding with
+   * no real sector this run, or whose sector has no catalog benchmark —
+   * never a fabricated fact.
+   */
+  sectorFacts: SectorFact[];
   generatedAt: string;
 };
 
@@ -255,6 +276,23 @@ async function fetchEventNewsSafely(symbols: string[]): Promise<NewsItem[]> {
   } catch {
     return [];
   }
+}
+
+/**
+ * Phase 5F — resolves each already-selected real sector to its catalog
+ * benchmark symbol, then deduplicates by SYMBOL (not by sector name): two
+ * different real sector labels can resolve to the same fund (e.g.
+ * `"Financials"`/`"Financial Services"` both name `XLF` — see
+ * `sector-intelligence/catalog.ts`'s own doc comment), and that fund should
+ * only ever be fetched once per request regardless of how many selected
+ * sectors point to it. Pure, exported so the dedup itself is directly unit
+ * testable without `buildIntelligenceFacts()`'s own real FMP I/O.
+ */
+export function resolveUniqueSectorBenchmarkSymbols(selectedSectors: string[]): string[] {
+  const symbols = selectedSectors
+    .map((sector) => resolveSectorBenchmark(sector)?.benchmarkSymbol ?? null)
+    .filter((symbol): symbol is string => symbol !== null);
+  return Array.from(new Set(symbols));
 }
 
 export async function buildIntelligenceFacts(
@@ -368,6 +406,73 @@ export async function buildIntelligenceFacts(
     observedAt: generatedAt,
   });
 
+  // Phase 5F — round 2: which sectors are worth benchmarking depends on
+  // the real CompanyFact SECTOR values just resolved above, so this can't
+  // join the first Promise.all (which is what produces those values in
+  // the first place). Selection itself (`selectSectorsForBenchmarking`) is
+  // pure/instant; only the benchmark ETF history fetch below is real I/O —
+  // bounded to `MAX_SECTOR_BENCHMARKS_PER_REQUEST` unique sectors and
+  // deduplicated by benchmark symbol (two sector labels, e.g. "Financials"/
+  // "Financial Services", can resolve to the same ETF).
+  const sectorHoldingCandidates = holdings
+    .map((holding) => {
+      const fundamentals = companyFundamentalsBySymbol.get(holding.symbol);
+      return fundamentals?.sector
+        ? { symbol: holding.symbol, sector: fundamentals.sector, industry: fundamentals.industry }
+        : null;
+    })
+    .filter(
+      (candidate): candidate is { symbol: string; sector: string; industry: string | null } =>
+        candidate !== null,
+    );
+
+  const selectedSectors = selectSectorsForBenchmarking(sectorHoldingCandidates);
+  const sectorBenchmarkSymbolBySector = new Map(
+    selectedSectors
+      .map((sector) => [sector, resolveSectorBenchmark(sector)?.benchmarkSymbol ?? null] as const)
+      .filter((entry): entry is [string, string] => entry[1] !== null),
+  );
+  const uniqueSectorBenchmarkSymbols = resolveUniqueSectorBenchmarkSymbols(selectedSectors);
+
+  const sectorBenchmarkHistoricalPrices = await Promise.all(
+    uniqueSectorBenchmarkSymbols.map((symbol) => getHistoricalPricesForSymbol(symbol)),
+  );
+  const historicalBySectorBenchmarkSymbol = new Map(
+    uniqueSectorBenchmarkSymbols.map((symbol, index) => [
+      symbol,
+      sectorBenchmarkHistoricalPrices[index],
+    ]),
+  );
+
+  const sectorBenchmarks: SectorBenchmarkHistoryInput[] = selectedSectors
+    .map((sector): SectorBenchmarkHistoryInput | null => {
+      const benchmarkSymbol = sectorBenchmarkSymbolBySector.get(sector);
+      if (!benchmarkSymbol) return null;
+      return {
+        sector,
+        benchmarkSymbol,
+        historicalPrices: historicalBySectorBenchmarkSymbol.get(benchmarkSymbol) ?? [],
+      };
+    })
+    .filter((entry): entry is SectorBenchmarkHistoryInput => entry !== null);
+
+  const sectorHoldings: SectorHoldingInput[] = sectorHoldingCandidates.map((candidate) => ({
+    symbol: candidate.symbol,
+    sector: candidate.sector,
+    industry: candidate.industry,
+    historicalPrices: historicalBySymbolMap.get(candidate.symbol) ?? [],
+  }));
+
+  const sectorFacts = buildSectorFacts({
+    holdings: sectorHoldings,
+    sectorBenchmarks,
+    marketBenchmark:
+      benchmarkHistoricalPrices.length > 0
+        ? { symbol: MARKET_BENCHMARK_SYMBOL, closes: benchmarkHistoricalPrices }
+        : null,
+    observedAt: generatedAt,
+  });
+
   // Phase 5D — built once, from the single bounded news fetch above; the
   // known-asset universe for entity resolution is exactly the user's real
   // holdings (with real names) plus watchlist symbols — no external lookup.
@@ -410,6 +515,7 @@ export async function buildIntelligenceFacts(
     companyFacts,
     financialEvents,
     macroFacts,
+    sectorFacts,
     generatedAt,
   };
 }

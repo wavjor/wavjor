@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   MAX_HOLDINGS_FOR_COMPANY_ENRICHMENT,
   MAX_SYMBOLS_FOR_EVENT_NEWS,
+  resolveUniqueSectorBenchmarkSymbols,
   selectHoldingsForCompanyEnrichment,
   selectSymbolsForEventNews,
 } from "@/features/intelligence-engine/fact-builder";
@@ -135,5 +136,27 @@ describe("selectSymbolsForEventNews", () => {
 
   it("is deterministic and safe for empty input", () => {
     expect(selectSymbolsForEventNews([], weightMap([]), [])).toEqual([]);
+  });
+});
+
+describe("resolveUniqueSectorBenchmarkSymbols", () => {
+  it("resolves each real sector to its catalog benchmark symbol", () => {
+    expect(resolveUniqueSectorBenchmarkSymbols(["Technology", "Energy"])).toEqual(["XLK", "XLE"]);
+  });
+
+  it("deduplicates by benchmark SYMBOL, not by sector — two real sector labels sharing one fund only fetch it once", () => {
+    expect(resolveUniqueSectorBenchmarkSymbols(["Financials", "Financial Services"])).toEqual([
+      "XLF",
+    ]);
+  });
+
+  it("drops an unsupported/unrecognized sector rather than guessing a benchmark", () => {
+    expect(resolveUniqueSectorBenchmarkSymbols(["Technology", "Not A Real Sector"])).toEqual([
+      "XLK",
+    ]);
+  });
+
+  it("is deterministic and safe for empty input", () => {
+    expect(resolveUniqueSectorBenchmarkSymbols([])).toEqual([]);
   });
 });

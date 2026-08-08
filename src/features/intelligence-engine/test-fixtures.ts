@@ -49,6 +49,7 @@ const BASE_FACTS: IntelligenceFacts = {
   companyFacts: [],
   financialEvents: [],
   macroFacts: [],
+  sectorFacts: [],
   generatedAt: new Date().toISOString(),
 };
 
