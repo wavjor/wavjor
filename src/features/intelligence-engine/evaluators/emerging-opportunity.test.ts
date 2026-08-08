@@ -4,6 +4,7 @@ import { buildMinimalFacts } from "@/features/intelligence-engine/test-fixtures"
 import type { PortfolioIntelligence } from "@/features/personal-intelligence/types";
 import type { EnvironmentSignal } from "@/lib/environment-signals";
 import type { MarketFact } from "@/features/market-intelligence/types";
+import type { CompanyFact } from "@/features/company-intelligence/types";
 
 const NOW = new Date().toISOString();
 
@@ -36,6 +37,20 @@ function benchmarkRelativeReturnFact(symbol: string, value: number): MarketFact 
   };
 }
 
+/** Phase 5C — a real `SECTOR` CompanyFact, the exact shape `company-intelligence/builder.ts` would produce. */
+function sectorFact(symbol: string, value: string): CompanyFact {
+  return {
+    id: `test-sector-${symbol}`,
+    assetSymbol: symbol,
+    factType: "SECTOR",
+    value,
+    fiscalPeriodEnd: null,
+    effectiveAt: NOW,
+    observedAt: NOW,
+    isSimulated: false,
+  };
+}
+
 const US_MARKET_UP: EnvironmentSignal = {
   id: "us-market",
   label: "US Market",
@@ -56,6 +71,7 @@ function factsWithContributor(
   momentumPercent: number,
   environmentSignals: EnvironmentSignal[],
   extraMarketFacts: MarketFact[] = [],
+  companyFacts: CompanyFact[] = [],
 ) {
   const portfolioIntelligence: PortfolioIntelligence = {
     // NVDA is a real "us-stock" entry in mock-assets-data.ts, matched by
@@ -86,6 +102,7 @@ function factsWithContributor(
     portfolioIntelligence,
     environmentSignals,
     marketFacts: [momentumFact("NVDA", momentumPercent), ...extraMarketFacts],
+    companyFacts,
   });
 }
 
@@ -121,6 +138,14 @@ describe("evaluateEmergingOpportunity — section 23's strict gate", () => {
     const text = `${signal.headline} ${signal.description}`.toLowerCase();
     expect(text).not.toMatch(/\b(strong )?buy\b(?! or sell)/);
     expect(text).not.toMatch(/\bsell\b(?! instruction)/);
+  });
+
+  it("Phase 5C: attaches a real sector evidence item when a CompanyFact exists, without changing the 3-item gate or inventing a valuation judgment", () => {
+    const facts = factsWithContributor(6, [US_MARKET_UP], [], [sectorFact("NVDA", "Technology")]);
+    const [signal] = evaluateEmergingOpportunity(facts);
+    expect(signal.evidence).toContainEqual(
+      expect.objectContaining({ metric: "Sector", value: "Technology" }),
+    );
   });
 
   it("a held candidate with no MOMENTUM/20D fact (insufficient close history) is never a candidate — never falls back to all-time return", () => {

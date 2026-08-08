@@ -6,6 +6,7 @@ import {
   isCategoryConfirmedByEnvironment,
 } from "@/features/intelligence-engine/evaluators/market-environment";
 import { findMarketFact } from "@/features/market-intelligence";
+import { findCompanyFact } from "@/features/company-intelligence";
 import type { IntelligenceFacts } from "@/features/intelligence-engine/fact-builder";
 import type { IntelligenceSignal, SignalEvidence } from "@/features/intelligence-engine/types";
 
@@ -147,6 +148,20 @@ export function evaluateEmergingOpportunity(facts: IntelligenceFacts): Intellige
         unit: "%",
         source: "market-intelligence/builder.ts (MarketFact BENCHMARK_RELATIVE_RETURN/20D)",
         timeframe: "trailing 20 trading days",
+      });
+    }
+
+    // Phase 5C — real sector context only, never a valuation judgment
+    // ("Technology" is a fact, not "undervalued" or "a good buy"). Purely
+    // additive explanation; the 3-item gate above is unaffected.
+    const sectorFact = findCompanyFact(facts.companyFacts, candidate.symbol, "SECTOR");
+    if (sectorFact) {
+      evidence.push({
+        metric: "Sector",
+        value: String(sectorFact.value),
+        unit: null,
+        source: "company-intelligence/builder.ts (CompanyFact SECTOR)",
+        timeframe: "current",
       });
     }
 

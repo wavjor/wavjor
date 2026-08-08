@@ -5,6 +5,7 @@ import {
 } from "@/features/intelligence-engine/evaluators/shared";
 import { BASELINE_STATE_NOVELTY } from "@/features/intelligence-engine/novelty";
 import { clamp } from "@/features/intelligence-engine/scoring";
+import { findCompanyFact } from "@/features/company-intelligence";
 import type { IntelligenceFacts } from "@/features/intelligence-engine/fact-builder";
 import type {
   SignalEvidence,
@@ -29,6 +30,13 @@ function bandFromPercent(percent: number): SinglePositionBand | null {
  * attached only as *supporting* evidence when available — never required,
  * never a second risk calculation that could disagree with
  * `computePortfolioMetrics()`'s own concentration math.
+ *
+ * Phase 5C — a real `CompanyFact` `SECTOR` (when one exists for this
+ * holding; not every symbol is enriched, see `fact-builder.ts`'s
+ * `MAX_HOLDINGS_FOR_COMPANY_ENRICHMENT`) is attached the same way: purely
+ * *supporting* evidence, truthful context for an already-flagged
+ * concentrated position, never a new gate and never a reason to flag a
+ * position that wasn't already flagged by real portfolio weight alone.
  */
 export function evaluateSinglePositionRisk(facts: IntelligenceFacts): IntelligenceSignal[] {
   const signals: IntelligenceSignal[] = [];
@@ -58,6 +66,17 @@ export function evaluateSinglePositionRisk(facts: IntelligenceFacts): Intelligen
         unit: "%",
         source: "getHistoricalPricesForSymbol() -> rolling std. dev.",
         timeframe: `${volatility.observationCount} rolling 20-day windows`,
+      });
+    }
+
+    const sectorFact = findCompanyFact(facts.companyFacts, holding.symbol, "SECTOR");
+    if (sectorFact) {
+      evidence.push({
+        metric: "Sector (supporting)",
+        value: String(sectorFact.value),
+        unit: null,
+        source: "company-intelligence/builder.ts (CompanyFact SECTOR)",
+        timeframe: "current",
       });
     }
 

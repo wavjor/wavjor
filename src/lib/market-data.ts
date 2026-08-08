@@ -1305,6 +1305,107 @@ export async function getAssetDetail(symbol: string): Promise<AssetDetailSummary
   return detail;
 }
 
+export type CompanyFundamentals = {
+  sector: string | null;
+  industry: string | null;
+  /** `0` (not `null`) means "no real value" — matches `AssetCore.marketCap`'s own existing convention (`Number(entry.marketCap) || 0`) rather than introducing a second missing-value sentinel for the same underlying field. */
+  marketCap: number;
+  peRatio: number | null;
+  eps: number | null;
+  profitMargin: number | null;
+  revenueGrowth: number | null;
+  pbRatio: number | null;
+  roe: number | null;
+  roa: number | null;
+  debtToEquity: number | null;
+  currentRatio: number | null;
+  grossMargin: number | null;
+  operatingMargin: number | null;
+  financials: AssetFinancials | null;
+};
+
+/** Sector/industry/fundamentals genuinely apply to real operating companies only — crypto has no profile data at all (confirmed live, see `getAssetCore`'s own comment) and ETFs/commodity funds have no income statement/ratios in the traditional sense. Reusing the exact same category resolution every other quote path in this file already applies, not a second classification. */
+const COMPANY_FUNDAMENTALS_CATEGORIES: ReadonlySet<AssetCategory> = new Set(["us-stock", "bist"]);
+
+/**
+ * Phase 5C — the smallest normalized, server-facing wrapper Company
+ * Intelligence needs: real profile/ratios/financials, WITHOUT `getAssetDetail()`'s
+ * UI-oriented bundle (price/chart/sentiment/currency-for-display) and
+ * crucially without re-fetching `historicalPrices` a second time (Market
+ * Intelligence, Phase 5B, already fetches that per holding — calling
+ * `getAssetDetail()` here would silently duplicate that FMP call for every
+ * enriched holding). Reuses `getAssetCore`/`getAssetRatios`/`getAssetFinancials`
+ * verbatim — no duplicated FMP endpoint logic, no new endpoint. Returns
+ * `null` for a category with no real fundamentals concept (crypto/ETF/
+ * commodity/BIST-unsupported) before any fetch happens at all — zero FMP
+ * cost for an asset this was never going to apply to — and also `null` on
+ * a genuine fetch failure, exactly like `getAssetCore` itself. Never
+ * throws, never fabricates a value: every field mirrors `getAssetCore`/
+ * `getAssetRatios`/`getAssetFinancials`'s own null-on-missing discipline.
+ */
+export async function getCompanyFundamentals(symbol: string): Promise<CompanyFundamentals | null> {
+  const normalized = symbol.trim().toUpperCase();
+  if (!normalized) return null;
+
+  const category = resolveCategory(normalized);
+  if (!COMPANY_FUNDAMENTALS_CATEGORIES.has(category)) return null;
+
+  const fmpSymbol = toFmpSymbol(normalized, category);
+  const core = await getAssetCore(fmpSymbol, category);
+  if (!core) return null;
+
+  const [ratios, financials] = await Promise.all([
+    getAssetRatios(fmpSymbol),
+    getAssetFinancials(fmpSymbol),
+  ]);
+
+  return {
+    sector: core.sector,
+    industry: core.industry,
+    marketCap: core.marketCap,
+    ...ratios,
+    financials,
+  };
+}
+
+/**
+ * Phase 5C — a dedicated, longer-lived cache for `getCompanyFundamentals()`
+ * results, separate from `detailCache` above. Sector/ratios/financial
+ * statements change at most quarterly — the existing 120s `detailCache` TTL
+ * exists to keep Asset Detail's PRICE display reasonably fresh (mixed into
+ * the same cached bundle), not because fundamentals themselves are
+ * volatile. This cache is purely additive: it changes nothing about
+ * `getAssetDetail()`/`detailCache`'s own existing 120s behavior — Asset
+ * Detail is unaffected. 6 hours is an order of magnitude longer than the
+ * existing 120s tier while still refreshing within a trading day, a
+ * deliberately conservative middle ground rather than a multi-day TTL.
+ */
+const COMPANY_FUNDAMENTALS_CACHE_TTL_MS = 6 * 60 * 60 * 1000;
+const companyFundamentalsCache = new Map<
+  string,
+  { fundamentals: CompanyFundamentals | null; expiresAt: number }
+>();
+
+/** Cached wrapper around `getCompanyFundamentals()` — the one entry point `features/company-intelligence/` should actually call. A `null` result (category-excluded or fetch failure) is cached too, same TTL, so a repeatedly-selected ineligible/failing symbol within one process doesn't retry every request. */
+export async function getCachedCompanyFundamentals(
+  symbol: string,
+): Promise<CompanyFundamentals | null> {
+  const normalized = symbol.trim().toUpperCase();
+  if (!normalized) return null;
+
+  const cached = companyFundamentalsCache.get(normalized);
+  if (cached && cached.expiresAt > Date.now()) {
+    return cached.fundamentals;
+  }
+
+  const fundamentals = await getCompanyFundamentals(normalized);
+  companyFundamentalsCache.set(normalized, {
+    fundamentals,
+    expiresAt: Date.now() + COMPANY_FUNDAMENTALS_CACHE_TTL_MS,
+  });
+  return fundamentals;
+}
+
 export type MarketDataHealth = {
   fmpKeyConfigured: boolean;
   cacheTtlSeconds: {

@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { evaluateSinglePositionRisk } from "@/features/intelligence-engine/evaluators/single-position-risk";
 import { buildMinimalFacts } from "@/features/intelligence-engine/test-fixtures";
 import type { HoldingFact } from "@/features/intelligence-engine/fact-builder";
+import type { CompanyFact } from "@/features/company-intelligence/types";
 
 function holdingWithWeight(weightPercent: number): HoldingFact {
   return {
@@ -46,5 +47,32 @@ describe("evaluateSinglePositionRisk", () => {
       holdings: [holdingWithWeight(35), { ...holdingWithWeight(25), symbol: "AMD" }],
     });
     expect(evaluateSinglePositionRisk(facts)).toHaveLength(2);
+  });
+
+  it("Phase 5C: attaches a real sector as supporting evidence when a CompanyFact exists, without changing the gate", () => {
+    const sectorFact: CompanyFact = {
+      id: "test-sector",
+      assetSymbol: "NVDA",
+      factType: "SECTOR",
+      value: "Technology",
+      fiscalPeriodEnd: null,
+      effectiveAt: "2026-01-01T00:00:00.000Z",
+      observedAt: "2026-01-01T00:00:00.000Z",
+      isSimulated: false,
+    };
+    const facts = buildMinimalFacts({
+      holdings: [holdingWithWeight(35)],
+      companyFacts: [sectorFact],
+    });
+    const [signal] = evaluateSinglePositionRisk(facts);
+    expect(signal.evidence).toContainEqual(
+      expect.objectContaining({ metric: "Sector (supporting)", value: "Technology" }),
+    );
+  });
+
+  it("no CompanyFact available: the signal is unaffected, no sector evidence line, never a missing-data failure", () => {
+    const facts = buildMinimalFacts({ holdings: [holdingWithWeight(35)] });
+    const [signal] = evaluateSinglePositionRisk(facts);
+    expect(signal.evidence.some((item) => item.metric.startsWith("Sector"))).toBe(false);
   });
 });
