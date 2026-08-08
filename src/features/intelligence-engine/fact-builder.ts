@@ -25,6 +25,9 @@ import { buildMarketFacts } from "@/features/market-intelligence/builder";
 import type { MarketFact } from "@/features/market-intelligence/types";
 import { buildCompanyFacts } from "@/features/company-intelligence/builder";
 import type { CompanyFact } from "@/features/company-intelligence/types";
+import { buildFinancialEvents, type KnownAsset } from "@/features/event-intelligence/builder";
+import type { FinancialEvent } from "@/features/event-intelligence/types";
+import { searchNews, type NewsItem } from "@/lib/news-data";
 import type { PortfolioAssetType, PortfolioHolding } from "@/lib/mock-portfolio-data";
 import type {
   PersonalSummaryInput,
@@ -119,6 +122,18 @@ export type IntelligenceFacts = {
    * request — never a fabricated fact.
    */
   companyFacts: CompanyFact[];
+  /**
+   * Phase 5D — deterministic `FinancialEvent`s built ONCE per request from
+   * one bounded news fetch (`features/event-intelligence/builder.ts`'s
+   * `buildFinancialEvents()`): normalize → resolve entities → classify →
+   * cluster → materiality, no AI anywhere. Evaluators/Brain consume this
+   * list; none may fetch or classify news independently. Every event
+   * carries explicit `isSimulated`/`provenance` — while the FMP news
+   * endpoints remain blocked on the current plan (mock fallback), every
+   * event here is honestly `MOCK`-flagged, never presented as live. Empty
+   * when the user has no symbols or the news layer returned nothing.
+   */
+  financialEvents: FinancialEvent[];
   generatedAt: string;
 };
 
@@ -180,6 +195,51 @@ export function selectHoldingsForCompanyEnrichment(
     .slice(0, MAX_HOLDINGS_FOR_COMPANY_ENRICHMENT);
 }
 
+/**
+ * Phase 5D — bounds the ONE news fetch that feeds `financialEvents`.
+ * Each selected symbol costs at most 1 FMP news request on a cache miss
+ * (`getNewsForSymbol`, 300s-cached per symbol via `searchNews`), so
+ * worst-case news cost per cache-cold request is exactly this many calls —
+ * regardless of portfolio/watchlist size.
+ */
+export const MAX_SYMBOLS_FOR_EVENT_NEWS = 10;
+
+/** Per-symbol article depth for the event-news fetch — matches the Research news connector's own `NEWS_LIMIT` of 5. */
+const EVENT_NEWS_PER_SYMBOL = 5;
+
+/**
+ * Deterministic selection for the event-news fetch: portfolio symbols by
+ * real weight (largest first — same prioritization principle
+ * `selectHoldingsForCompanyEnrichment` uses), then watchlist symbols not
+ * already selected, capped at `MAX_SYMBOLS_FOR_EVENT_NEWS`. Pure, exported
+ * for direct unit testing.
+ */
+export function selectSymbolsForEventNews(
+  holdings: PortfolioHolding[],
+  weightPercentBySymbol: Map<string, number>,
+  watchlistSymbols: string[],
+): string[] {
+  const portfolioSymbols = Array.from(new Set(holdings.map((holding) => holding.symbol))).sort(
+    (a, b) => (weightPercentBySymbol.get(b) ?? 0) - (weightPercentBySymbol.get(a) ?? 0),
+  );
+  const selected: string[] = [];
+  for (const symbol of [...portfolioSymbols, ...watchlistSymbols]) {
+    if (selected.length >= MAX_SYMBOLS_FOR_EVENT_NEWS) break;
+    if (!selected.includes(symbol)) selected.push(symbol);
+  }
+  return selected;
+}
+
+/** Belt-and-suspenders: `searchNews` already degrades internally (mock fallback, per-call try/catch), but a news-layer failure must never break the whole Fact Builder — events simply come back empty for this request. */
+async function fetchEventNewsSafely(symbols: string[]): Promise<NewsItem[]> {
+  if (symbols.length === 0) return [];
+  try {
+    return await searchNews({ symbols, limit: symbols.length * EVENT_NEWS_PER_SYMBOL });
+  } catch {
+    return [];
+  }
+}
+
 export async function buildIntelligenceFacts(
   input: IntelligenceFactsInput,
 ): Promise<IntelligenceFacts> {
@@ -212,6 +272,12 @@ export async function buildIntelligenceFacts(
     weightPercentBySymbol,
   );
 
+  const eventNewsSymbols = selectSymbolsForEventNews(
+    holdings,
+    weightPercentBySymbol,
+    watchlistSymbols,
+  );
+
   const holdingsForHistory = holdings.slice(0, MAX_HOLDINGS_FOR_HISTORY);
   const [
     watchlistIntelligence,
@@ -219,12 +285,14 @@ export async function buildIntelligenceFacts(
     historicalBySymbol,
     benchmarkHistoricalPrices,
     companyFundamentalsResults,
+    eventNewsItems,
   ] = await Promise.all([
     getWatchlistIntelligence({ symbols: watchlistSymbols }),
     getMarketIndices(),
     Promise.all(holdingsForHistory.map((holding) => getHistoricalPricesForSymbol(holding.symbol))),
     getHistoricalPricesForIndex(MARKET_BENCHMARK_SYMBOL),
     Promise.all(companyEnrichmentSymbols.map((symbol) => getCachedCompanyFundamentals(symbol))),
+    fetchEventNewsSafely(eventNewsSymbols),
   ]);
 
   const historicalBySymbolMap = new Map(
@@ -279,6 +347,21 @@ export async function buildIntelligenceFacts(
     observedAt: generatedAt,
   });
 
+  // Phase 5D — built once, from the single bounded news fetch above; the
+  // known-asset universe for entity resolution is exactly the user's real
+  // holdings (with real names) plus watchlist symbols — no external lookup.
+  const knownAssets: KnownAsset[] = [
+    ...holdings.map((holding): KnownAsset => ({ symbol: holding.symbol, name: holding.name })),
+    ...watchlistSymbols.map((symbol): KnownAsset => ({ symbol, name: null })),
+  ];
+  const financialEvents = buildFinancialEvents({
+    newsItems: eventNewsItems,
+    knownAssets,
+    portfolioSymbols: holdings.map((holding) => holding.symbol),
+    watchlistSymbols,
+    observedAt: generatedAt,
+  });
+
   return {
     hasPortfolio: holdings.length > 0,
     hasWatchlist: watchlistSymbols.length > 0,
@@ -294,6 +377,7 @@ export async function buildIntelligenceFacts(
     activeAlertRules,
     marketFacts,
     companyFacts,
+    financialEvents,
     generatedAt,
   };
 }

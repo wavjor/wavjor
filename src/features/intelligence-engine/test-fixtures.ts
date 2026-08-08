@@ -47,6 +47,7 @@ const BASE_FACTS: IntelligenceFacts = {
   activeAlertRules: [],
   marketFacts: [],
   companyFacts: [],
+  financialEvents: [],
   generatedAt: new Date().toISOString(),
 };
 

@@ -1,7 +1,9 @@
 import { describe, expect, it } from "vitest";
 import {
   MAX_HOLDINGS_FOR_COMPANY_ENRICHMENT,
+  MAX_SYMBOLS_FOR_EVENT_NEWS,
   selectHoldingsForCompanyEnrichment,
+  selectSymbolsForEventNews,
 } from "@/features/intelligence-engine/fact-builder";
 import { buildHolding, type PortfolioHolding } from "@/lib/mock-portfolio-data";
 
@@ -91,5 +93,47 @@ describe("selectHoldingsForCompanyEnrichment", () => {
 
   it("handles an empty holdings list safely", () => {
     expect(selectHoldingsForCompanyEnrichment([], weightMap([]))).toEqual([]);
+  });
+});
+
+describe("selectSymbolsForEventNews", () => {
+  it("prioritizes portfolio symbols by weight, then appends watchlist symbols", () => {
+    const holdings = [holding({ symbol: "SMALL" }), holding({ symbol: "BIG" })];
+    const weights = weightMap([
+      ["SMALL", 5],
+      ["BIG", 40],
+    ]);
+    expect(selectSymbolsForEventNews(holdings, weights, ["WATCH"])).toEqual([
+      "BIG",
+      "SMALL",
+      "WATCH",
+    ]);
+  });
+
+  it("dedupes a symbol held in both portfolio and watchlist", () => {
+    const holdings = [holding({ symbol: "AAPL" })];
+    expect(selectSymbolsForEventNews(holdings, weightMap([["AAPL", 100]]), ["AAPL"])).toEqual([
+      "AAPL",
+    ]);
+  });
+
+  it("never selects more than MAX_SYMBOLS_FOR_EVENT_NEWS symbols — the worst-case news-call bound", () => {
+    const holdings = Array.from({ length: MAX_SYMBOLS_FOR_EVENT_NEWS + 5 }, (_, i) =>
+      holding({ symbol: `SYM${i}` }),
+    );
+    const weights = weightMap(holdings.map((h, i) => [h.symbol, holdings.length - i] as const));
+    const selected = selectSymbolsForEventNews(holdings, weights, ["EXTRA1", "EXTRA2"]);
+    expect(selected).toHaveLength(MAX_SYMBOLS_FOR_EVENT_NEWS);
+  });
+
+  it("returns only watchlist symbols when there is no portfolio", () => {
+    expect(selectSymbolsForEventNews([], weightMap([]), ["TSLA", "NVDA"])).toEqual([
+      "TSLA",
+      "NVDA",
+    ]);
+  });
+
+  it("is deterministic and safe for empty input", () => {
+    expect(selectSymbolsForEventNews([], weightMap([]), [])).toEqual([]);
   });
 });
