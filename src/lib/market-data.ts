@@ -1223,6 +1223,25 @@ export async function getHistoricalPricesForSymbol(symbol: string): Promise<Asse
   return getHistoricalPrices(fmpSymbol);
 }
 
+/**
+ * Phase 5B — the same private `getHistoricalPrices(fmpSymbol)` above,
+ * resolved through `MAJOR_INDICES`' own symbol map instead of
+ * `resolveCategory`/`toFmpSymbol` — an index symbol like "SPX" is NOT a
+ * plain equity ticker (`toFmpSymbol` would pass it through unchanged,
+ * silently querying the wrong instrument; FMP's real S&P 500 series is
+ * "^GSPC", already defined in `MAJOR_INDICES`). No new FMP endpoint: this
+ * calls the exact same `historical-price-eod/light` request every other
+ * historical-price function in this file already makes, just for a
+ * benchmark instead of a holding. Powers Phase 5B's benchmark-relative-
+ * return/correlation market intelligence. Same empty-array-on-failure
+ * contract (an unknown `indexSymbol` also resolves to `[]`, never throws).
+ */
+export async function getHistoricalPricesForIndex(indexSymbol: string): Promise<AssetChartPoint[]> {
+  const index = MAJOR_INDICES.find((item) => item.symbol === indexSymbol);
+  if (!index) return [];
+  return getHistoricalPrices(index.fmpSymbol);
+}
+
 const DETAIL_CACHE_TTL_MS = 120_000;
 const detailCache = new Map<string, { detail: AssetDetailSummary; expiresAt: number }>();
 

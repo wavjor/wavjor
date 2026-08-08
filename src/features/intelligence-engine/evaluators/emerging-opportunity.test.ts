@@ -3,6 +3,38 @@ import { evaluateEmergingOpportunity } from "@/features/intelligence-engine/eval
 import { buildMinimalFacts } from "@/features/intelligence-engine/test-fixtures";
 import type { PortfolioIntelligence } from "@/features/personal-intelligence/types";
 import type { EnvironmentSignal } from "@/lib/environment-signals";
+import type { MarketFact } from "@/features/market-intelligence/types";
+
+const NOW = new Date().toISOString();
+
+/** Phase 5B — a real `MOMENTUM`/`20D` MarketFact, the exact shape `market-intelligence/builder.ts` would produce for a real 20-day price move (`evaluateEmergingOpportunity` now reads this instead of the all-time `totalReturnPercent` it used before). */
+function momentumFact(symbol: string, value: number): MarketFact {
+  return {
+    id: `test-momentum-${symbol}`,
+    assetSymbol: symbol,
+    factType: "MOMENTUM",
+    value,
+    previousValue: null,
+    window: "20D",
+    benchmarkSymbol: null,
+    observedAt: NOW,
+    isSimulated: false,
+  };
+}
+
+function benchmarkRelativeReturnFact(symbol: string, value: number): MarketFact {
+  return {
+    id: `test-relative-${symbol}`,
+    assetSymbol: symbol,
+    factType: "BENCHMARK_RELATIVE_RETURN",
+    value,
+    previousValue: null,
+    window: "20D",
+    benchmarkSymbol: "SPX",
+    observedAt: NOW,
+    isSimulated: false,
+  };
+}
 
 const US_MARKET_UP: EnvironmentSignal = {
   id: "us-market",
@@ -20,12 +52,25 @@ const US_MARKET_DOWN: EnvironmentSignal = {
   strengthLabel: "Cautious",
 };
 
-function factsWithContributor(totalReturnPercent: number, environmentSignals: EnvironmentSignal[]) {
+function factsWithContributor(
+  momentumPercent: number,
+  environmentSignals: EnvironmentSignal[],
+  extraMarketFacts: MarketFact[] = [],
+) {
   const portfolioIntelligence: PortfolioIntelligence = {
     // NVDA is a real "us-stock" entry in mock-assets-data.ts, matched by
     // `isCategoryConfirmedByEnvironment` against the "us-market" signal.
+    // `totalReturn`/`totalReturnPercent` here are intentionally NOT what
+    // drives the evaluator anymore (Phase 5B) — the real `MOMENTUM`/`20D`
+    // MarketFact below is.
     topContributors: [
-      { symbol: "NVDA", name: "NVIDIA", totalReturn: 1000, totalReturnPercent, weightPercent: 15 },
+      {
+        symbol: "NVDA",
+        name: "NVIDIA",
+        totalReturn: 1000,
+        totalReturnPercent: 0,
+        weightPercent: 15,
+      },
     ],
     topDetractors: [],
     concentration: [],
@@ -36,7 +81,12 @@ function factsWithContributor(totalReturnPercent: number, environmentSignals: En
     riskRating: "moderate",
     generatedAt: new Date().toISOString(),
   };
-  return buildMinimalFacts({ hasPortfolio: true, portfolioIntelligence, environmentSignals });
+  return buildMinimalFacts({
+    hasPortfolio: true,
+    portfolioIntelligence,
+    environmentSignals,
+    marketFacts: [momentumFact("NVDA", momentumPercent), ...extraMarketFacts],
+  });
 }
 
 describe("evaluateEmergingOpportunity — section 23's strict gate", () => {
@@ -71,5 +121,45 @@ describe("evaluateEmergingOpportunity — section 23's strict gate", () => {
     const text = `${signal.headline} ${signal.description}`.toLowerCase();
     expect(text).not.toMatch(/\b(strong )?buy\b(?! or sell)/);
     expect(text).not.toMatch(/\bsell\b(?! instruction)/);
+  });
+
+  it("a held candidate with no MOMENTUM/20D fact (insufficient close history) is never a candidate — never falls back to all-time return", () => {
+    const portfolioIntelligence: PortfolioIntelligence = {
+      topContributors: [
+        {
+          symbol: "NVDA",
+          name: "NVIDIA",
+          totalReturn: 1000,
+          totalReturnPercent: 50,
+          weightPercent: 15,
+        },
+      ],
+      topDetractors: [],
+      concentration: [],
+      riskObservations: [],
+      healthScore: 60,
+      healthLevel: "Fair",
+      diversificationIndex: 50,
+      riskRating: "moderate",
+      generatedAt: new Date().toISOString(),
+    };
+    const facts = buildMinimalFacts({
+      hasPortfolio: true,
+      portfolioIntelligence,
+      environmentSignals: [US_MARKET_UP],
+      marketFacts: [], // no MOMENTUM fact for NVDA at all
+    });
+    expect(evaluateEmergingOpportunity(facts)).toEqual([]);
+  });
+
+  it("attaches a real benchmark-relative-return evidence item when a MarketFact exists for it, without changing the 3-item gate", () => {
+    const facts = factsWithContributor(
+      6,
+      [US_MARKET_UP],
+      [benchmarkRelativeReturnFact("NVDA", 3.2)],
+    );
+    const [signal] = evaluateEmergingOpportunity(facts);
+    expect(signal.evidence).toHaveLength(4);
+    expect(signal.evidence[3]).toMatchObject({ metric: "Return vs. SPX", value: "+3.2%" });
   });
 });

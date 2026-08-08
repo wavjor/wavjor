@@ -7,6 +7,7 @@ import {
   type StressScenario,
 } from "@/lib/portfolio-metrics";
 import {
+  getHistoricalPricesForIndex,
   getHistoricalPricesForSymbol,
   getMarketIndices,
   isUsMarketSessionOpen,
@@ -18,6 +19,8 @@ import {
   getPortfolioIntelligence,
   getWatchlistIntelligence,
 } from "@/features/personal-intelligence/service";
+import { buildMarketFacts } from "@/features/market-intelligence/builder";
+import type { MarketFact } from "@/features/market-intelligence/types";
 import type {
   PersonalSummaryInput,
   PortfolioIntelligence,
@@ -86,11 +89,26 @@ export type IntelligenceFacts = {
   environmentSignals: EnvironmentSignal[];
   marketSessionOpen: boolean;
   activeAlertRules: AlertRuleFact[];
+  /**
+   * Phase 5B — deterministic momentum/52-week-position/volatility/
+   * benchmark-relative-return/correlation facts, one flat list shared by
+   * every evaluator (`features/market-intelligence/builder.ts`'s
+   * `buildMarketFacts()`), computed once here from the SAME
+   * `historicalPrices`/`marketIndices` this function already fetches for
+   * `holdings`/`environmentSignals` above — never a second per-evaluator
+   * fetch. Empty for a symbol/window/metric this run couldn't honestly
+   * support (insufficient history, no benchmark data) — never a fabricated
+   * fact.
+   */
+  marketFacts: MarketFact[];
   generatedAt: string;
 };
 
 /** Defensive cap on per-holding historical-price fetches — bounds worst-case FMP calls for a user with an unusually large number of positions; each call is still the app's existing 600s-cached endpoint (`FMP_REVALIDATE_SECONDS`), not a new cost center. */
 const MAX_HOLDINGS_FOR_HISTORY = 15;
+
+/** Phase 5B's one broad-market benchmark — "SPX" (S&P 500) already exists in `lib/market-data.ts`'s `MAJOR_INDICES` and `marketIndices` above; this is the same instrument, just also fetched as a real historical-close series via `getHistoricalPricesForIndex()` for benchmark-relative-return/correlation math. */
+const MARKET_BENCHMARK_SYMBOL = "SPX";
 
 export async function buildIntelligenceFacts(
   input: IntelligenceFactsInput,
@@ -108,11 +126,15 @@ export async function buildIntelligenceFacts(
   const stressScenarios = computeStressScenarios(holdings, metrics.totalBalance);
 
   const holdingsForHistory = holdings.slice(0, MAX_HOLDINGS_FOR_HISTORY);
-  const [watchlistIntelligence, marketIndices, historicalBySymbol] = await Promise.all([
-    getWatchlistIntelligence({ symbols: watchlistSymbols }),
-    getMarketIndices(),
-    Promise.all(holdingsForHistory.map((holding) => getHistoricalPricesForSymbol(holding.symbol))),
-  ]);
+  const [watchlistIntelligence, marketIndices, historicalBySymbol, benchmarkHistoricalPrices] =
+    await Promise.all([
+      getWatchlistIntelligence({ symbols: watchlistSymbols }),
+      getMarketIndices(),
+      Promise.all(
+        holdingsForHistory.map((holding) => getHistoricalPricesForSymbol(holding.symbol)),
+      ),
+      getHistoricalPricesForIndex(MARKET_BENCHMARK_SYMBOL),
+    ]);
 
   const historicalBySymbolMap = new Map(
     holdingsForHistory.map((holding, index) => [holding.symbol, historicalBySymbol[index]]),
@@ -132,6 +154,26 @@ export async function buildIntelligenceFacts(
     };
   });
 
+  const generatedAt = new Date().toISOString();
+
+  // Phase 5B — built once, from the exact `historicalPrices`/benchmark
+  // series just fetched above, never a second fetch per evaluator. Only
+  // real holdings within `MAX_HOLDINGS_FOR_HISTORY` carry real
+  // `historicalPrices` at all (see `holdingFacts` above), so this stays
+  // linear in the same already-bounded set — no new cost center.
+  const marketFacts = buildMarketFacts({
+    holdings: holdingFacts.map((holding) => ({
+      symbol: holding.symbol,
+      currentPrice: holding.currentPrice,
+      historicalPrices: holding.historicalPrices,
+    })),
+    benchmark:
+      benchmarkHistoricalPrices.length > 0
+        ? { symbol: MARKET_BENCHMARK_SYMBOL, closes: benchmarkHistoricalPrices }
+        : null,
+    observedAt: generatedAt,
+  });
+
   return {
     hasPortfolio: holdings.length > 0,
     hasWatchlist: watchlistSymbols.length > 0,
@@ -145,6 +187,7 @@ export async function buildIntelligenceFacts(
     environmentSignals: buildEnvironmentSignals(marketIndices),
     marketSessionOpen: isUsMarketSessionOpen(),
     activeAlertRules,
-    generatedAt: new Date().toISOString(),
+    marketFacts,
+    generatedAt,
   };
 }

@@ -5,8 +5,12 @@ import {
   categoryForSymbol,
   isCategoryConfirmedByEnvironment,
 } from "@/features/intelligence-engine/evaluators/market-environment";
+import { findMarketFact } from "@/features/market-intelligence";
 import type { IntelligenceFacts } from "@/features/intelligence-engine/fact-builder";
-import type { IntelligenceSignal } from "@/features/intelligence-engine/types";
+import type { IntelligenceSignal, SignalEvidence } from "@/features/intelligence-engine/types";
+
+/** Phase 5B — the window a held candidate's momentum is measured over. Chosen for consistency with `evaluators/shared.ts`'s own 20-day rolling volatility window, not an independent choice. */
+const MOMENTUM_WINDOW = "20D";
 
 export type EmergingOpportunityState = "EMERGING" | "CONFIRMED";
 export type EmergingOpportunityActionability = "OBSERVE" | "INVESTIGATE";
@@ -25,35 +29,65 @@ type Candidate = {
  * Section 23 — intentionally strict. A signal is only emitted when THREE
  * independent, real evidence items all hold at once:
  *   1. Momentum — real return/change % crosses `MOMENTUM_THRESHOLD_PERCENT`.
+ *      Phase 5B: for a HELD candidate this is now genuine bounded-window
+ *      price momentum (`MarketFact` `MOMENTUM`/`20D`, from real close
+ *      history via `market-intelligence/builder.ts`) — never the all-time
+ *      `totalReturnPercent` approximation this evaluator used before (a
+ *      number that's true of almost any position held a while, not a real
+ *      "momentum" signal). A held candidate with no `20D` fact yet
+ *      (insufficient close history) simply isn't a candidate at all — never
+ *      falls back to the old all-time number. A WATCHLIST candidate still
+ *      uses today's real quote `changePercent` — this app doesn't fetch
+ *      historical closes for watchlist symbols (only holdings), so a
+ *      same-window comparison across both candidate types isn't available
+ *      yet; documented here rather than silently unified.
  *   2. Market/sector confirmation — a real `EnvironmentSignal` (section 20)
  *      genuinely covers this asset's real category and is currently "up".
  *   3. Confluence — the asset's own momentum and its market context agree
  *      in direction (a derived comparison of facts 1+2, not a third
- *      independent data source — this app has no relative-strength-vs-peer
- *      infrastructure yet; documented here rather than silently overclaimed).
+ *      independent data source — this app still has no relative-strength-
+ *      vs-peer infrastructure; documented here rather than silently
+ *      overclaimed).
  * PLUS meaningful personal relevance (already held, or on the watchlist) —
  * satisfied by construction, since candidates only ever come from real
  * holdings/watchlist data (never introduced independently).
  *
+ * Phase 5B additionally attaches a real benchmark-relative-return evidence
+ * item (`MarketFact` `BENCHMARK_RELATIVE_RETURN`/`20D` vs. SPX) when one
+ * exists for the candidate — purely additive context, never a fourth gate;
+ * the three-evidence-item requirement above is unchanged.
+ *
  * Output is strictly OBSERVE/INVESTIGATE — never a buy/sell instruction.
  */
 export function evaluateEmergingOpportunity(facts: IntelligenceFacts): IntelligenceSignal[] {
-  const candidates: Candidate[] = [
-    ...facts.portfolioIntelligence.topContributors.map((mover) => ({
-      symbol: mover.symbol,
-      momentumPercent: mover.totalReturnPercent,
-      held: true,
-      weightPercent: mover.weightPercent,
-    })),
-    ...facts.watchlistIntelligence.positiveMovers
-      .filter((mover) => !facts.holdings.some((holding) => holding.symbol === mover.symbol))
-      .map((mover) => ({
+  const heldCandidates: Candidate[] = facts.portfolioIntelligence.topContributors
+    .map((mover) => {
+      const momentumFact = findMarketFact(
+        facts.marketFacts,
+        mover.symbol,
+        "MOMENTUM",
+        MOMENTUM_WINDOW,
+      );
+      if (!momentumFact) return null;
+      return {
         symbol: mover.symbol,
-        momentumPercent: mover.changePercent,
-        held: false,
-        weightPercent: 0,
-      })),
-  ];
+        momentumPercent: momentumFact.value,
+        held: true,
+        weightPercent: mover.weightPercent,
+      };
+    })
+    .filter((candidate): candidate is Candidate => candidate !== null);
+
+  const watchlistCandidates: Candidate[] = facts.watchlistIntelligence.positiveMovers
+    .filter((mover) => !facts.holdings.some((holding) => holding.symbol === mover.symbol))
+    .map((mover) => ({
+      symbol: mover.symbol,
+      momentumPercent: mover.changePercent,
+      held: false,
+      weightPercent: 0,
+    }));
+
+  const candidates: Candidate[] = [...heldCandidates, ...watchlistCandidates];
 
   const signals: IntelligenceSignal[] = [];
 
@@ -74,6 +108,48 @@ export function evaluateEmergingOpportunity(facts: IntelligenceFacts): Intellige
     const actionability: EmergingOpportunityActionability =
       state === "CONFIRMED" ? "INVESTIGATE" : "OBSERVE";
 
+    const evidence: SignalEvidence[] = [
+      {
+        metric: "Momentum",
+        value: `${candidate.momentumPercent.toFixed(1)}%`,
+        unit: "%",
+        source: candidate.held
+          ? "market-intelligence/builder.ts (MarketFact MOMENTUM/20D)"
+          : "getWatchlistIntelligence().positiveMovers",
+        timeframe: candidate.held ? "trailing 20 trading days" : "today",
+      },
+      {
+        metric: "Market/sector confirmation",
+        value: "Positive",
+        unit: null,
+        source: "buildEnvironmentSignals()",
+        timeframe: "today",
+      },
+      {
+        metric: "Confluence (momentum + market agree)",
+        value: "Yes",
+        unit: null,
+        source: "derived from the two evidence items above",
+        timeframe: "today",
+      },
+    ];
+
+    const relativeReturnFact = findMarketFact(
+      facts.marketFacts,
+      candidate.symbol,
+      "BENCHMARK_RELATIVE_RETURN",
+      MOMENTUM_WINDOW,
+    );
+    if (relativeReturnFact) {
+      evidence.push({
+        metric: `Return vs. ${relativeReturnFact.benchmarkSymbol ?? "benchmark"}`,
+        value: `${relativeReturnFact.value >= 0 ? "+" : ""}${relativeReturnFact.value.toFixed(1)}%`,
+        unit: "%",
+        source: "market-intelligence/builder.ts (MarketFact BENCHMARK_RELATIVE_RETURN/20D)",
+        timeframe: "trailing 20 trading days",
+      });
+    }
+
     signals.push(
       finalizeSignal({
         id: signalId("emerging-opportunity", candidate.symbol),
@@ -90,31 +166,7 @@ export function evaluateEmergingOpportunity(facts: IntelligenceFacts): Intellige
         novelty: BASELINE_STATE_NOVELTY,
         headline: `${candidate.symbol}: ${state === "CONFIRMED" ? "confirmed" : "emerging"} opportunity — ${actionability.toLowerCase()}`,
         description: `${candidate.symbol} shows real momentum (${candidate.momentumPercent.toFixed(1)}%) alongside a positive market signal in its category. This is worth ${actionability === "INVESTIGATE" ? "a closer look" : "keeping an eye on"} — not a buy or sell instruction.`,
-        evidence: [
-          {
-            metric: "Momentum",
-            value: `${candidate.momentumPercent.toFixed(1)}%`,
-            unit: "%",
-            source: candidate.held
-              ? "getPortfolioIntelligence().topContributors"
-              : "getWatchlistIntelligence().positiveMovers",
-            timeframe: candidate.held ? "all-time" : "today",
-          },
-          {
-            metric: "Market/sector confirmation",
-            value: "Positive",
-            unit: null,
-            source: "buildEnvironmentSignals()",
-            timeframe: "today",
-          },
-          {
-            metric: "Confluence (momentum + market agree)",
-            value: "Yes",
-            unit: null,
-            source: "derived from the two evidence items above",
-            timeframe: "today",
-          },
-        ],
+        evidence,
       }),
     );
   }
