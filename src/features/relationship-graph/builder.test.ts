@@ -113,6 +113,39 @@ describe("buildRelationshipGraph — taxonomy membership (5C)", () => {
     expect(graph.nodes.filter((node) => node.kind === "ASSET")).toHaveLength(2);
     expect(graph.edges).toHaveLength(0);
   });
+
+  it("Phase 5 audit fix: crypto/cash/ETF holdings never enter the sector/peer graph path, even mixed into a real portfolio with a genuine equity peer group", () => {
+    // Only the two real operating companies (AAPL/MSFT) have real
+    // CompanyFacts this run — exactly what `fact-builder.ts`'s Fix 1
+    // exclusion (crypto/cash/commodity assetTypes + known ETF/sector-
+    // benchmark symbols) guarantees upstream: no CompanyFact SECTOR/
+    // INDUSTRY is ever built for BTC, CASH, or a held ETF like SPY.
+    const graph = buildRelationshipGraph(
+      buildGraphInput({
+        companyFacts: [
+          buildCompanySectorFact("AAPL", "Technology"),
+          buildCompanySectorFact("MSFT", "Technology"),
+        ],
+        portfolioSymbols: ["AAPL", "MSFT", "BTC", "CASH", "SPY"],
+      }),
+    );
+
+    // The real equity peer relationship still forms normally.
+    expect(graph.edges.filter((edge) => edge.type === "SAME_SECTOR")).toHaveLength(1);
+    expect(
+      graph.edges.filter(
+        (edge) => edge.type === "BELONGS_TO_SECTOR" || edge.type === "BELONGS_TO_INDUSTRY",
+      ),
+    ).toHaveLength(2);
+
+    // BTC/CASH/SPY get a plain ASSET node each (the guaranteed base of the
+    // known universe) but touch ZERO sector/industry/peer edges.
+    for (const symbol of ["btc", "cash", "spy"]) {
+      const nodeId = `asset:${symbol}`;
+      expect(graph.nodes.some((node) => node.id === nodeId)).toBe(true);
+      expect(graph.edges.some((edge) => edge.from === nodeId || edge.to === nodeId)).toBe(false);
+    }
+  });
 });
 
 describe("buildRelationshipGraph — peers (bounded, real taxonomy only)", () => {

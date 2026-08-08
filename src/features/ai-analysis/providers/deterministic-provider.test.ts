@@ -748,4 +748,29 @@ describe("deterministicProvider.chatPersonalIntelligence — Fusion situations (
     );
     expect(aiChatResponseSchema.safeParse(response).success).toBe(true);
   });
+
+  it("Phase 5 audit fix (4F): an empty situations array (Fusion unavailable) degrades gracefully to exactly pre-5I behavior", async () => {
+    const emptySituations: PersonalIntelligenceContext = { ...EMPTY_CONTEXT, situations: [] };
+    const response = await deterministicProvider.chatPersonalIntelligence(
+      emptySituations,
+      "Why is AAPL down?",
+    );
+    expect(aiChatResponseSchema.safeParse(response).success).toBe(true);
+    expect(response.answer.length).toBeGreaterThan(0);
+    expect(response.warnings.length).toBeGreaterThan(0);
+  });
+
+  it("Phase 5 audit fix (4F): a context with situations entirely omitted (undefined) behaves identically to an empty array", async () => {
+    const withoutSituationsField: PersonalIntelligenceContext = { ...SITUATION_CONTEXT };
+    delete withoutSituationsField.situations;
+    const withSituations = await deterministicProvider.chatPersonalIntelligence(
+      SITUATION_CONTEXT,
+      "what is on my watchlist?",
+    );
+    const withoutSituations = await deterministicProvider.chatPersonalIntelligence(
+      withoutSituationsField,
+      "what is on my watchlist?",
+    );
+    expect(withSituations.answer).toBe(withoutSituations.answer);
+  });
 });

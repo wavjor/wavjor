@@ -1,5 +1,5 @@
 import type { BrainOutput } from "@/features/intelligence-engine/brain/types";
-import type { FusedSituation } from "@/features/intelligence-fusion/types";
+import type { FusedSituation, FusionAvailabilityMeta } from "@/features/intelligence-fusion/types";
 
 /**
  * Wavjor Intelligence Engine V1 — the shared signal/story/context contract.
@@ -141,4 +141,14 @@ export type WavjorIntelligenceContext = {
    * failure, same isolation discipline as `brain`).
    */
   fusedSituations?: FusedSituation[];
+  /**
+   * Phase 5 audit fix — source-availability metadata computed from EVERY
+   * situation Fusion built this run, BEFORE its own `MAX_FUSED_SITUATIONS`
+   * truncation (see `FusionAvailabilityMeta`'s own doc comment). Optional
+   * for the same reason `fusedSituations` is; defaults to
+   * `{ hasVerifiedLiveEventEvidence: false, hasMacroEvidence: false }` when
+   * Fusion didn't run — the honest "nothing confirmed" state, never a
+   * fabricated "evidence exists".
+   */
+  fusionMeta?: FusionAvailabilityMeta;
 };

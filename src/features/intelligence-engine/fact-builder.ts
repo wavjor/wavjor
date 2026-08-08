@@ -12,6 +12,7 @@ import {
   getHistoricalPricesForSymbol,
   getMarketIndices,
   getQuotes,
+  isKnownEtfSymbol,
   isUsMarketSessionOpen,
   type AssetChartPoint,
   type CompanyFundamentals,
@@ -33,7 +34,10 @@ import { MARKET_PROXY_SERIES } from "@/features/macro-intelligence/catalog";
 import { fetchAllFredSeries } from "@/features/macro-intelligence/fred-adapter";
 import { buildMacroFacts } from "@/features/macro-intelligence/builder";
 import type { MacroFact } from "@/features/macro-intelligence/types";
-import { resolveSectorBenchmark } from "@/features/sector-intelligence/catalog";
+import {
+  ALL_SECTOR_BENCHMARK_SYMBOLS,
+  resolveSectorBenchmark,
+} from "@/features/sector-intelligence/catalog";
 import {
   buildSectorFacts,
   selectSectorsForBenchmarking,
@@ -220,14 +224,49 @@ export const COMPANY_ENRICHMENT_EXCLUDED_ASSET_TYPES: ReadonlySet<PortfolioAsset
 ]);
 
 /**
+ * Phase 5 audit fix — real ETF exclusion. `PortfolioAssetType` has no ETF
+ * value (an ETF holding is stored as `assetType: "equity"`, identical to a
+ * real operating company — see `lib/market-data.ts`'s `KNOWN_ETF_SYMBOLS`
+ * doc comment), so `COMPANY_ENRICHMENT_EXCLUDED_ASSET_TYPES` alone cannot
+ * express this exclusion. `market-data.ts`'s own `getCompanyFundamentals()`
+ * already refuses any symbol whose *resolved* category isn't
+ * `"us-stock"`/`"bist"` — which already protects the app's curated/known
+ * ETF tickers (SPY/QQQ/VOO/IWM/DIA, `isKnownEtfSymbol()`), since those
+ * resolve to category `"etf"`. The real gap is a symbol `resolveCategory()`
+ * doesn't recognize at all: it silently DEFAULTS to `"us-stock"` — exactly
+ * what happens for the sector benchmark ETFs (`XLK`/`XLV`/...,
+ * `ALL_SECTOR_BENCHMARK_SYMBOLS`), which are real ETF tickers never added
+ * to the known-asset catalog. A user holding one of those (or any other
+ * ETF this app doesn't already know about) would otherwise get a REAL FMP
+ * fundamentals fetch treating it as an ordinary equity, and — if FMP
+ * returns a non-null `sector` for it, as it sometimes does for ETFs — a
+ * real `CompanyFact SECTOR`/`INDUSTRY` fact, which would then be eligible
+ * for `SAME_SECTOR`/`SAME_INDUSTRY` peer clustering in the Relationship
+ * Graph alongside genuine operating companies. Checking both sets here
+ * closes that gap at the earliest correct boundary — before any fetch is
+ * even selected — without touching `getCachedCompanyFundamentals()`,
+ * `sector-intelligence`, or `relationship-graph` (none of those are
+ * rewritten; the Relationship Graph itself stays fully data-agnostic by
+ * design, unaffected because it now simply never receives an ETF
+ * `CompanyFact` to cluster in the first place).
+ */
+const SECTOR_BENCHMARK_ETF_SYMBOLS: ReadonlySet<string> = new Set(ALL_SECTOR_BENCHMARK_SYMBOLS);
+
+function isExcludedFromCompanyEnrichment(holding: PortfolioHolding): boolean {
+  if (COMPANY_ENRICHMENT_EXCLUDED_ASSET_TYPES.has(holding.assetType)) return true;
+  const symbol = holding.symbol.trim().toUpperCase();
+  return isKnownEtfSymbol(symbol) || SECTOR_BENCHMARK_ETF_SYMBOLS.has(symbol);
+}
+
+/**
  * Deterministic selection: dedupes by symbol (keeping the larger position
- * if a symbol somehow appears more than once), excludes asset types that
- * never have real company fundamentals, then prioritizes by real portfolio
- * weight — the same "most relevant holdings first" principle
- * `single-position-risk.ts`/`concentration.ts` already rank by. Never
- * random, never fetch order. Exported (pure, no I/O) so this selection
- * logic can be unit tested directly without `buildIntelligenceFacts()`'s
- * own real Supabase/FMP I/O.
+ * if a symbol somehow appears more than once), excludes asset types/ETF
+ * symbols that never have real company sector/industry data, then
+ * prioritizes by real portfolio weight — the same "most relevant holdings
+ * first" principle `single-position-risk.ts`/`concentration.ts` already
+ * rank by. Never random, never fetch order. Exported (pure, no I/O) so this
+ * selection logic can be unit tested directly without
+ * `buildIntelligenceFacts()`'s own real Supabase/FMP I/O.
  */
 export function selectHoldingsForCompanyEnrichment(
   holdings: PortfolioHolding[],
@@ -235,7 +274,7 @@ export function selectHoldingsForCompanyEnrichment(
 ): string[] {
   const bestBySymbol = new Map<string, PortfolioHolding>();
   for (const holding of holdings) {
-    if (COMPANY_ENRICHMENT_EXCLUDED_ASSET_TYPES.has(holding.assetType)) continue;
+    if (isExcludedFromCompanyEnrichment(holding)) continue;
     const existing = bestBySymbol.get(holding.symbol);
     if (!existing || holding.totalValue > existing.totalValue) {
       bestBySymbol.set(holding.symbol, holding);

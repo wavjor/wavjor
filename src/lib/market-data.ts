@@ -486,6 +486,28 @@ const CURATED_POPULAR: Partial<Record<AssetCategory, CuratedSymbol[]>> = {
   ],
 };
 
+/**
+ * Phase 5 audit fix — every symbol this app already knows to be an ETF,
+ * from the two curated/mock catalogs this file already ships (never a new
+ * fetch, never a new data source). Exists because `PortfolioHolding.assetType`
+ * (`PortfolioAssetType` — `"equity" | "crypto" | "commodity" | "cash"`) has
+ * no distinct ETF value at all: `add-position-modal.tsx`'s own
+ * `CATEGORY_TO_ASSET_TYPE` maps `AssetCategory: "etf"` to `assetType: "equity"`,
+ * so an ETF holding is otherwise indistinguishable from a real operating
+ * company's stock at the `PortfolioHolding` level. Callers that need to
+ * exclude ETFs from company-fundamentals-only logic (sector/industry/peer
+ * classification, which genuinely doesn't apply to a fund) can check this
+ * set instead of `assetType`.
+ */
+export const KNOWN_ETF_SYMBOLS: ReadonlySet<string> = new Set([
+  ...(CURATED_POPULAR.etf ?? []).map((entry) => entry.symbol),
+  ...mockAssets.filter((asset) => asset.category === "etf").map((asset) => asset.symbol),
+]);
+
+export function isKnownEtfSymbol(symbol: string): boolean {
+  return KNOWN_ETF_SYMBOLS.has(symbol.trim().toUpperCase());
+}
+
 /** Approximate — fallback for curated symbols that 402 on this FMP plan (see `CURATED_POPULAR`'s comment). Same graceful-fallback tier as `FX_SIMULATED_BASELINE`; `THYAO`/`BTC`/`ETH`/`SPY`/`GLD` don't need an entry here since they already have one in `mockAssets`/`ASSET_INDEX`. */
 const POPULAR_SIMULATED_BASELINE: Record<string, { price: number; changePercent: number }> = {
   GARAN: { price: 118.5, changePercent: 0.8 },

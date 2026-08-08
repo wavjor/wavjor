@@ -3,8 +3,15 @@ import { buildIntelligenceFacts } from "@/features/intelligence-engine/fact-buil
 import { runAllEvaluators } from "@/features/intelligence-engine/evaluators";
 import { buildStories } from "@/features/intelligence-engine/story-engine";
 import { runBrain } from "@/features/intelligence-engine/brain/brain";
-import { buildFusedSituations } from "@/features/intelligence-fusion/builder";
-import type { FusedSituation } from "@/features/intelligence-fusion/types";
+import { buildFusedSituationsResult } from "@/features/intelligence-fusion/builder";
+import type { FusedSituation, FusionAvailabilityMeta } from "@/features/intelligence-fusion/types";
+
+/** The honest "nothing confirmed" state — never a fabricated "evidence exists" default. */
+const EMPTY_FUSION_META: FusionAvailabilityMeta = {
+  hasVerifiedLiveEventEvidence: false,
+  hasSimulatedEventEvidence: false,
+  hasMacroEvidence: false,
+};
 import { peekCachedResearchResult } from "@/features/research-engine/service";
 import {
   peekReasoningAvailability,
@@ -102,11 +109,14 @@ export async function buildWavjorIntelligenceContext(
   // output). Same isolation discipline as `brain`: an unexpected Fusion
   // failure degrades to `[]`, never takes down the context.
   let fusedSituations: FusedSituation[] = [];
+  let fusionMeta: FusionAvailabilityMeta = EMPTY_FUSION_META;
   try {
-    fusedSituations = buildFusedSituations(facts, activeSignals);
+    const result = buildFusedSituationsResult(facts, activeSignals);
+    fusedSituations = result.situations;
+    fusionMeta = result.meta;
   } catch (error) {
     console.error(
-      "[intelligence-engine/service] buildFusedSituations() failed — degrading to fusedSituations: [], stories/signals/brain are unaffected",
+      "[intelligence-engine/service] buildFusedSituationsResult() failed — degrading to fusedSituations: [], stories/signals/brain are unaffected",
       error,
     );
   }
@@ -117,6 +127,7 @@ export async function buildWavjorIntelligenceContext(
     generatedAt: new Date().toISOString(),
     brain,
     fusedSituations,
+    fusionMeta,
   };
 }
 
@@ -347,6 +358,8 @@ export type AskWavjorIntelligenceBundle = {
    * never ride along into a model prompt that way.
    */
   fusedSituations: FusedSituation[];
+  /** Phase 5 audit fix — see `WavjorIntelligenceContext.fusionMeta`'s own doc comment; defaults to the honest "nothing confirmed" state when Fusion didn't run. */
+  fusionMeta: FusionAvailabilityMeta;
 };
 
 /**
@@ -366,8 +379,9 @@ export async function buildAskWavjorIntelligenceBundle(
     return {
       summaries: summarizeIntelligenceContext(context, memory),
       fusedSituations: context.fusedSituations ?? [],
+      fusionMeta: context.fusionMeta ?? EMPTY_FUSION_META,
     };
   } catch {
-    return { summaries: {}, fusedSituations: [] };
+    return { summaries: {}, fusedSituations: [], fusionMeta: EMPTY_FUSION_META };
   }
 }

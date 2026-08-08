@@ -97,6 +97,51 @@ describe("selectHoldingsForCompanyEnrichment", () => {
   });
 });
 
+describe("selectHoldingsForCompanyEnrichment — Phase 5 audit fix: ETF exclusion", () => {
+  it("excludes a known/curated ETF held as a position, even with assetType 'equity' and top weight", () => {
+    const holdings = [holding({ symbol: "SPY" }), holding({ symbol: "AAPL" })];
+    const weights = weightMap([
+      ["SPY", 90],
+      ["AAPL", 10],
+    ]);
+    expect(selectHoldingsForCompanyEnrichment(holdings, weights)).toEqual(["AAPL"]);
+  });
+
+  it("excludes a sector benchmark ETF held as a position — the real gap `resolveCategory()` defaults to 'us-stock' for", () => {
+    const holdings = [holding({ symbol: "XLK" }), holding({ symbol: "AAPL" })];
+    const weights = weightMap([
+      ["XLK", 90],
+      ["AAPL", 10],
+    ]);
+    expect(selectHoldingsForCompanyEnrichment(holdings, weights)).toEqual(["AAPL"]);
+  });
+
+  it("still selects a genuine operating company at assetType 'equity' — normal equity peer behavior unaffected", () => {
+    const holdings = [holding({ symbol: "AAPL" }), holding({ symbol: "MSFT" })];
+    const weights = weightMap([
+      ["AAPL", 60],
+      ["MSFT", 40],
+    ]);
+    expect(selectHoldingsForCompanyEnrichment(holdings, weights)).toEqual(["AAPL", "MSFT"]);
+  });
+
+  it("excludes every known ETF/benchmark symbol regardless of weight, never partially", () => {
+    const holdings = [
+      holding({ symbol: "SPY" }),
+      holding({ symbol: "QQQ" }),
+      holding({ symbol: "XLV" }),
+      holding({ symbol: "AAPL" }),
+    ];
+    const weights = weightMap([
+      ["SPY", 40],
+      ["QQQ", 30],
+      ["XLV", 20],
+      ["AAPL", 10],
+    ]);
+    expect(selectHoldingsForCompanyEnrichment(holdings, weights)).toEqual(["AAPL"]);
+  });
+});
+
 describe("selectSymbolsForEventNews", () => {
   it("prioritizes portfolio symbols by weight, then appends watchlist symbols", () => {
     const holdings = [holding({ symbol: "SMALL" }), holding({ symbol: "BIG" })];

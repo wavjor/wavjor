@@ -1,4 +1,8 @@
-import type { FusedEvidence, FusedSituation } from "@/features/intelligence-fusion/types";
+import type {
+  FusedEvidence,
+  FusedSituation,
+  FusionAvailabilityMeta,
+} from "@/features/intelligence-fusion/types";
 import type { PersonalContextSituation } from "@/features/ai-analysis/types";
 
 /**
@@ -430,31 +434,29 @@ export function translateSituation(situation: FusedSituation): PersonalContextSi
  * describe what the context does/doesn't contain, not the outside world) —
  * the structural defense against a model filling data gaps from general
  * knowledge or presenting sample events as verified news.
+ *
+ * Phase 5 audit fix — takes `FusionAvailabilityMeta`, computed by Fusion
+ * from EVERY situation it built BEFORE its own `MAX_FUSED_SITUATIONS`
+ * truncation, rather than scanning the (possibly already-truncated)
+ * `fusedSituations` array Ask actually receives. Without this, a live event
+ * situation ranked outside Fusion's own top-N could cause a false "no
+ * verified news" claim even though live evidence genuinely existed this run
+ * — see `FusionAvailabilityMeta`'s own doc comment.
  */
-export function deriveDataLimitations(fusedSituations: FusedSituation[]): string[] {
+export function deriveDataLimitations(meta: FusionAvailabilityMeta): string[] {
   const limitations: string[] = [];
 
-  const eventEvidence = fusedSituations.flatMap((situation) =>
-    situation.evidence.filter((item) => item.family === "event"),
-  );
-  const hasLiveEvent = eventEvidence.some((item) => !item.isSimulated);
-  const hasSimulatedEvent = eventEvidence.some((item) => item.isSimulated);
-  if (hasSimulatedEvent && !hasLiveEvent) {
+  if (meta.hasSimulatedEventEvidence && !meta.hasVerifiedLiveEventEvidence) {
     limitations.push(
       "Event data in this context is illustrative sample data — live verified news is not currently available. Never present these events as verified news or confirmed reporting.",
     );
-  } else if (!hasLiveEvent) {
+  } else if (!meta.hasVerifiedLiveEventEvidence) {
     limitations.push(
       "This context contains no verified news or event data. Do not imply Wavjor has verified news explaining any market move.",
     );
   }
 
-  const hasMacro = fusedSituations.some(
-    (situation) =>
-      situation.situationType === "MACRO_SHIFT" ||
-      situation.evidence.some((item) => item.family === "macro"),
-  );
-  if (!hasMacro) {
+  if (!meta.hasMacroEvidence) {
     limitations.push(
       "This context contains no current macroeconomic figures (inflation, interest rates, employment, GDP). Never state current macro values as Wavjor data — say the data is not available instead.",
     );
@@ -470,15 +472,19 @@ export function deriveDataLimitations(fusedSituations: FusedSituation[]): string
 export type AskIntelligenceContext = {
   situations: PersonalContextSituation[];
   dataLimitations: string[];
+  /** Phase 5 audit fix — exposed so `ai-chat/trust-guard.ts` can gate its own deterministic checks on the same pre-truncation availability facts, without re-deriving them from the (bounded, possibly-truncated) `situations` list. */
+  meta: FusionAvailabilityMeta;
 };
 
 export function buildAskIntelligenceContext(input: {
   fusedSituations: FusedSituation[];
+  meta: FusionAvailabilityMeta;
   question: string;
 }): AskIntelligenceContext {
   const { selected } = selectAskSituations(input.fusedSituations, input.question);
   return {
     situations: selected.map(translateSituation),
-    dataLimitations: deriveDataLimitations(input.fusedSituations),
+    dataLimitations: deriveDataLimitations(input.meta),
+    meta: input.meta,
   };
 }

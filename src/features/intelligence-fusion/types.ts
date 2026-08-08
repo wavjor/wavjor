@@ -181,3 +181,26 @@ export type FusedSituation = {
   isSimulated: boolean;
   provenance: SourceProvenanceStatus;
 };
+
+/**
+ * Phase 5 audit fix — global source-availability metadata, computed from
+ * EVERY situation `buildFusedSituationsResult()` builds BEFORE its own
+ * `MAX_FUSED_SITUATIONS` truncation (see `builder.ts`). Exists so a
+ * downstream honesty check (Ask Wavjor's `deriveDataLimitations()`) can
+ * answer "does live event/macro evidence exist anywhere this run?" without
+ * being fooled by importance-ranking truncation dropping the one situation
+ * that happened to carry it. Both flags require `!isSimulated` evidence —
+ * same fail-closed discipline as every other simulation check in this
+ * feature.
+ */
+export type FusionAvailabilityMeta = {
+  hasVerifiedLiveEventEvidence: boolean;
+  /** True when at least one (possibly simulated) event evidence item exists anywhere this run — lets a caller distinguish "no event data at all" from "only illustrative sample event data" even after `hasVerifiedLiveEventEvidence` is `false`. */
+  hasSimulatedEventEvidence: boolean;
+  hasMacroEvidence: boolean;
+};
+
+export type FusedSituationsResult = {
+  situations: FusedSituation[];
+  meta: FusionAvailabilityMeta;
+};

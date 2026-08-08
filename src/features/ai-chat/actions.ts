@@ -13,6 +13,7 @@ import {
 } from "@/features/personal-intelligence/service";
 import { buildAskWavjorIntelligenceBundle } from "@/features/intelligence-engine/service";
 import { buildAskIntelligenceContext } from "@/features/ai-chat/intelligence-context";
+import { applyAskResponseTrustGuard } from "@/features/ai-chat/trust-guard";
 import { getCompressedMemoryForUser } from "@/features/memory-engine/integration";
 import { chatPersonalIntelligenceAction } from "@/features/ai-analysis/actions";
 import type {
@@ -238,6 +239,7 @@ export async function sendChatMessageAction(input: {
     // to exactly the pre-5I context.
     const askIntelligence = buildAskIntelligenceContext({
       fusedSituations: intelligenceBundle.fusedSituations,
+      meta: intelligenceBundle.fusionMeta,
       question: parsed.data.content,
     });
     const context = {
@@ -252,8 +254,17 @@ export async function sendChatMessageAction(input: {
       throw new Error(chatResult.error);
     }
 
+    // Phase 5 audit fix — a deterministic, zero-LLM structural backstop
+    // over the already-generated response, gated on the SAME
+    // `askIntelligence` context the provider itself received. Never
+    // throws (fails safe to the original response internally); adds no
+    // provider/LLM call and no I/O.
+    const { response: guardedResponse } = applyAskResponseTrustGuard(
+      chatResult.response,
+      askIntelligence,
+    );
     const { answer, keyPoints, relatedAssets, warnings, confidence, provider, model } =
-      chatResult.response;
+      guardedResponse;
 
     const { data: assistantMessageRow, error: assistantMessageError } = await supabase
       .from("ai_chat_messages")

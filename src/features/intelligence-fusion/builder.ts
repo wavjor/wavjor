@@ -37,7 +37,9 @@ import type {
   FusedEvidence,
   FusedSituation,
   FusedSituationScope,
+  FusedSituationsResult,
   FusedSituationType,
+  FusionAvailabilityMeta,
   FusionConflict,
 } from "@/features/intelligence-fusion/types";
 
@@ -347,10 +349,30 @@ function collectMovementEvidence(
 // The builder
 // ---------------------------------------------------------------------------
 
+/**
+ * The one entry point most callers should use — same behavior as before
+ * (situations only). See `buildFusedSituationsResult()` below for the
+ * variant that also exposes pre-truncation source-availability metadata.
+ */
 export function buildFusedSituations(
   facts: FusionFactsInput,
   signals: IntelligenceSignal[] = [],
 ): FusedSituation[] {
+  return buildFusedSituationsResult(facts, signals).situations;
+}
+
+/**
+ * Phase 5 audit fix — identical computation to `buildFusedSituations()`
+ * (same situations, same order, same `MAX_FUSED_SITUATIONS` cap — strictly
+ * additive, never a behavior change for existing callers), but also
+ * returns `meta`: source-availability booleans derived from EVERY
+ * situation this run built, computed BEFORE the truncation below. See
+ * `FusionAvailabilityMeta`'s own doc comment for why this exists.
+ */
+export function buildFusedSituationsResult(
+  facts: FusionFactsInput,
+  signals: IntelligenceSignal[] = [],
+): FusedSituationsResult {
   const index = buildIndex(facts, signals);
   const graph = facts.relationshipGraph;
   const situations: FusedSituation[] = [];
@@ -720,9 +742,29 @@ export function buildFusedSituations(
   }
 
   // -------------------------------------------------------------------------
+  // Global source-availability metadata — computed from the FULL `situations`
+  // array, before the truncation below, so it can never be fooled by a
+  // live-evidence-carrying situation getting ranked out of the top
+  // `MAX_FUSED_SITUATIONS`.
+  // -------------------------------------------------------------------------
+  const meta: FusionAvailabilityMeta = {
+    hasVerifiedLiveEventEvidence: situations.some((situation) =>
+      situation.evidence.some((item) => item.family === "event" && !item.isSimulated),
+    ),
+    hasSimulatedEventEvidence: situations.some((situation) =>
+      situation.evidence.some((item) => item.family === "event" && item.isSimulated),
+    ),
+    hasMacroEvidence: situations.some((situation) =>
+      situation.evidence.some((item) => item.family === "macro" && !item.isSimulated),
+    ),
+  };
+
+  // -------------------------------------------------------------------------
   // Final deterministic selection: objective importance first, id tie-break.
   // -------------------------------------------------------------------------
-  return situations
+  const rankedSituations = situations
     .sort((a, b) => b.importance.score - a.importance.score || a.id.localeCompare(b.id))
     .slice(0, MAX_FUSED_SITUATIONS);
+
+  return { situations: rankedSituations, meta };
 }

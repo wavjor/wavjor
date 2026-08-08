@@ -8,7 +8,11 @@ import {
   MAX_ASK_FUSED_SITUATIONS,
   selectAskSituations,
 } from "@/features/ai-chat/intelligence-context";
-import { buildFusedSituations } from "@/features/intelligence-fusion/builder";
+import {
+  buildFusedSituations,
+  buildFusedSituationsResult,
+  MAX_FUSED_SITUATIONS,
+} from "@/features/intelligence-fusion/builder";
 import {
   buildFusionEvent,
   buildFusionInput,
@@ -16,11 +20,11 @@ import {
   buildMomentumFact,
   buildMoveClassificationFact,
 } from "@/features/intelligence-fusion/test-fixtures";
-import type { FusedSituation } from "@/features/intelligence-fusion/types";
+import type { FusedSituationsResult } from "@/features/intelligence-fusion/types";
 
 /** Scenario A — AAPL down strongly, sector/market flat, no explanatory event. */
-function companySpecificMoveSituations(): FusedSituation[] {
-  return buildFusedSituations(
+function companySpecificMoveSituations(): FusedSituationsResult {
+  return buildFusedSituationsResult(
     buildFusionInput({
       marketFacts: [buildMomentumFact("AAPL", "5D", -8.3)],
       sectorFacts: [
@@ -37,8 +41,8 @@ function companySpecificMoveSituations(): FusedSituation[] {
 }
 
 /** Scenario C — AAPL down with a single co-occurring negative live event. */
-function eventCoOccurrenceSituations(): FusedSituation[] {
-  return buildFusedSituations(
+function eventCoOccurrenceSituations(): FusedSituationsResult {
+  return buildFusedSituationsResult(
     buildFusionInput({
       marketFacts: [buildMomentumFact("AAPL", "5D", -4.2)],
       sectorFacts: [
@@ -184,8 +188,10 @@ describe("selectAskSituations — ranking", () => {
 
 describe("buildAskIntelligenceContext — translation", () => {
   it("scenario A: company-specific move without an event becomes explicit uncertainty + research suggestion", () => {
+    const scenarioA = companySpecificMoveSituations();
     const { situations } = buildAskIntelligenceContext({
-      fusedSituations: companySpecificMoveSituations(),
+      fusedSituations: scenarioA.situations,
+      meta: scenarioA.meta,
       question: "Why is AAPL down?",
     });
     const [situation] = situations;
@@ -201,7 +207,7 @@ describe("buildAskIntelligenceContext — translation", () => {
   });
 
   it("scenario B: a market-aligned move stays a market explanation with no research push", () => {
-    const fused = buildFusedSituations(
+    const scenarioB = buildFusedSituationsResult(
       buildFusionInput({
         marketFacts: [buildMomentumFact("AAPL", "5D", -3.1)],
         sectorFacts: [
@@ -214,7 +220,8 @@ describe("buildAskIntelligenceContext — translation", () => {
       }),
     );
     const { situations } = buildAskIntelligenceContext({
-      fusedSituations: fused,
+      fusedSituations: scenarioB.situations,
+      meta: scenarioB.meta,
       question: "Why is AAPL down?",
     });
     const assetSituation = situations.find((s) => s.subject === "AAPL")!;
@@ -223,8 +230,10 @@ describe("buildAskIntelligenceContext — translation", () => {
   });
 
   it("scenario C: a co-occurring event carries the causality caution — never 'caused'", () => {
+    const scenarioC = eventCoOccurrenceSituations();
     const { situations } = buildAskIntelligenceContext({
-      fusedSituations: eventCoOccurrenceSituations(),
+      fusedSituations: scenarioC.situations,
+      meta: scenarioC.meta,
       question: "Why did AAPL fall?",
     });
     const [situation] = situations;
@@ -241,13 +250,14 @@ describe("buildAskIntelligenceContext — translation", () => {
   });
 
   it("scenario D: a simulated event is labeled sample data, never verified news", () => {
-    const fused = buildFusedSituations(
+    const scenarioD = buildFusedSituationsResult(
       buildFusionInput({
         financialEvents: [buildFusionEvent({ id: "fev:mock:1", isSimulated: true })],
       }),
     );
     const { situations, dataLimitations } = buildAskIntelligenceContext({
-      fusedSituations: fused,
+      fusedSituations: scenarioD.situations,
+      meta: scenarioD.meta,
       question: "Any news on AAPL?",
     });
     expect(situations[0].dataState).toBe("sample");
@@ -260,16 +270,20 @@ describe("buildAskIntelligenceContext — translation", () => {
   });
 
   it("copies numeric values exactly — never recomputed", () => {
+    const scenarioA = companySpecificMoveSituations();
     const { situations } = buildAskIntelligenceContext({
-      fusedSituations: companySpecificMoveSituations(),
+      fusedSituations: scenarioA.situations,
+      meta: scenarioA.meta,
       question: "Why is AAPL down?",
     });
     expect(situations[0].facts.some((fact) => fact.includes("-8.3%"))).toBe(true);
   });
 
   it("copies portfolio weight exactly into the personal note, framed as relevance not severity", () => {
+    const scenarioA = companySpecificMoveSituations();
     const { situations } = buildAskIntelligenceContext({
-      fusedSituations: companySpecificMoveSituations(),
+      fusedSituations: scenarioA.situations,
+      meta: scenarioA.meta,
       question: "Why is AAPL down?",
     });
     expect(situations[0].personalNote).toContain("about 22% of your portfolio");
@@ -278,7 +292,7 @@ describe("buildAskIntelligenceContext — translation", () => {
 
   it("personal relevance never alters objective importance or confidence", () => {
     const withHolding = companySpecificMoveSituations();
-    const without = buildFusedSituations(
+    const without = buildFusedSituationsResult(
       buildFusionInput({
         marketFacts: [buildMomentumFact("AAPL", "5D", -8.3)],
         sectorFacts: [
@@ -291,10 +305,16 @@ describe("buildAskIntelligenceContext — translation", () => {
         ],
       }),
     );
-    const held = buildAskIntelligenceContext({ fusedSituations: withHolding, question: "AAPL?" })
-      .situations[0];
-    const unheld = buildAskIntelligenceContext({ fusedSituations: without, question: "AAPL?" })
-      .situations[0];
+    const held = buildAskIntelligenceContext({
+      fusedSituations: withHolding.situations,
+      meta: withHolding.meta,
+      question: "AAPL?",
+    }).situations[0];
+    const unheld = buildAskIntelligenceContext({
+      fusedSituations: without.situations,
+      meta: without.meta,
+      question: "AAPL?",
+    }).situations[0];
     expect(held.importance).toBe(unheld.importance);
     expect(held.confidence).toBe(unheld.confidence);
     expect(held.personalNote).not.toBeNull();
@@ -302,8 +322,18 @@ describe("buildAskIntelligenceContext — translation", () => {
   });
 
   it("exposes no internal engine jargon or raw dumps anywhere", () => {
+    const scenarioA = companySpecificMoveSituations();
+    const scenarioC = eventCoOccurrenceSituations();
     const output = buildAskIntelligenceContext({
-      fusedSituations: [...companySpecificMoveSituations(), ...eventCoOccurrenceSituations()],
+      fusedSituations: [...scenarioA.situations, ...scenarioC.situations],
+      meta: {
+        hasVerifiedLiveEventEvidence:
+          scenarioA.meta.hasVerifiedLiveEventEvidence ||
+          scenarioC.meta.hasVerifiedLiveEventEvidence,
+        hasSimulatedEventEvidence:
+          scenarioA.meta.hasSimulatedEventEvidence || scenarioC.meta.hasSimulatedEventEvidence,
+        hasMacroEvidence: scenarioA.meta.hasMacroEvidence || scenarioC.meta.hasMacroEvidence,
+      },
       question: "Why is AAPL down?",
     });
     const serialized = JSON.stringify(output);
@@ -317,13 +347,15 @@ describe("buildAskIntelligenceContext — translation", () => {
   });
 
   it("is repeatable", () => {
-    const fused = eventCoOccurrenceSituations();
+    const scenarioC = eventCoOccurrenceSituations();
     const first = buildAskIntelligenceContext({
-      fusedSituations: fused,
+      fusedSituations: scenarioC.situations,
+      meta: scenarioC.meta,
       question: "Why did AAPL fall?",
     });
     const second = buildAskIntelligenceContext({
-      fusedSituations: fused,
+      fusedSituations: scenarioC.situations,
+      meta: scenarioC.meta,
       question: "Why did AAPL fall?",
     });
     expect(first).toEqual(second);
@@ -332,36 +364,83 @@ describe("buildAskIntelligenceContext — translation", () => {
 
 describe("deriveDataLimitations — honesty directives", () => {
   it("scenario E: no macro data yields an explicit no-macro directive", () => {
-    const limitations = deriveDataLimitations(companySpecificMoveSituations());
+    const limitations = deriveDataLimitations(companySpecificMoveSituations().meta);
     expect(limitations.some((line) => line.includes("no current macroeconomic figures"))).toBe(
       true,
     );
   });
 
   it("no events at all yields the no-verified-news directive", () => {
-    const limitations = deriveDataLimitations(companySpecificMoveSituations());
+    const limitations = deriveDataLimitations(companySpecificMoveSituations().meta);
     expect(limitations.some((line) => line.includes("no verified news"))).toBe(true);
   });
 
   it("a live event clears the news directives", () => {
-    const limitations = deriveDataLimitations(eventCoOccurrenceSituations());
+    const limitations = deriveDataLimitations(eventCoOccurrenceSituations().meta);
     expect(limitations.some((line) => line.toLowerCase().includes("news"))).toBe(false);
   });
 
   it("macro evidence clears the macro directive", () => {
-    const fused = buildFusedSituations(
+    const { meta } = buildFusedSituationsResult(
       buildFusionInput({
         macroFacts: [buildMacroFactFixture("FED_FUNDS_RATE", { trend: "RISING" })],
       }),
     );
-    const limitations = deriveDataLimitations(fused);
+    const limitations = deriveDataLimitations(meta);
     expect(limitations.some((line) => line.includes("macroeconomic"))).toBe(false);
   });
 
   it("empty fusion output (fusion unavailable) still yields honest directives, never a crash", () => {
-    const limitations = deriveDataLimitations([]);
+    const limitations = deriveDataLimitations({
+      hasVerifiedLiveEventEvidence: false,
+      hasSimulatedEventEvidence: false,
+      hasMacroEvidence: false,
+    });
     expect(limitations.length).toBeGreaterThan(0);
-    const context = buildAskIntelligenceContext({ fusedSituations: [], question: "hello" });
+    const context = buildAskIntelligenceContext({
+      fusedSituations: [],
+      meta: {
+        hasVerifiedLiveEventEvidence: false,
+        hasSimulatedEventEvidence: false,
+        hasMacroEvidence: false,
+      },
+      question: "hello",
+    });
     expect(context.situations).toEqual([]);
+  });
+});
+
+describe("Fusion truncation vs. Ask honesty (Phase 5 audit fix)", () => {
+  it("meta reflects live event evidence even when the one live situation is truncated away by MAX_FUSED_SITUATIONS", () => {
+    // 12 simulated, HIGH-materiality events outrank one real, LOW-materiality
+    // live event on importance — the live one is truncated out of `situations`.
+    const simulatedEvents = Array.from({ length: MAX_FUSED_SITUATIONS }, (_, i) =>
+      buildFusionEvent(
+        {
+          id: `fev:sim:${String(i).padStart(2, "0")}`,
+          affectedAssets: [`SIM${i}`],
+          isSimulated: true,
+        },
+        { materiality: "HIGH" },
+      ),
+    );
+    const liveEvent = buildFusionEvent(
+      { id: "fev:live:only", affectedAssets: ["LIVEX"], isSimulated: false },
+      { materiality: "LOW" },
+    );
+
+    const { situations, meta } = buildFusedSituationsResult(
+      buildFusionInput({ financialEvents: [...simulatedEvents, liveEvent] }),
+    );
+
+    expect(situations).toHaveLength(MAX_FUSED_SITUATIONS);
+    expect(situations.every((situation) => !situation.affectedAssets.includes("LIVEX"))).toBe(true);
+
+    // The fix: meta is computed BEFORE truncation, so it still knows live
+    // evidence existed even though it's absent from `situations`.
+    expect(meta.hasVerifiedLiveEventEvidence).toBe(true);
+
+    const limitations = deriveDataLimitations(meta);
+    expect(limitations.some((line) => line.toLowerCase().includes("no verified news"))).toBe(false);
   });
 });

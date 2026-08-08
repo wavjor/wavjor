@@ -418,6 +418,43 @@ describe("buildFusedSituations — simulation (Rule #13)", () => {
     expect(simulatedEvidence.isSimulated).toBe(true);
   });
 
+  it("Phase 5 audit fix: a live event absorbs the move while a co-occurring simulated event on the SAME asset stays a separate, individually-flagged situation", () => {
+    const liveEvent = buildFusionEvent(
+      { id: "fev:aapl:earnings:1", affectedAssets: ["AAPL"], isSimulated: false },
+      { direction: "NEGATIVE", materiality: "HIGH" },
+    );
+    const simulatedEvent = buildFusionEvent(
+      { id: "fev:aapl:mock:1", affectedAssets: ["AAPL"], isSimulated: true },
+      { direction: "NEGATIVE", materiality: "MODERATE", canonicalTitle: "Apple sample chatter" },
+    );
+    const situations = buildFusedSituations(
+      mergeScenario({ financialEvents: [liveEvent, simulatedEvent] }),
+    );
+
+    // The live event absorbed the move — no separate ASSET_MOVE situation.
+    expect(situations.filter((s) => s.situationType === "ASSET_MOVE")).toHaveLength(0);
+
+    const liveSituation = situations.find((s) => s.supportingEventIds.includes(liveEvent.id))!;
+    const simulatedSituation = situations.find((s) =>
+      s.supportingEventIds.includes(simulatedEvent.id),
+    )!;
+    expect(liveSituation.id).not.toBe(simulatedSituation.id);
+
+    // The live situation carries the movement evidence AND stays live/truthful.
+    expect(liveSituation.isSimulated).toBe(false);
+    expect(liveSituation.provenance).toBe("LIVE");
+    expect(liveSituation.evidence.some((item) => item.family === "market")).toBe(true);
+    expect(liveSituation.evidence.every((item) => item.refId !== simulatedEvent.id)).toBe(true);
+
+    // The simulated event's own situation is simulated and carries NO
+    // movement evidence at all — it never absorbed the move, so it can
+    // never contaminate the live situation's truth or confidence.
+    expect(simulatedSituation.isSimulated).toBe(true);
+    expect(simulatedSituation.provenance).toBe("MOCK");
+    expect(simulatedSituation.evidence.some((item) => item.family === "market")).toBe(false);
+    expect(simulatedSituation.evidence.some((item) => item.family === "sector")).toBe(false);
+  });
+
   it("simulated evidence never increases confidence", () => {
     const withSimulatedEvent = buildFusedSituations(
       mergeScenario({
@@ -567,5 +604,58 @@ describe("buildFusedSituations — caps and truncation", () => {
 
   it("empty input produces no situations — never a fabricated one", () => {
     expect(buildFusedSituations(buildFusionInput())).toEqual([]);
+  });
+});
+
+describe("buildFusedSituations — partial provider failure (Phase 5 audit fix)", () => {
+  it("preserves available truth and reports missing evidence when other fact families are unavailable, never fabricating consistency", () => {
+    // Market + sector classification + a live event all succeeded this run;
+    // company facts AND macro facts are BOTH unavailable — simulating two
+    // independent provider-family failures in the same request (e.g. no
+    // company-fundamentals fetch succeeded for this holding, and FRED is
+    // unconfigured).
+    const situations = buildFusedSituations(
+      buildFusionInput({
+        marketFacts: [buildMomentumFact("AAPL", "5D", -6.5)],
+        sectorFacts: [
+          buildMoveClassificationFact({
+            assetSymbol: "AAPL",
+            sector: "Technology",
+            value: "COMPANY_SPECIFIC",
+            classificationReasons: ["asset-diverged-from-sector", "sector-tracked-market"],
+          }),
+        ],
+        financialEvents: [
+          buildFusionEvent(
+            { id: "fev:aapl:earnings:1", affectedAssets: ["AAPL"] },
+            { direction: "NEGATIVE", materiality: "HIGH" },
+          ),
+        ],
+        companyFacts: [],
+        macroFacts: [],
+      }),
+    );
+
+    const situation = situations.find((s) => s.affectedAssets.includes("AAPL"))!;
+    expect(situation).toBeDefined();
+
+    // Available truth is preserved exactly — the real scope/direction from
+    // the succeeding families survive untouched.
+    expect(situation.scope).toBe("COMPANY_SPECIFIC");
+    expect(situation.direction).toBe("NEGATIVE");
+    expect(situation.evidence.some((item) => item.family === "market")).toBe(true);
+    expect(situation.evidence.some((item) => item.family === "sector")).toBe(true);
+    expect(situation.evidence.some((item) => item.family === "event")).toBe(true);
+
+    // The unavailable families contribute NO fabricated evidence — never a
+    // company/macro fact that doesn't exist, and no attempt to paper over
+    // the gap with an invented value.
+    expect(situation.evidence.some((item) => item.family === "company")).toBe(false);
+    expect(situation.evidence.some((item) => item.family === "macro")).toBe(false);
+
+    // A partial failure degrades gracefully — the situation is still fully
+    // usable from what IS available, not blocked or nulled out.
+    expect(situation.importance.score).toBeGreaterThan(0);
+    expect(situation.confidence.score).toBeGreaterThan(0);
   });
 });
