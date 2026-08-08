@@ -26,6 +26,7 @@ import {
   runReasoningForFinding,
 } from "@/features/reasoning-engine/service";
 import { createSupabaseReasoningFeedbackRepository } from "@/features/reasoning-engine/feedback-repository";
+import * as reasoningObservability from "@/features/reasoning-engine/observability";
 import {
   getReasoningFeedbackAction,
   getReasoningStatusForFindingAction,
@@ -320,7 +321,9 @@ describe("setReasoningFeedbackAction — Phase 4D.2", () => {
     mockFeedbackRepo({
       setReasoningFeedback: vi
         .fn()
-        .mockRejectedValue(new Error("reasoning_feedback upsert failed: row-level security violation")),
+        .mockRejectedValue(
+          new Error("reasoning_feedback upsert failed: row-level security violation"),
+        ),
     });
 
     const result = await setReasoningFeedbackAction("someone-elses-reasoning-result", "HELPFUL");
@@ -380,5 +383,119 @@ describe("getReasoningFeedbackAction — Phase 4D.2", () => {
 
     const result = await getReasoningFeedbackAction("reasoning-1");
     expect(result).toEqual({ success: true, feedback: null });
+  });
+});
+
+/**
+ * Phase 4D.3 — feedback observability. Spies on the real `recordReasoningEvent`
+ * export (`actions.ts` imports it as a plain cross-module call, so an
+ * external spy correctly intercepts it — unlike `recordReasoningOutcome`'s
+ * internal same-module call in `observability.ts`, see `service.test.ts`).
+ */
+describe("Phase 4D.3 — feedback observability", () => {
+  it("emits REASONING_FEEDBACK_SUBMITTED for a first-time (create) submission", async () => {
+    vi.mocked(resolveSession).mockResolvedValue({
+      user: AUTHENTICATED_USER,
+      isPreview: false,
+      supabase: {},
+    } as never);
+    mockFeedbackRepo({ setReasoningFeedback: vi.fn().mockResolvedValue(buildFeedback()) });
+    const spy = vi.spyOn(reasoningObservability, "recordReasoningEvent");
+
+    await setReasoningFeedbackAction("reasoning-1", "HELPFUL");
+
+    expect(spy).toHaveBeenCalledTimes(1);
+    expect(spy.mock.calls[0]![0]).toMatchObject({
+      type: "REASONING_FEEDBACK_SUBMITTED",
+      userId: "user-1",
+      isDevPreview: false,
+      reasoningResultId: "reasoning-1",
+      feedbackType: "HELPFUL",
+    });
+    spy.mockRestore();
+  });
+
+  it("emits REASONING_FEEDBACK_UPDATED when createdAt/updatedAt differ — a repeat submission changing an existing row", async () => {
+    vi.mocked(resolveSession).mockResolvedValue({
+      user: AUTHENTICATED_USER,
+      isPreview: false,
+      supabase: {},
+    } as never);
+    const updated = buildFeedback({
+      feedbackType: "NOT_HELPFUL",
+      createdAt: "2026-01-01T00:00:00.000Z",
+      updatedAt: "2026-01-02T00:00:00.000Z",
+    });
+    mockFeedbackRepo({ setReasoningFeedback: vi.fn().mockResolvedValue(updated) });
+    const spy = vi.spyOn(reasoningObservability, "recordReasoningEvent");
+
+    await setReasoningFeedbackAction("reasoning-1", "NOT_HELPFUL");
+
+    expect(spy.mock.calls[0]![0]).toMatchObject({
+      type: "REASONING_FEEDBACK_UPDATED",
+      reasoningResultId: "reasoning-1",
+      feedbackType: "NOT_HELPFUL",
+    });
+    spy.mockRestore();
+  });
+
+  it("emits REASONING_FEEDBACK_FAILED when the repository rejects, and never logs the raw error message in the event", async () => {
+    vi.mocked(resolveSession).mockResolvedValue({
+      user: AUTHENTICATED_USER,
+      isPreview: false,
+      supabase: {},
+    } as never);
+    mockFeedbackRepo({
+      setReasoningFeedback: vi.fn().mockRejectedValue(new Error("a possibly-sensitive db detail")),
+    });
+    const spy = vi.spyOn(reasoningObservability, "recordReasoningEvent");
+
+    await setReasoningFeedbackAction("reasoning-1", "HELPFUL");
+
+    expect(spy).toHaveBeenCalledTimes(1);
+    const event = spy.mock.calls[0]![0];
+    expect(event).toMatchObject({
+      type: "REASONING_FEEDBACK_FAILED",
+      reasoningResultId: "reasoning-1",
+    });
+    expect(JSON.stringify(event)).not.toContain("possibly-sensitive db detail");
+    spy.mockRestore();
+  });
+
+  it("never logs the feedback note field — the event carries only reasoningResultId/feedbackType, never free text", async () => {
+    vi.mocked(resolveSession).mockResolvedValue({
+      user: AUTHENTICATED_USER,
+      isPreview: false,
+      supabase: {},
+    } as never);
+    mockFeedbackRepo({
+      setReasoningFeedback: vi
+        .fn()
+        .mockResolvedValue(
+          buildFeedback({ note: "a private user note that must never be logged" }),
+        ),
+    });
+    const spy = vi.spyOn(reasoningObservability, "recordReasoningEvent");
+
+    await setReasoningFeedbackAction("reasoning-1", "HELPFUL");
+
+    const event = spy.mock.calls[0]![0] as Record<string, unknown>;
+    expect(event).not.toHaveProperty("note");
+    expect(JSON.stringify(event)).not.toContain("private user note");
+    spy.mockRestore();
+  });
+
+  it("does not emit any feedback observability event for an invalid feedback type or an auth failure", async () => {
+    vi.mocked(resolveSession).mockResolvedValue({
+      user: AUTHENTICATED_USER,
+      isPreview: false,
+      supabase: {},
+    } as never);
+    mockFeedbackRepo();
+    const spy = vi.spyOn(reasoningObservability, "recordReasoningEvent");
+
+    await setReasoningFeedbackAction("reasoning-1", "LOVE_IT");
+    expect(spy).not.toHaveBeenCalled();
+    spy.mockRestore();
   });
 });

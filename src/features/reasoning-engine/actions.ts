@@ -7,6 +7,7 @@ import {
   runReasoningForFinding,
 } from "@/features/reasoning-engine/service";
 import { createSupabaseReasoningFeedbackRepository } from "@/features/reasoning-engine/feedback-repository";
+import { recordReasoningEvent } from "@/features/reasoning-engine/observability";
 import type {
   ReasoningFeedback,
   ReasoningFeedbackType,
@@ -115,7 +116,10 @@ function isReasoningFeedbackType(value: string): value is ReasoningFeedbackType 
  * foreign-key rejection one Supabase round trip later.
  */
 async function requireRealUser(): Promise<
-  | { user: NonNullable<Awaited<ReturnType<typeof resolveSession>>["user"]>; supabase: Awaited<ReturnType<typeof resolveSession>>["supabase"] }
+  | {
+      user: NonNullable<Awaited<ReturnType<typeof resolveSession>>["user"]>;
+      supabase: Awaited<ReturnType<typeof resolveSession>>["supabase"];
+    }
   | { error: string }
 > {
   const { user, isPreview, supabase } = await resolveSession();
@@ -157,8 +161,28 @@ export async function setReasoningFeedbackAction(
       feedbackType,
       new Date().toISOString(),
     );
+    // A repeat submission upserts the same row (Phase 4D.2's "one current
+    // row" rule) — `createdAt` only ever changes on the original insert, so
+    // a mismatch against `updatedAt` is a reliable, cheap "this was an
+    // update, not a fresh submission" signal without a second read.
+    const wasUpdate = feedback.createdAt !== feedback.updatedAt;
+    recordReasoningEvent({
+      type: wasUpdate ? "REASONING_FEEDBACK_UPDATED" : "REASONING_FEEDBACK_SUBMITTED",
+      timestamp: new Date().toISOString(),
+      userId: outcome.user.id,
+      isDevPreview: false,
+      reasoningResultId,
+      feedbackType,
+    });
     return { success: true, feedback };
   } catch (error) {
+    recordReasoningEvent({
+      type: "REASONING_FEEDBACK_FAILED",
+      timestamp: new Date().toISOString(),
+      userId: outcome.user.id,
+      isDevPreview: false,
+      reasoningResultId,
+    });
     return {
       error: error instanceof Error ? error.message : "Couldn't save feedback right now.",
     };

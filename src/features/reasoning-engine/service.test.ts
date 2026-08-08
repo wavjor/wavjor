@@ -63,6 +63,7 @@ import {
   buildResearchRequest,
 } from "@/features/research-engine/test-fixtures";
 import * as researchService from "@/features/research-engine/service";
+import * as reasoningObservability from "@/features/reasoning-engine/observability";
 import type {
   IntelligenceSignal,
   IntelligenceStory,
@@ -357,9 +358,7 @@ describe("runReasoningForFinding — real evidence/evidenceFamilies wiring (Phas
     });
     await runResearch(request, { collectEvidence: buildFakeCollector([dup1, dup2]) });
 
-    mockRealContext(
-      buildContext({ brain: buildBrainOutput({ researchRequests: [request] }) }),
-    );
+    mockRealContext(buildContext({ brain: buildBrainOutput({ researchRequests: [request] }) }));
     const result = await runReasoningForFinding("user-1", "story:symbol:AAPL");
 
     expect(result).not.toBeNull();
@@ -404,9 +403,7 @@ describe("runReasoningForFinding — real evidence/evidenceFamilies wiring (Phas
     ];
     await runResearch(request, { collectEvidence: buildFakeCollector(fresh) });
 
-    mockRealContext(
-      buildContext({ brain: buildBrainOutput({ researchRequests: [request] }) }),
-    );
+    mockRealContext(buildContext({ brain: buildBrainOutput({ researchRequests: [request] }) }));
     const result = await runReasoningForFinding("user-1", "story:symbol:AAPL");
 
     expect(result).not.toBeNull();
@@ -534,5 +531,212 @@ describe("Phase 4D.1 — durable persistence", () => {
     expect(result).not.toBeNull();
     expect(saveReasoningResult).not.toHaveBeenCalled();
     expect(getLatestReasoningResult).not.toHaveBeenCalled();
+  });
+});
+
+/**
+ * Phase 4D.3 — observability instrumentation over this same real
+ * integration path. Spies on the real `recordReasoningEvent` export (same
+ * `vi.spyOn` pattern this file already uses for `researchService.runRealResearch`)
+ * rather than mocking the whole `observability` module, so every OTHER test
+ * above keeps exercising the real event-emission code paths exactly as
+ * production does — only these tests additionally assert on what got
+ * emitted. `REASONING_PARTIAL` dispatch itself is unit-tested directly in
+ * `observability.test.ts` (`recordReasoningOutcome`) since `PARTIAL` is only
+ * reachable in the real pipeline via an orchestrator-internal injected
+ * failing stage, not through this service's public surface.
+ */
+describe("Phase 4D.3 — observability instrumentation", () => {
+  function eventsOfType(spy: { mock: { calls: unknown[][] } }, type: string) {
+    return spy.mock.calls
+      .map((call: unknown[]) => call[0] as { type: string })
+      .filter((e) => e.type === type);
+  }
+
+  it("REASONING_REQUESTED fires with eligible:false for an absent finding, and never proceeds to REASONING_STARTED", async () => {
+    const spy = vi.spyOn(reasoningObservability, "recordReasoningEvent");
+    mockRealContext(buildContext());
+
+    await runReasoningForFinding("user-1", "story:symbol:NOTHERE");
+
+    const requested = eventsOfType(spy, "REASONING_REQUESTED");
+    expect(requested).toHaveLength(1);
+    expect(requested[0]).toMatchObject({ eligible: false, entryPoint: "start" });
+    expect(eventsOfType(spy, "REASONING_STARTED")).toHaveLength(0);
+    spy.mockRestore();
+  });
+
+  it("a fresh computation emits REASONING_REQUESTED(eligible:true) -> REASONING_STARTED, then dispatches the real result through recordReasoningOutcome with a bounded non-negative duration", async () => {
+    // `recordReasoningOutcome` calls `recordReasoningEvent` internally
+    // (same-module call) — invisible to an external spy on
+    // `recordReasoningEvent` alone (ESM live-binding semantics), so the
+    // terminal COMPLETED/PARTIAL/FAILED dispatch is asserted via a spy on
+    // `recordReasoningOutcome` itself instead. `recordReasoningOutcome`'s own
+    // COMPLETED/PARTIAL/FAILED branching is unit-tested directly in
+    // `observability.test.ts`.
+    const eventSpy = vi.spyOn(reasoningObservability, "recordReasoningEvent");
+    const outcomeSpy = vi.spyOn(reasoningObservability, "recordReasoningOutcome");
+    mockRealContext(buildContext());
+
+    const result = await runReasoningForFinding("user-1", "story:symbol:AAPL");
+    expect(result).not.toBeNull();
+
+    const types = eventSpy.mock.calls.map((call) => (call[0] as { type: string }).type);
+    expect(types).toEqual(["REASONING_REQUESTED", "REASONING_STARTED"]);
+
+    const requested = eventsOfType(eventSpy, "REASONING_REQUESTED")[0] as unknown as {
+      eligible: boolean;
+    };
+    expect(requested.eligible).toBe(true);
+
+    expect(outcomeSpy).toHaveBeenCalledTimes(1);
+    const [dispatchedResult, common] = outcomeSpy.mock.calls[0]!;
+    expect(dispatchedResult).toBe(result);
+    expect(common.userId).toBe("user-1");
+    expect(common.isDevPreview).toBe(false);
+    expect(Number.isFinite(common.durationMs)).toBe(true);
+    expect(common.durationMs).toBeGreaterThanOrEqual(0);
+
+    eventSpy.mockRestore();
+    outcomeSpy.mockRestore();
+  });
+
+  it("emits REASONING_FAILED for a cost-gate rejection (ZERO token budget) — a real, non-exception FAILED result", async () => {
+    // Needs real evidence/hypotheses (mirroring the ZERO-budget setup in
+    // `orchestrator.test.ts`) so the mode resolves past `INSUFFICIENT_CONTEXT`
+    // and the cost gate is actually reached — the default empty `buildContext()`
+    // would otherwise short-circuit to `INSUFFICIENT_EVIDENCE` before the
+    // cost gate ever runs.
+    const request = buildResearchRequest({
+      findingId: "story:symbol:AAPL",
+      missingEvidenceTypes: ["news"],
+    });
+    const item = buildEvidenceItem({ evidenceId: "e-1", evidenceType: "news" });
+    await runResearch(request, { collectEvidence: buildFakeCollector([item]) });
+
+    const eventSpy = vi.spyOn(reasoningObservability, "recordReasoningEvent");
+    const outcomeSpy = vi.spyOn(reasoningObservability, "recordReasoningOutcome");
+    mockRealContext(
+      buildContext({
+        brain: buildBrainOutput({
+          reasoningRequests: [buildReasoningRequest({ tokenBudgetClass: "ZERO" })],
+          researchRequests: [request],
+        }),
+      }),
+    );
+
+    const result = await runReasoningForFinding("user-1", "story:symbol:AAPL");
+    expect(result!.status).toBe("FAILED");
+
+    expect(outcomeSpy).toHaveBeenCalledTimes(1);
+    expect(outcomeSpy.mock.calls[0]![0].status).toBe("FAILED");
+    expect(outcomeSpy.mock.calls[0]![0].findingId).toBe("story:symbol:AAPL");
+    // `recordReasoningOutcome` (unit-tested directly in `observability.test.ts`)
+    // is what actually classifies this as a `REASONING_FAILED` / stage
+    // `ORCHESTRATOR` event — this test's job is only proving `service.ts`
+    // dispatches the real cost-gate-rejected `ReasoningResult` into it.
+
+    eventSpy.mockRestore();
+    outcomeSpy.mockRestore();
+  });
+
+  it("a second call hits the in-memory cache and emits REASONING_CACHE_HIT — never a second REASONING_STARTED", async () => {
+    mockRealContext(buildContext());
+    await runReasoningForFinding("user-1", "story:symbol:AAPL");
+
+    const spy = vi.spyOn(reasoningObservability, "recordReasoningEvent");
+    const result = await runReasoningForFinding("user-1", "story:symbol:AAPL");
+
+    const hits = eventsOfType(spy, "REASONING_CACHE_HIT");
+    expect(hits).toHaveLength(1);
+    expect(hits[0]).toMatchObject({
+      findingId: "story:symbol:AAPL",
+      status: result!.status,
+      mode: result!.mode,
+      confidenceTier: result!.confidence.tier,
+    });
+    expect(eventsOfType(spy, "REASONING_STARTED")).toHaveLength(0);
+    spy.mockRestore();
+  });
+
+  it("hydrating from persistence after an in-memory cache eviction emits REASONING_PERSISTED_HIT", async () => {
+    mockRealContext(buildContext());
+    const firstRun = await runReasoningForFinding("user-1", "story:symbol:AAPL");
+    clearReasoningResultCache();
+    vi.mocked(getLatestReasoningResult).mockResolvedValue(firstRun);
+
+    const spy = vi.spyOn(reasoningObservability, "recordReasoningEvent");
+    const hydrated = await runReasoningForFinding("user-1", "story:symbol:AAPL");
+
+    expect(hydrated).toBe(firstRun);
+    const hits = eventsOfType(spy, "REASONING_PERSISTED_HIT");
+    expect(hits).toHaveLength(1);
+    expect(hits[0]).toMatchObject({ findingId: "story:symbol:AAPL", isDevPreview: false });
+    spy.mockRestore();
+  });
+
+  it("emits REASONING_PERSISTENCE_FAILED when saveReasoningResult rejects, but still returns the real computed result", async () => {
+    mockRealContext(buildContext());
+    vi.mocked(saveReasoningResult).mockRejectedValue(new Error("db outage"));
+
+    const spy = vi.spyOn(reasoningObservability, "recordReasoningEvent");
+    const result = await runReasoningForFinding("user-1", "story:symbol:AAPL");
+
+    expect(result).not.toBeNull();
+    const failures = eventsOfType(spy, "REASONING_PERSISTENCE_FAILED");
+    expect(failures).toHaveLength(1);
+    expect(failures[0]).toMatchObject({
+      findingId: "story:symbol:AAPL",
+      resultStatus: result!.status,
+    });
+    spy.mockRestore();
+  });
+
+  it("never persists (and never emits REASONING_PERSISTENCE_FAILED) for the dev-preview demo user", async () => {
+    mockRealContext(buildContext());
+    vi.mocked(saveReasoningResult).mockRejectedValue(new Error("db outage"));
+
+    const spy = vi.spyOn(reasoningObservability, "recordReasoningEvent");
+    await runReasoningForFinding("00000000-0000-0000-0000-000000000000", "story:symbol:AAPL");
+
+    expect(eventsOfType(spy, "REASONING_PERSISTENCE_FAILED")).toHaveLength(0);
+    spy.mockRestore();
+  });
+
+  it("an observability sink failure never breaks a real reasoning run — the result is unaffected", async () => {
+    reasoningObservability.setReasoningObservabilitySink({
+      record: () => {
+        throw new Error("sink outage");
+      },
+    });
+    mockRealContext(buildContext());
+
+    const result = await runReasoningForFinding("user-1", "story:symbol:AAPL");
+
+    expect(result).not.toBeNull();
+    expect(result!.findingId).toBe("story:symbol:AAPL");
+    reasoningObservability.setReasoningObservabilitySink(null);
+  });
+
+  it("never logs raw memory facts, evidence ids, or the full ReasoningResult in any emitted event", async () => {
+    const spy = vi.spyOn(reasoningObservability, "recordReasoningEvent");
+    vi.mocked(getCompressedMemoryForUser).mockResolvedValue({
+      facts: [{ subjectKey: "s", text: "a sensitive personal portfolio fact" }],
+      retrievedAt: NOW_ISH,
+    });
+    mockRealContext(buildContext());
+    // mockRealContext above already reset getCompressedMemoryForUser's mock,
+    // so re-apply the sensitive-fact mock after it.
+    vi.mocked(getCompressedMemoryForUser).mockResolvedValue({
+      facts: [{ subjectKey: "s", text: "a sensitive personal portfolio fact" }],
+      retrievedAt: NOW_ISH,
+    });
+
+    await runReasoningForFinding("user-1", "story:symbol:AAPL");
+
+    for (const call of spy.mock.calls) {
+      expect(JSON.stringify(call[0])).not.toContain("sensitive personal portfolio fact");
+    }
+    spy.mockRestore();
   });
 });

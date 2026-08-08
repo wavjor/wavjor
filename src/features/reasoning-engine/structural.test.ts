@@ -127,7 +127,11 @@ describe("structural boundaries — no Dashboard/Ask Wavjor import", () => {
  * import a Supabase client — this describe block's own guarantee just no
  * longer applies to the three files whose one job is exactly that.
  */
-const SUPABASE_EXEMPT_FILES = new Set(["persistence.ts", "repository.ts", "feedback-repository.ts"]);
+const SUPABASE_EXEMPT_FILES = new Set([
+  "persistence.ts",
+  "repository.ts",
+  "feedback-repository.ts",
+]);
 
 describe("structural boundaries — no persistence/Supabase outside the approved persistence layer", () => {
   it("never imports a Supabase client or references a migration path, except in persistence.ts/repository.ts/feedback-repository.ts", () => {
@@ -138,5 +142,46 @@ describe("structural boundaries — no persistence/Supabase outside the approved
         expect(pattern.test(source), `${file} must not match ${pattern}`).toBe(false);
       }
     }
+  });
+});
+
+/**
+ * Phase 4D.3 — observability is bounded, purely additive instrumentation.
+ * None of the systems explicitly out of scope for this phase (Outcome
+ * Tracking, Learning Engine, Radar Engine, Data Intelligence) exist
+ * anywhere in this codebase yet — these checks are a tripwire so a future
+ * accidental integration (copy-pasted from another phase, or added without
+ * re-reading this scope boundary) fails loudly here rather than silently
+ * expanding what this phase was ever allowed to touch. "No raw Memory
+ * repository import" and "no new Research collection path" are already
+ * covered by the existing describe blocks above (the memory-engine
+ * allowlist and the runResearch/connector checks apply to every file in
+ * this directory, `observability.ts` included).
+ */
+describe("structural boundaries — Phase 4D.3 observability stays scoped", () => {
+  it("never imports or references Outcome Tracking, Learning Engine, Radar Engine, or Data Intelligence", () => {
+    const forbidden = [
+      /from ["']@\/features\/outcome-tracking\//,
+      /from ["']@\/features\/learning-engine\//,
+      /from ["']@\/features\/radar-engine\//,
+      /from ["']@\/features\/data-intelligence\//,
+      /OutcomeTracking/,
+      /LearningEngine/,
+      /RadarEngine/,
+    ];
+    for (const { file, source } of readAll()) {
+      for (const pattern of forbidden) {
+        expect(pattern.test(source), `${file} must not match ${pattern}`).toBe(false);
+      }
+    }
+  });
+
+  it("observability.ts imports only closed-vocabulary types — never a connector, a real error object, or a full domain payload type", () => {
+    const source = readFileSync(join(DIR, "observability.ts"), "utf8");
+    expect(source).not.toMatch(/runRealResearch/);
+    expect(source).not.toMatch(/collectEvidence/);
+    expect(source).not.toMatch(/from ["']@\/features\/research-engine\/(?!types)/);
+    expect(source).not.toMatch(/from ["']@\/features\/memory-engine\//);
+    expect(source).not.toMatch(/from ["']@\/lib\/supabase\//);
   });
 });

@@ -20,6 +20,10 @@ import {
   getLatestReasoningResult,
   saveReasoningResult,
 } from "@/features/reasoning-engine/persistence";
+import {
+  recordReasoningEvent,
+  recordReasoningOutcome,
+} from "@/features/reasoning-engine/observability";
 import { DEV_PREVIEW_USER } from "@/lib/dev-preview";
 import type { ReasoningFindingSummary } from "@/features/reasoning-engine/types";
 import type { ReasoningRequest } from "@/features/intelligence-engine/brain/types";
@@ -47,6 +51,8 @@ type ResolvedReasoningInputs = {
   finding: ReasoningFindingSummary;
   researchResult: ResearchResult | null;
   memory: CompressedMemoryContext;
+  /** True only when `getCompressedMemoryForUser` threw and this function degraded to an empty context — observability-only signal (Phase 4D.3), never read by the pipeline itself. */
+  memoryDegraded: boolean;
   fingerprint: string;
   now: string;
 };
@@ -101,6 +107,7 @@ async function resolveReasoningInputs(
   // resolving the rest of these inputs (request/finding/research), which
   // is what a bare propagated exception would otherwise do.
   let memory: CompressedMemoryContext;
+  let memoryDegraded = false;
   try {
     memory = await getCompressedMemoryForUser(userId, now);
   } catch (error) {
@@ -109,6 +116,7 @@ async function resolveReasoningInputs(
       error,
     );
     memory = { facts: [], retrievedAt: now };
+    memoryDegraded = true;
   }
 
   const fingerprint = computeReasoningCacheFingerprint({
@@ -118,7 +126,29 @@ async function resolveReasoningInputs(
     memoryFacts: memory.facts.map((fact) => fact.text),
   });
 
-  return { findingId, request, finding, researchResult, memory, fingerprint, now };
+  return { findingId, request, finding, researchResult, memory, memoryDegraded, fingerprint, now };
+}
+
+/** Shared cache-peek + `REASONING_CACHE_HIT` emission — used by both the peek and run production paths so the event fires exactly once per real cache hit, never duplicated. */
+function peekInMemoryCacheWithEvent(
+  resolved: ResolvedReasoningInputs,
+  userId: string,
+  isDevPreview: boolean,
+): ReasoningResult | null {
+  const cached = peekCachedReasoningResult(resolved.fingerprint);
+  if (cached) {
+    recordReasoningEvent({
+      type: "REASONING_CACHE_HIT",
+      timestamp: new Date().toISOString(),
+      userId,
+      isDevPreview,
+      findingId: resolved.findingId,
+      mode: cached.mode,
+      status: cached.status,
+      confidenceTier: cached.confidence.tier,
+    });
+  }
+  return cached;
 }
 
 export type ReasoningStatusResult =
@@ -150,6 +180,17 @@ async function hydrateFromPersistence(
     if (!persisted) return null;
     const ttl = reasoningResultTtlMs(persisted.expiresAt, resolved.now);
     if (ttl > 0) setCachedReasoningResult(resolved.fingerprint, persisted, ttl);
+    recordReasoningEvent({
+      type: "REASONING_PERSISTED_HIT",
+      timestamp: new Date().toISOString(),
+      userId,
+      // Guaranteed false here — the dev-preview id already returned above.
+      isDevPreview: false,
+      findingId: resolved.findingId,
+      mode: persisted.mode,
+      status: persisted.status,
+      confidenceTier: persisted.confidence.tier,
+    });
     return persisted;
   } catch (error) {
     console.error(
@@ -177,6 +218,15 @@ async function persistSafely(userId: string, result: ReasoningResult): Promise<v
       "[reasoning-engine/service] saveReasoningResult failed — continuing with the computed result",
       error,
     );
+    recordReasoningEvent({
+      type: "REASONING_PERSISTENCE_FAILED",
+      timestamp: new Date().toISOString(),
+      userId,
+      // Guaranteed false here — the dev-preview id already returned above.
+      isDevPreview: false,
+      findingId: result.findingId,
+      resultStatus: result.status,
+    });
   }
 }
 
@@ -194,11 +244,21 @@ export async function peekReasoningStatusForFinding(
   userId: string,
   findingId: string,
 ): Promise<ReasoningStatusResult> {
+  const isDevPreview = userId === DEV_PREVIEW_USER.id;
   try {
     const resolved = await resolveReasoningInputs(userId, findingId);
+    recordReasoningEvent({
+      type: "REASONING_REQUESTED",
+      timestamp: new Date().toISOString(),
+      userId,
+      isDevPreview,
+      findingId,
+      entryPoint: "peek",
+      eligible: resolved !== null,
+    });
     if (!resolved) return { status: "not-eligible" };
 
-    const cached = peekCachedReasoningResult(resolved.fingerprint);
+    const cached = peekInMemoryCacheWithEvent(resolved, userId, isDevPreview);
     if (cached) return { status: "available", result: cached };
 
     const persisted = await hydrateFromPersistence(userId, resolved);
@@ -207,6 +267,17 @@ export async function peekReasoningStatusForFinding(
     return { status: "not-started" };
   } catch (error) {
     console.error("[reasoning-engine/service] peekReasoningStatusForFinding failed", error);
+    recordReasoningEvent({
+      type: "REASONING_FAILED",
+      timestamp: new Date().toISOString(),
+      userId,
+      isDevPreview,
+      findingId,
+      stage: "RESOLVE_INPUTS",
+      durationMs: null,
+      mode: null,
+      deterministicVersion: null,
+    });
     return { status: "not-eligible" };
   }
 }
@@ -232,16 +303,38 @@ export async function runReasoningForFinding(
   userId: string,
   findingId: string,
 ): Promise<ReasoningResult | null> {
+  const isDevPreview = userId === DEV_PREVIEW_USER.id;
   try {
     const resolved = await resolveReasoningInputs(userId, findingId);
+    recordReasoningEvent({
+      type: "REASONING_REQUESTED",
+      timestamp: new Date().toISOString(),
+      userId,
+      isDevPreview,
+      findingId,
+      entryPoint: "start",
+      eligible: resolved !== null,
+    });
     if (!resolved) return null;
 
-    const cached = peekCachedReasoningResult(resolved.fingerprint);
+    const cached = peekInMemoryCacheWithEvent(resolved, userId, isDevPreview);
     if (cached) return cached;
 
     const persisted = await hydrateFromPersistence(userId, resolved);
     if (persisted) return persisted;
 
+    recordReasoningEvent({
+      type: "REASONING_STARTED",
+      timestamp: new Date().toISOString(),
+      userId,
+      isDevPreview,
+      findingId,
+      requestedDepth: resolved.request.reasoningDepth,
+      researchAvailable: resolved.researchResult !== null,
+      memoryDegraded: resolved.memoryDegraded,
+    });
+
+    const startedAt = Date.now();
     const result = runReasoning({
       request: resolved.request,
       finding: resolved.finding,
@@ -262,6 +355,8 @@ export async function runReasoningForFinding(
       memory: resolved.memory,
       now: resolved.now,
     });
+    const durationMs = Date.now() - startedAt;
+    recordReasoningOutcome(result, { userId, isDevPreview, durationMs });
 
     const ttl = reasoningResultTtlMs(result.expiresAt, resolved.now);
     if (ttl > 0) setCachedReasoningResult(resolved.fingerprint, result, ttl);
@@ -271,6 +366,17 @@ export async function runReasoningForFinding(
     return result;
   } catch (error) {
     console.error("[reasoning-engine/service] runReasoningForFinding failed", error);
+    recordReasoningEvent({
+      type: "REASONING_FAILED",
+      timestamp: new Date().toISOString(),
+      userId,
+      isDevPreview,
+      findingId,
+      stage: "RESOLVE_INPUTS",
+      durationMs: null,
+      mode: null,
+      deterministicVersion: null,
+    });
     return null;
   }
 }
