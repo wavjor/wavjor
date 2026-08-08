@@ -23,6 +23,12 @@ const serverEnvSchema = z.object({
   // model name.
   OPENAI_API_KEY: z.string().min(1).optional(),
   OPENAI_CHAT_MODEL: z.string().min(1).optional(),
+  // Phase 5E — Macro Intelligence's FRED (Federal Reserve Bank of St.
+  // Louis) adapter. Optional: `features/macro-intelligence/fred-adapter.ts`
+  // degrades every fetch to `null` (no network attempt) when unset, so
+  // `IntelligenceFacts.macroFacts` simply comes back empty rather than
+  // failing anything. Never fetched/committed as a real value here.
+  FRED_API_KEY: z.string().min(1).optional(),
 });
 
 export const serverEnv = serverEnvSchema.parse({
@@ -31,4 +37,5 @@ export const serverEnv = serverEnvSchema.parse({
   AI_PROVIDER: process.env.AI_PROVIDER,
   OPENAI_API_KEY: process.env.OPENAI_API_KEY,
   OPENAI_CHAT_MODEL: process.env.OPENAI_CHAT_MODEL,
+  FRED_API_KEY: process.env.FRED_API_KEY,
 });

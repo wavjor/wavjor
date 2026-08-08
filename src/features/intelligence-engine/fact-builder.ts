@@ -11,6 +11,7 @@ import {
   getHistoricalPricesForIndex,
   getHistoricalPricesForSymbol,
   getMarketIndices,
+  getQuotes,
   isUsMarketSessionOpen,
   type AssetChartPoint,
   type CompanyFundamentals,
@@ -28,6 +29,10 @@ import type { CompanyFact } from "@/features/company-intelligence/types";
 import { buildFinancialEvents, type KnownAsset } from "@/features/event-intelligence/builder";
 import type { FinancialEvent } from "@/features/event-intelligence/types";
 import { searchNews, type NewsItem } from "@/lib/news-data";
+import { MARKET_PROXY_SERIES } from "@/features/macro-intelligence/catalog";
+import { fetchAllFredSeries } from "@/features/macro-intelligence/fred-adapter";
+import { buildMacroFacts } from "@/features/macro-intelligence/builder";
+import type { MacroFact } from "@/features/macro-intelligence/types";
 import type { PortfolioAssetType, PortfolioHolding } from "@/lib/mock-portfolio-data";
 import type {
   PersonalSummaryInput,
@@ -134,6 +139,18 @@ export type IntelligenceFacts = {
    * when the user has no symbols or the news layer returned nothing.
    */
   financialEvents: FinancialEvent[];
+  /**
+   * Phase 5E — deterministic economy-wide `MacroFact`s built ONCE per
+   * request (`features/macro-intelligence/builder.ts`'s `buildMacroFacts()`)
+   * from one bounded, parallel FRED fetch (10 series, `fred-adapter.ts`'s
+   * `fetchAllFredSeries()`) plus the existing market-data quote path for the
+   * two ETF proxy facts (`GLD`/`USO`) — no evaluator fetches or classifies
+   * macro data independently. Takes no portfolio/watchlist input at all:
+   * these facts are identical for every user. Empty (not fabricated) when
+   * `FRED_API_KEY` is unconfigured — see `fred-adapter.ts`'s
+   * `isFredConfigured()`.
+   */
+  macroFacts: MacroFact[];
   generatedAt: string;
 };
 
@@ -286,6 +303,8 @@ export async function buildIntelligenceFacts(
     benchmarkHistoricalPrices,
     companyFundamentalsResults,
     eventNewsItems,
+    fredObservationsBySeriesId,
+    macroProxyQuotes,
   ] = await Promise.all([
     getWatchlistIntelligence({ symbols: watchlistSymbols }),
     getMarketIndices(),
@@ -293,6 +312,8 @@ export async function buildIntelligenceFacts(
     getHistoricalPricesForIndex(MARKET_BENCHMARK_SYMBOL),
     Promise.all(companyEnrichmentSymbols.map((symbol) => getCachedCompanyFundamentals(symbol))),
     fetchEventNewsSafely(eventNewsSymbols),
+    fetchAllFredSeries(),
+    getQuotes(MARKET_PROXY_SERIES.map((definition) => definition.symbol)),
   ]);
 
   const historicalBySymbolMap = new Map(
@@ -362,6 +383,16 @@ export async function buildIntelligenceFacts(
     observedAt: generatedAt,
   });
 
+  // Phase 5E — built once, from the single parallel FRED fetch + the two
+  // proxy quotes fetched above; takes no portfolio/watchlist input (macro
+  // truth is identical for every user — see `builder.ts`'s own doc
+  // comment). Empty when FRED is unconfigured, never fabricated.
+  const macroFacts = buildMacroFacts({
+    fredObservationsBySeriesId,
+    marketProxyQuotesBySymbol: macroProxyQuotes,
+    observedAt: generatedAt,
+  });
+
   return {
     hasPortfolio: holdings.length > 0,
     hasWatchlist: watchlistSymbols.length > 0,
@@ -378,6 +409,7 @@ export async function buildIntelligenceFacts(
     marketFacts,
     companyFacts,
     financialEvents,
+    macroFacts,
     generatedAt,
   };
 }
