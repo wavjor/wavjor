@@ -86,6 +86,13 @@ export type SignalActionDirectionRow =
   | "REEVALUATE_POSITION"
   | "INSUFFICIENT_EVIDENCE";
 
+// Radar Engine (V1) — see `20260810000000_radar_engine_persistence.sql`.
+// Every enum here mirrors a union type in `src/features/radar-engine/types.ts` 1:1.
+export type RadarLifecycleStateRow =
+  "NEW" | "ACTIVE" | "STRENGTHENING" | "WEAKENING" | "RESOLVED" | "INVALIDATED";
+export type RadarAreaRow = "PORTFOLIO_IMPACT" | "OPPORTUNITY" | "WORLD";
+export type RadarSeverityBandRow = "NORMAL" | "IMPORTANT" | "CRITICAL";
+
 export type Database = {
   public: {
     Tables: {
@@ -882,6 +889,78 @@ export type Database = {
           signal_id?: string;
           occurred_at?: string;
           new_lifecycle?: SignalLifecycleStateRow;
+          payload?: unknown;
+          created_at?: string;
+        };
+        Relationships: [];
+      };
+      radar_situations: {
+        Row: {
+          user_id: string;
+          situation_id: string;
+          identity_key: string;
+          area: RadarAreaRow;
+          lifecycle: RadarLifecycleStateRow;
+          severity_band: RadarSeverityBandRow;
+          primary_symbol: string | null;
+          history_event_count: number;
+          payload: unknown;
+          created_at: string;
+          updated_at: string;
+        };
+        Insert: {
+          user_id: string;
+          situation_id: string;
+          identity_key: string;
+          area: RadarAreaRow;
+          lifecycle: RadarLifecycleStateRow;
+          severity_band: RadarSeverityBandRow;
+          primary_symbol?: string | null;
+          history_event_count: number;
+          payload: unknown;
+          created_at: string;
+          updated_at: string;
+        };
+        Update: {
+          user_id?: string;
+          situation_id?: string;
+          identity_key?: string;
+          area?: RadarAreaRow;
+          lifecycle?: RadarLifecycleStateRow;
+          severity_band?: RadarSeverityBandRow;
+          primary_symbol?: string | null;
+          history_event_count?: number;
+          payload?: unknown;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Relationships: [];
+      };
+      radar_history: {
+        Row: {
+          user_id: string;
+          event_id: string;
+          situation_id: string;
+          occurred_at: string;
+          new_lifecycle: RadarLifecycleStateRow;
+          payload: unknown;
+          created_at: string;
+        };
+        Insert: {
+          user_id: string;
+          event_id: string;
+          situation_id: string;
+          occurred_at: string;
+          new_lifecycle: RadarLifecycleStateRow;
+          payload: unknown;
+          created_at?: string;
+        };
+        Update: {
+          user_id?: string;
+          event_id?: string;
+          situation_id?: string;
+          occurred_at?: string;
+          new_lifecycle?: RadarLifecycleStateRow;
           payload?: unknown;
           created_at?: string;
         };

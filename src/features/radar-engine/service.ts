@@ -1,0 +1,120 @@
+import "server-only";
+import type { WavjorIntelligenceContext } from "@/features/intelligence-engine/types";
+import type { FusionAvailabilityMeta } from "@/features/intelligence-fusion/types";
+import type { WavjorSignal } from "@/features/signal-engine/types";
+import type { RadarRepository } from "@/features/radar-engine/in-memory-repository";
+import { evaluateRadarEngine } from "@/features/radar-engine/lifecycle";
+import { getRadarRepository } from "@/features/radar-engine/persistence";
+import type {
+  RadarEngineInput,
+  RadarHistoryEvent,
+  RadarSituationRecord,
+} from "@/features/radar-engine/types";
+
+/**
+ * Radar Engine V1 — server-only production entry point, and the ONLY
+ * transport-facing surface: everything under it is pure domain logic with
+ * zero React/Next.js/route/scheduler dependency, so background workers, an
+ * authenticated HTTP API, the Next.js server surface, a future React
+ * Native backend, and tests all consume the exact same typed engine.
+ *
+ * Consumes ONE already-built `WavjorIntelligenceContext` plus the caller's
+ * already-computed Signal Engine output and server-derived holdings/
+ * watchlist — never re-running any engine, never fetching a provider,
+ * never calling an LLM, never triggering Research. The "cheap watch →
+ * meaningful change → heavier engines" orchestration is a LATER phase's
+ * job: this service only detects/tracks; a future orchestrator reads
+ * `novelty`/history to decide when to request Signal reevaluation.
+ *
+ * No production surface calls this yet (same staging as signal-engine).
+ * `holdings`/`watchlistSymbols`/`wavjorSignals` MUST come from
+ * server-derived, session-scoped sources — never client-supplied state.
+ */
+
+const EMPTY_FUSION_META: FusionAvailabilityMeta = {
+  hasVerifiedLiveEventEvidence: false,
+  hasSimulatedEventEvidence: false,
+  hasMacroEvidence: false,
+};
+
+export type RunRadarEngineParams = {
+  userId: string;
+  context: WavjorIntelligenceContext;
+  /** Already-computed Signal Engine records for this user — read-only enrichment; pass `[]` when unavailable. */
+  wavjorSignals: WavjorSignal[];
+  holdings: { symbol: string; weightPercent: number }[];
+  watchlistSymbols: string[];
+  /** Explicit evaluation clock for determinism/testing; defaults to now — the ONLY wall-clock read in this feature, at this outermost boundary. */
+  evaluatedAt?: string;
+  /** Injectable for tests; defaults to the Supabase-backed repository. */
+  repository?: RadarRepository;
+};
+
+export type RadarEngineRunResult = {
+  situations: RadarSituationRecord[];
+  historyEvents: RadarHistoryEvent[];
+  evaluatedAt: string;
+  /** False when previous state could not be loaded or writes failed — evaluation still ran, nothing was written (a broken store can neither corrupt continuity nor block detection). */
+  persisted: boolean;
+  warnings: string[];
+};
+
+export async function runRadarEngine(params: RunRadarEngineParams): Promise<RadarEngineRunResult> {
+  const evaluatedAt = params.evaluatedAt ?? new Date().toISOString();
+  const warnings: string[] = [];
+
+  const input: RadarEngineInput = {
+    situations: params.context.fusedSituations ?? [],
+    fusionMeta: params.context.fusionMeta ?? EMPTY_FUSION_META,
+    evaluatorSignals: params.context.signals,
+    wavjorSignals: params.wavjorSignals,
+    holdings: params.holdings,
+    watchlistSymbols: params.watchlistSymbols,
+    evaluatedAt,
+  };
+
+  let repository: RadarRepository | null = params.repository ?? null;
+  let previousRecords: RadarSituationRecord[] = [];
+  let previousStateLoaded = false;
+  try {
+    repository = repository ?? (await getRadarRepository());
+    previousRecords = await repository.listSituations(params.userId);
+    previousStateLoaded = true;
+  } catch (error) {
+    console.error(
+      "[radar-engine/service] loading previous radar state failed — evaluating statelessly, nothing will be persisted",
+      error,
+    );
+    warnings.push("previous-state-unavailable");
+  }
+
+  const result = evaluateRadarEngine(input, previousRecords);
+
+  // Persist ONLY when the previous state genuinely loaded — writing
+  // "everything is NEW" over real lifecycle state because a read failed
+  // would corrupt history continuity (fail closed).
+  let persisted = false;
+  if (previousStateLoaded && repository) {
+    try {
+      for (const record of result.records) {
+        await repository.saveSituation(params.userId, record);
+      }
+      await repository.appendHistoryEvents(params.userId, result.historyEvents);
+      persisted = true;
+    } catch (error) {
+      console.error(
+        "[radar-engine/service] persisting radar evaluation failed — returning in-memory result only",
+        error,
+      );
+      warnings.push("persistence-failed");
+    }
+  }
+
+  return {
+    situations: result.records,
+    historyEvents: result.historyEvents,
+    evaluatedAt,
+    persisted,
+    warnings,
+  };
+}
