@@ -14,15 +14,21 @@ import type { RadarEvidenceRef, RadarFreshnessState } from "@/features/radar-eng
  */
 
 export const EVIDENCE_FRESH_MAX_HOURS = 24;
-/** Evidence older than this is excluded from support (fail-closed) and marks the situation STALE. */
-export const EVIDENCE_STALE_AFTER_HOURS = 72;
 /**
- * A situation whose NEWEST live evidence has gone unconfirmed for this long
- * is deterministically "no longer materially present" → RESOLVED (see
- * `lifecycle.ts`). Distinct from staleness: STALE degrades trust/routing;
- * only prolonged absence of ANY reconfirming evidence resolves.
+ * Evidence older than this is excluded from support (fail-closed) and marks
+ * the situation STALE.
+ *
+ * PRE-FREEZE FIX (locked trust rule): staleness is a TRUST/ROUTING fact
+ * only — it degrades freshness and blocks delivery eligibility, and it
+ * must NEVER by itself manufacture a lifecycle transition. Absence of
+ * reconfirmation does not prove the real-world situation ended; it only
+ * proves Wavjor cannot currently vouch for its currency. There used to be
+ * a `RESOLVE_AFTER_HOURS` constant that auto-RESOLVED a situation whose
+ * evidence aged past 168h — that rule conflated "no reconfirmation" with
+ * "situation ended" and has been removed (see `lifecycle.ts`'s module doc
+ * comment for the full reasoning).
  */
-export const RESOLVE_AFTER_HOURS = 168;
+export const EVIDENCE_STALE_AFTER_HOURS = 72;
 
 /** `null` when either timestamp doesn't parse — callers must fail closed (treat as not-current), never assume freshness. */
 export function ageInHours(observedAt: string, evaluatedAt: string): number | null {

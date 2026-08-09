@@ -165,15 +165,17 @@ describe("radar lifecycle — absence and trust rules", () => {
     expect(omitted.historyEvents).toEqual([]);
   });
 
-  it("stored evidence crossing the stale threshold degrades freshness ONCE (update-stale, delivery blocked, lifecycle unchanged)", () => {
+  it("stored evidence crossing the stale threshold degrades freshness ONCE (update-stale/unobserved, delivery blocked, lifecycle unchanged)", () => {
     const first = run({});
     const stale = run({ situations: [], evaluatedAt: T0_PLUS_96H }, first.records);
     expect(stale.records).toHaveLength(1);
-    expect(stale.records[0].lifecycle).toBe("NEW"); // unchanged
+    expect(stale.records[0].lifecycle).toBe("NEW"); // unchanged — staleness is trust, not truth
     expect(stale.records[0].freshness).toBe("STALE");
     expect(stale.records[0].routing.notificationCenterEligible).toBe(false);
     expect(stale.records[0].routing.pushEligible).toBe(false);
     expect(stale.historyEvents[0].reasonCodes).toContain("lifecycle:update-stale");
+    expect(stale.historyEvents[0].resolutionReason).toBeNull();
+    expect(stale.historyEvents[0].invalidationReason).toBeNull();
 
     // Second scan while still stale-and-absent: silent, no duplicate event.
     const again = run({ situations: [], evaluatedAt: "2026-08-14T13:00:00.000Z" }, stale.records);
@@ -181,17 +183,99 @@ describe("radar lifecycle — absence and trust rules", () => {
     expect(again.historyEvents).toEqual([]);
   });
 
-  it("prolonged evidence expiry resolves deterministically — RESOLVED with a resolution reason, never INVALIDATED", () => {
+  it("ACTIVE situation + no reconfirmation for >168h must NOT become RESOLVED solely due to time", () => {
     const first = run({});
-    const resolved = run({ situations: [], evaluatedAt: T0_PLUS_192H }, first.records);
-    expect(resolved.records[0].lifecycle).toBe("RESOLVED");
-    const event = resolved.historyEvents[0];
-    expect(event.newLifecycle).toBe("RESOLVED");
-    expect(event.resolutionReason).toBe("evidence-expired-no-reconfirmation");
-    expect(event.invalidationReason).toBeNull();
+    const longAbsent = run({ situations: [], evaluatedAt: T0_PLUS_192H }, first.records);
+    // Only the one-time stale degrade fires — never a lifecycle transition.
+    expect(longAbsent.records).toHaveLength(1);
+    expect(longAbsent.records[0].lifecycle).not.toBe("RESOLVED");
+    expect(longAbsent.records[0].lifecycle).toBe("NEW");
+    expect(longAbsent.historyEvents.every((event) => event.newLifecycle !== "RESOLVED")).toBe(true);
   });
 
-  it("a live opposite-direction counterpart INVALIDATES the previous situation — genuine contradiction", () => {
+  it("ACTIVE situation + Fusion/top-N omission for >168h must NOT become RESOLVED — repeated absence stays silent", () => {
+    const first = run({});
+    const stabilized = run({ evaluatedAt: T0_PLUS_1H }, first.records); // NEW → ACTIVE
+    const veryLongAbsent = run(
+      { situations: [], evaluatedAt: "2026-08-25T12:00:00.000Z" }, // 15 days
+      stabilized.records,
+    );
+    expect(veryLongAbsent.records).toHaveLength(1); // the one-time stale degrade
+    expect(veryLongAbsent.records[0].lifecycle).toBe("ACTIVE");
+
+    const stillAbsent = run(
+      { situations: [], evaluatedAt: "2026-09-01T12:00:00.000Z" }, // another 7 days
+      veryLongAbsent.records,
+    );
+    expect(stillAbsent.records).toEqual([]);
+    expect(stillAbsent.historyEvents).toEqual([]);
+    // History never claims resolution merely because reconfirmation never arrived.
+    const allEvents = [...first.historyEvents, ...veryLongAbsent.historyEvents];
+    expect(allEvents.some((event) => event.newLifecycle === "RESOLVED")).toBe(false);
+    expect(allEvents.some((event) => event.resolutionReason !== null)).toBe(false);
+  });
+
+  it("provider/missing-data period alone must NOT resolve or invalidate the situation", () => {
+    const first = run({});
+    const outage1 = run({ situations: [], evaluatedAt: T0_PLUS_1H }, first.records);
+    const outage2 = run({ situations: [], evaluatedAt: T0_PLUS_96H }, first.records);
+    const outage3 = run({ situations: [], evaluatedAt: T0_PLUS_192H }, first.records);
+    for (const result of [outage1, outage2, outage3]) {
+      for (const record of result.records) {
+        expect(record.lifecycle).not.toBe("RESOLVED");
+        expect(record.lifecycle).not.toBe("INVALIDATED");
+      }
+      for (const event of result.historyEvents) {
+        expect(event.newLifecycle).not.toBe("RESOLVED");
+        expect(event.newLifecycle).not.toBe("INVALIDATED");
+      }
+    }
+  });
+
+  it("history never contains resolution proof derived merely from evidence expiry/no-reconfirmation", () => {
+    const first = run({});
+    const results = [
+      run({ situations: [], evaluatedAt: T0_PLUS_96H }, first.records),
+      run({ situations: [], evaluatedAt: T0_PLUS_192H }, first.records),
+      run({ situations: [], evaluatedAt: "2026-09-15T12:00:00.000Z" }, first.records), // ~5 weeks
+    ];
+    for (const result of results) {
+      for (const event of result.historyEvents) {
+        expect(event.resolutionReason).not.toBe("evidence-expired-no-reconfirmation");
+        expect(JSON.stringify(event.reasonCodes)).not.toContain("evidence-expired");
+      }
+    }
+  });
+
+  it("genuine deterministic resolution evidence still works: RESOLVED remains a fully supported terminal state", () => {
+    // V1 has no automatic path INTO RESOLVED (see lifecycle.ts's module doc
+    // comment) — but the state itself, once reached by a future genuine
+    // completion-evidence rule, must behave correctly end-to-end: dormant
+    // (excluded from ACTIVE_FAMILY), reopenable on live evidence, and
+    // distinguishable in history from INVALIDATED. This seeds a RESOLVED
+    // record directly (standing in for that future producer) to prove the
+    // rest of the engine handles it soundly.
+    const first = run({});
+    const seededResolved: RadarSituationRecord = {
+      ...first.records[0],
+      lifecycle: "RESOLVED",
+      historyEventCount: first.records[0].historyEventCount + 1,
+    };
+
+    // Dormant: omitted while resolved, no evidence → stays untouched.
+    const stillDormant = run({ situations: [], evaluatedAt: T0_PLUS_1H }, [seededResolved]);
+    expect(stillDormant.records).toEqual([]);
+    expect(stillDormant.historyEvents).toEqual([]);
+
+    // Reopens as NEW (same id) when live evidence returns.
+    const reopened = run({ evaluatedAt: T0_PLUS_1H }, [seededResolved]);
+    expect(reopened.records[0].radarSituationId).toBe(seededResolved.radarSituationId);
+    expect(reopened.records[0].lifecycle).toBe("NEW");
+    expect(reopened.historyEvents[0].reasonCodes).toContain("lifecycle:situation-reopened");
+    expect(reopened.historyEvents[0].previousLifecycle).toBe("RESOLVED");
+  });
+
+  it("a live opposite-direction counterpart INVALIDATES the previous situation — genuine contradiction (unaffected by this fix)", () => {
     const first = run({});
     const second = run(
       {
@@ -219,16 +303,20 @@ describe("radar lifecycle — absence and trust rules", () => {
     expect(fresh?.lifecycle).toBe("NEW");
   });
 
-  it("a resolved situation reopens as NEW (same id) when live evidence returns", () => {
+  it("an invalidated situation reopens as NEW (same id) when live evidence returns", () => {
     const first = run({});
-    const resolved = run({ situations: [], evaluatedAt: T0_PLUS_192H }, first.records);
+    const invalidatedRecord: RadarSituationRecord = {
+      ...first.records[0],
+      lifecycle: "INVALIDATED",
+      historyEventCount: first.records[0].historyEventCount + 1,
+    };
     const reopenAt = "2026-08-18T13:00:00.000Z";
     const reopened = run(
       {
         situations: [buildRadarFusedSituation({ observedAt: reopenAt })],
         evaluatedAt: reopenAt,
       },
-      resolved.records,
+      [invalidatedRecord],
     );
     expect(reopened.records).toHaveLength(1);
     expect(reopened.records[0].radarSituationId).toBe("radar:asset-move:AAPL:POSITIVE");

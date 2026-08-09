@@ -4,7 +4,6 @@ import { buildSignalChangeEvidence } from "@/features/radar-engine/evidence";
 import {
   newestLiveEvidenceAgeHours,
   EVIDENCE_STALE_AFTER_HOURS,
-  RESOLVE_AFTER_HOURS,
 } from "@/features/radar-engine/freshness";
 import { buildRadarHistoryEvent } from "@/features/radar-engine/history";
 import { opposedIdentityKey } from "@/features/radar-engine/identity";
@@ -41,19 +40,41 @@ import type {
  *
  * Absence-time rules (situation NOT in this run's input) — the locked
  * trust rules:
- * - UPSTREAM OMISSION ≠ RESOLVED: absence from Fusion top-N / a bounded
- *   candidate set / a failed provider is not evidence; the situation is
- *   preserved untouched.
+ * - UPSTREAM OMISSION ≠ RESOLVED, MISSING INPUT ≠ RESOLVED, PROVIDER
+ *   FAILURE ≠ RESOLVED, TIME WITHOUT RECONFIRMATION ≠ RESOLVED, STALE
+ *   EVIDENCE ≠ RESOLVED. None of these are evidence that the real-world
+ *   situation ended — they only describe Wavjor's own ability to observe
+ *   it. A situation absent from this run's input is therefore PRESERVED
+ *   UNTOUCHED unless one of the two genuinely evidentiary rules below
+ *   fires.
  * - a live OPPOSITE-direction counterpart of the same underlying subject →
- *   INVALIDATED (genuine contradiction — the previous context is no longer
- *   valid). RESOLVED and INVALIDATED are never interchangeable.
+ *   INVALIDATED (genuine contradiction: NEW evidence demonstrates the
+ *   previous context is no longer valid — never interchangeable with
+ *   RESOLVED, which would mean the situation naturally ended).
  * - stored evidence crossing `EVIDENCE_STALE_AFTER_HOURS` → freshness
- *   degrades to STALE once (honest "update-stale" state; routing delivery
- *   blocked; lifecycle unchanged).
- * - stored evidence unconfirmed beyond `RESOLVE_AFTER_HOURS` → RESOLVED
- *   (`evidence-expired-no-reconfirmation`) — deterministically "no longer
- *   materially present", driven by real evidence age, never by omission
- *   itself.
+ *   degrades to STALE once (honest "update-stale"/"unobserved" state:
+ *   Wavjor no longer has fresh enough evidence to claim the current state
+ *   with confidence). This blocks Notification Center and push delivery
+ *   fail-closed via `routing.ts`, but is a TRUST fact, not a truth claim —
+ *   lifecycle is left unchanged, and repeated absent scans after the
+ *   one-time degrade produce no further history events.
+ *
+ * PRE-FREEZE FIX — no automatic RESOLVED path exists in V1. A previous
+ * revision auto-RESOLVED a situation whose evidence had aged past a fixed
+ * threshold with zero reconfirmation; that conflated "Wavjor hasn't seen
+ * new evidence" with "the real-world situation ended," which is exactly
+ * the trust violation this fix removes. Unlike the (frozen) Signal
+ * Engine — a financial assessment that legitimately treats stale critical
+ * evidence as invalidating its own conclusion — Radar tracks a real-world
+ * situation, and a lack of fresh evidence never proves that situation is
+ * over. RESOLVED remains a fully supported lifecycle state (dormant/
+ * reopen semantics below apply to it identically to INVALIDATED) for a
+ * future phase that can supply genuine completion evidence (e.g. an
+ * explicit event-completion fact, or a measurable condition deterministically
+ * returning below its material threshold) — V1 simply has no upstream fact
+ * that proves this yet, and per this phase's own trust rules a situation
+ * without genuine resolution evidence must stay ACTIVE/STALE rather than
+ * be force-closed.
  */
 
 export const MATERIAL_SEVERITY_SCORE_DELTA = 15;
@@ -350,39 +371,11 @@ export function evaluateRadarEngine(
 
     const age = newestLiveEvidenceAgeHours(previous.evidence, input.evaluatedAt);
 
-    // Prolonged absence of ANY reconfirming evidence → deterministically
-    // "no longer materially present" → RESOLVED (never INVALIDATED — no
-    // contradiction happened; and never triggered by omission alone,
-    // because it requires real stored-evidence age).
-    if (age !== null && age > RESOLVE_AFTER_HOURS) {
-      const resolved: RadarSituationRecord = {
-        ...previous,
-        lifecycle: "RESOLVED",
-        novelty: "MATERIAL_CHANGE",
-        freshness: "STALE",
-        freshnessReasons: [`freshness:newest-live-evidence-age-hours=${Math.round(age * 10) / 10}`],
-        reasonCodes: [...previous.reasonCodes, "lifecycle:evidence-expired-naturally"],
-        lastChangedAt: input.evaluatedAt,
-        updatedAt: input.evaluatedAt,
-        historyEventCount: previous.historyEventCount + 1,
-      };
-      historyEvents.push(
-        buildRadarHistoryEvent({
-          previous,
-          assessment: resolved,
-          newLifecycle: "RESOLVED",
-          occurredAt: input.evaluatedAt,
-          reasonCodes: ["lifecycle:evidence-expired-naturally"],
-          eventSequence: previous.historyEventCount,
-          resolutionReason: "evidence-expired-no-reconfirmation",
-        }),
-      );
-      records.push(resolved);
-      continue;
-    }
-
     // Stored evidence crossed the stale threshold → degrade freshness ONCE
-    // (honest update-stale state, delivery blocked), lifecycle unchanged.
+    // (honest update-stale/unobserved state, delivery blocked fail-closed),
+    // lifecycle unchanged. This is a TRUST fact, never a truth claim — see
+    // the module doc comment: time without reconfirmation is explicitly
+    // NOT resolution evidence.
     if (age !== null && age > EVIDENCE_STALE_AFTER_HOURS && previous.freshness !== "STALE") {
       const stale: RadarSituationRecord = {
         ...previous,
@@ -413,9 +406,10 @@ export function evaluateRadarEngine(
       continue;
     }
 
-    // UPSTREAM OMISSION ≠ RESOLVED — preserved untouched. Provider failure,
-    // Fusion truncation, unparseable timestamps: none of these are
-    // evidence, so nothing changes.
+    // Everything else — omission, provider failure, missing data, time
+    // passing without reconfirmation, or evidence already marked STALE
+    // last run — is preserved untouched. None of these are evidence that
+    // the real-world situation ended or was contradicted.
   }
 
   return { records, historyEvents, evaluatedAt: input.evaluatedAt };

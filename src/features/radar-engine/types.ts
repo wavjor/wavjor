@@ -58,6 +58,17 @@ export type RadarArea = "PORTFOLIO_IMPACT" | "OPPORTUNITY" | "WORLD";
 /** Reuses Fusion's per-real-situation taxonomy verbatim — Radar adds no competing situation vocabulary. */
 export type RadarSituationType = FusedSituationType;
 
+/**
+ * `RESOLVED` means the real-world situation naturally ended or deterministic
+ * evidence establishes it is no longer materially present — NOT "Wavjor
+ * stopped seeing evidence for it." As of the pre-freeze trust fix, V1's
+ * lifecycle engine has no upstream fact that safely proves this
+ * automatically (see `lifecycle.ts`'s module doc comment): time without
+ * reconfirmation, upstream omission, and provider failure are all
+ * explicitly NOT resolution evidence. The state remains fully supported
+ * (dormant/reopen semantics apply identically to `INVALIDATED`) for a
+ * future phase with genuine completion evidence.
+ */
 export type RadarLifecycleState =
   "NEW" | "ACTIVE" | "STRENGTHENING" | "WEAKENING" | "RESOLVED" | "INVALIDATED";
 
