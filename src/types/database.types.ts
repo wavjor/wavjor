@@ -72,6 +72,20 @@ export type ReasoningConfidenceTierRow = "HIGH" | "MODERATE" | "LOW" | "INSUFFIC
 // Reasoning Engine feedback (Phase 4D.2) — see `20260808010000_reasoning_feedback.sql`.
 export type ReasoningFeedbackTypeRow = "HELPFUL" | "NOT_HELPFUL" | "UNCLEAR";
 
+// Signal Engine (V1) — see `20260809000000_signal_engine_persistence.sql`.
+// Every enum here mirrors a union type in `src/features/signal-engine/types.ts` 1:1.
+export type SignalLifecycleStateRow =
+  "NEW" | "ACTIVE" | "STRENGTHENING" | "WEAKENING" | "INVALIDATED" | "CLOSED";
+export type SignalMarketDirectionRow =
+  "POSITIVE" | "NEUTRAL" | "NEGATIVE" | "INSUFFICIENT_EVIDENCE";
+export type SignalActionDirectionRow =
+  | "CONSIDER_NEW_POSITION"
+  | "WATCH"
+  | "HOLD"
+  | "CONSIDER_REDUCING_RISK"
+  | "REEVALUATE_POSITION"
+  | "INSUFFICIENT_EVIDENCE";
+
 export type Database = {
   public: {
     Tables: {
@@ -798,6 +812,78 @@ export type Database = {
           note?: string | null;
           created_at?: string;
           updated_at?: string;
+        };
+        Relationships: [];
+      };
+      signal_states: {
+        Row: {
+          user_id: string;
+          signal_id: string;
+          symbol: string;
+          lifecycle: SignalLifecycleStateRow;
+          direction: SignalMarketDirectionRow;
+          action_direction: SignalActionDirectionRow;
+          strength_score: number;
+          history_event_count: number;
+          payload: unknown;
+          created_at: string;
+          updated_at: string;
+        };
+        Insert: {
+          user_id: string;
+          signal_id: string;
+          symbol: string;
+          lifecycle: SignalLifecycleStateRow;
+          direction: SignalMarketDirectionRow;
+          action_direction: SignalActionDirectionRow;
+          strength_score: number;
+          history_event_count: number;
+          payload: unknown;
+          created_at: string;
+          updated_at: string;
+        };
+        Update: {
+          user_id?: string;
+          signal_id?: string;
+          symbol?: string;
+          lifecycle?: SignalLifecycleStateRow;
+          direction?: SignalMarketDirectionRow;
+          action_direction?: SignalActionDirectionRow;
+          strength_score?: number;
+          history_event_count?: number;
+          payload?: unknown;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Relationships: [];
+      };
+      signal_history: {
+        Row: {
+          user_id: string;
+          event_id: string;
+          signal_id: string;
+          occurred_at: string;
+          new_lifecycle: SignalLifecycleStateRow;
+          payload: unknown;
+          created_at: string;
+        };
+        Insert: {
+          user_id: string;
+          event_id: string;
+          signal_id: string;
+          occurred_at: string;
+          new_lifecycle: SignalLifecycleStateRow;
+          payload: unknown;
+          created_at?: string;
+        };
+        Update: {
+          user_id?: string;
+          event_id?: string;
+          signal_id?: string;
+          occurred_at?: string;
+          new_lifecycle?: SignalLifecycleStateRow;
+          payload?: unknown;
+          created_at?: string;
         };
         Relationships: [];
       };
