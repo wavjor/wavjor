@@ -87,6 +87,24 @@ const SAMPLE_DISCLOSURE_PATTERN = /\b(sample|illustrative|simulated|mock)\b/i;
 const SAMPLE_NEWS_REPLACEMENT = "illustrative sample event data (not verified news)";
 const SAMPLE_EVENT_NOTE = "This event is based on illustrative sample data, not verified news.";
 
+/**
+ * Hotfix — the assertion-phrase check above only fires when the model uses
+ * explicit trust language ("confirmed news", "verified news", ...). It
+ * misses the far more common failure: a mock event/headline/publisher cited
+ * CASUALLY, as if it were ordinary current evidence, with no trigger phrase
+ * at all (e.g. "AAPL is moving on CNBC reports of soft iPhone sales"). That
+ * failure can't be caught by scanning for more phrases — the vocabulary a
+ * model might use to cite a fabricated-sounding source/headline is
+ * unbounded. Instead of trying to detect the claim, this check guarantees
+ * the disclosure is present whenever it's structurally necessary: gated on
+ * `eventDataState` (computed upstream in `intelligence-context.ts` directly
+ * from `FusedEvidence.family === "event"`, never on response text), so it
+ * can't miss regardless of how the mock event was phrased, and can't fire
+ * on a pure price/portfolio answer that carries no event evidence at all.
+ */
+const MOCK_EVENT_DISCLOSURE_NOTE =
+  "Wavjor doesn't currently have verified live news data for this. The event/news context above comes from illustrative/simulated sample data, not verified live news.";
+
 function correctSampleNewsSentence(sentence: string): { sentence: string; changed: boolean } {
   if (SAMPLE_DISCLOSURE_PATTERN.test(sentence) || !MOCK_NEWS_ASSERTION_PATTERN.test(sentence)) {
     return { sentence, changed: false };
@@ -182,6 +200,9 @@ export type AskTrustGuardOutcome = {
  *   evidence AND at least one selected situation is sample/mixed data.
  * - causality check only runs when a selected situation explicitly
  *   carries the "does not establish that it caused the move" caution.
+ * - event-disclosure check (hotfix) only runs when a selected situation's
+ *   OWN event evidence is sample/mixed — narrower and independent of the
+ *   sample-news check above, see `MOCK_EVENT_DISCLOSURE_NOTE`.
  *
  * Never throws in normal use — any internal failure degrades to the
  * original, unmodified response (fail safe, never fail closed on the
@@ -203,8 +224,16 @@ export function applyAskResponseTrustGuard(
         ),
       ),
     };
+    const checkEventDisclosure = intelligence.situations.some(
+      (situation) => situation.eventDataState === "sample" || situation.eventDataState === "mixed",
+    );
 
-    if (!flags.checkMacro && !flags.checkSampleNews && !flags.checkCausality) {
+    if (
+      !flags.checkMacro &&
+      !flags.checkSampleNews &&
+      !flags.checkCausality &&
+      !checkEventDisclosure
+    ) {
       return { response, applied: [] };
     }
 
@@ -223,6 +252,17 @@ export function applyAskResponseTrustGuard(
     const extraNotes: string[] = [];
     if (applied.has("macro-unsupported-claim-removed")) extraNotes.push(MACRO_UNAVAILABLE_NOTE);
     if (applied.has("sample-news-mislabeled-corrected")) extraNotes.push(SAMPLE_EVENT_NOTE);
+
+    if (checkEventDisclosure) {
+      const alreadyDisclosed =
+        SAMPLE_DISCLOSURE_PATTERN.test(newAnswer) ||
+        sanitizedKeyPoints.some((point) => SAMPLE_DISCLOSURE_PATTERN.test(point)) ||
+        extraNotes.some((note) => SAMPLE_DISCLOSURE_PATTERN.test(note));
+      if (!alreadyDisclosed) {
+        extraNotes.push(MOCK_EVENT_DISCLOSURE_NOTE);
+        applied.add("mock-event-disclosure-added");
+      }
+    }
 
     if (applied.size === 0) {
       return { response, applied: [] };

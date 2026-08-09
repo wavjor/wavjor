@@ -617,6 +617,16 @@ export type PersonalContextSituation = {
   researchSuggestion: string | null;
   /** "live" = verified data only; "sample" = illustrative/simulated data (must never be presented as verified news/live facts); "mixed". */
   dataState: "live" | "sample" | "mixed";
+  /**
+   * Ask hotfix — `dataState` alone can't tell a trust guard whether the
+   * simulated part is event/news evidence specifically, or unrelated
+   * simulated price/market data; a pure price situation with simulated
+   * quotes must not trigger a news-disclosure warning. Scoped to only the
+   * situation's `event`-family evidence: "none" when it carries no event
+   * evidence at all, "live"/"sample"/"mixed" mirror `dataState`'s semantics
+   * but computed over event evidence alone. See `ai-chat/trust-guard.ts`.
+   */
+  eventDataState: "none" | "live" | "sample" | "mixed";
 };
 
 /**

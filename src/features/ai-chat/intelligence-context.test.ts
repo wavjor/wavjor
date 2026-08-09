@@ -261,12 +261,33 @@ describe("buildAskIntelligenceContext — translation", () => {
       question: "Any news on AAPL?",
     });
     expect(situations[0].dataState).toBe("sample");
+    expect(situations[0].eventDataState).toBe("sample");
     expect(situations[0].facts.some((fact) => fact.includes("illustrative sample data"))).toBe(
       true,
     );
     expect(
       dataLimitations.some((line) => line.includes("Never present these events as verified news")),
     ).toBe(true);
+  });
+
+  it("scenario F: eventDataState stays 'none' when a situation has no event-family evidence at all", () => {
+    const scenarioA = companySpecificMoveSituations();
+    const { situations } = buildAskIntelligenceContext({
+      fusedSituations: scenarioA.situations,
+      meta: scenarioA.meta,
+      question: "Why is AAPL down?",
+    });
+    expect(situations[0].eventDataState).toBe("none");
+  });
+
+  it("scenario G: eventDataState is 'live' for a genuinely live co-occurring event", () => {
+    const scenarioC = eventCoOccurrenceSituations();
+    const { situations } = buildAskIntelligenceContext({
+      fusedSituations: scenarioC.situations,
+      meta: scenarioC.meta,
+      question: "Why did AAPL fall?",
+    });
+    expect(situations[0].eventDataState).toBe("live");
   });
 
   it("copies numeric values exactly — never recomputed", () => {

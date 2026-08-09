@@ -383,6 +383,19 @@ function situationDataState(situation: FusedSituation): PersonalContextSituation
   return "live";
 }
 
+/** Scoped to `event`-family evidence only — see `PersonalContextSituation.eventDataState`'s doc comment for why this must stay independent of the situation's overall `dataState`. */
+function situationEventDataState(
+  situation: FusedSituation,
+): PersonalContextSituation["eventDataState"] {
+  const eventEvidence = situation.evidence.filter((item) => item.family === "event");
+  if (eventEvidence.length === 0) return "none";
+  const hasLive = eventEvidence.some((item) => !item.isSimulated);
+  const hasSimulated = eventEvidence.some((item) => item.isSimulated);
+  if (hasSimulated && hasLive) return "mixed";
+  if (hasSimulated) return "sample";
+  return "live";
+}
+
 export function translateSituation(situation: FusedSituation): PersonalContextSituation {
   const subject = situationSubject(situation);
 
@@ -422,6 +435,7 @@ export function translateSituation(situation: FusedSituation): PersonalContextSi
     cautions: Array.from(cautions).slice(0, MAX_ASK_CAUTIONS_PER_SITUATION),
     researchSuggestion: RESEARCH_SUGGESTION[situation.researchNeed],
     dataState,
+    eventDataState: situationEventDataState(situation),
   };
 }
 

@@ -678,6 +678,7 @@ describe("deterministicProvider.chatPersonalIntelligence — Fusion situations (
         researchSuggestion:
           "Wavjor has not established the cause — a Research run (which you can start yourself) could investigate it.",
         dataState: "live",
+        eventDataState: "none",
       },
     ],
   };

@@ -34,6 +34,7 @@ function situation(overrides: Partial<PersonalContextSituation> = {}): PersonalC
     cautions: [],
     researchSuggestion: null,
     dataState: "live",
+    eventDataState: "none",
     ...overrides,
   };
 }
@@ -102,7 +103,7 @@ describe("applyAskResponseTrustGuard — A. macro unavailable", () => {
 
 describe("applyAskResponseTrustGuard — B. sample/mock news", () => {
   const sampleNewsContext = intelligence({
-    situations: [situation({ dataState: "sample" })],
+    situations: [situation({ dataState: "sample", eventDataState: "sample" })],
     meta: {
       hasVerifiedLiveEventEvidence: false,
       hasSimulatedEventEvidence: true,
@@ -195,6 +196,184 @@ describe("applyAskResponseTrustGuard — C. causality", () => {
     );
     expect(guarded).toEqual(original);
     expect(applied).toEqual([]);
+  });
+});
+
+describe("applyAskResponseTrustGuard — D. mock event disclosure (hotfix)", () => {
+  it("1. discloses a mock event cited casually, with no 'confirmed/verified' trigger phrase", () => {
+    const context = intelligence({
+      situations: [situation({ dataState: "sample", eventDataState: "sample" })],
+      meta: {
+        hasVerifiedLiveEventEvidence: false,
+        hasSimulatedEventEvidence: true,
+        hasMacroEvidence: true,
+      },
+    });
+    const { response: guarded, applied } = applyAskResponseTrustGuard(
+      response({
+        answer:
+          "AAPL is moving today on reports from CNBC about softer iPhone sales and margin pressure.",
+      }),
+      context,
+    );
+    expect(applied).toContain("mock-event-disclosure-added");
+    expect(
+      guarded.keyPoints.some((point) => /illustrative\/simulated sample data/i.test(point)),
+    ).toBe(true);
+  });
+
+  it("2. discloses when a mock publisher/headline is named as if it were ordinary current fact", () => {
+    const context = intelligence({
+      situations: [situation({ dataState: "sample", eventDataState: "sample" })],
+      meta: {
+        hasVerifiedLiveEventEvidence: false,
+        hasSimulatedEventEvidence: true,
+        hasMacroEvidence: true,
+      },
+    });
+    const { applied } = applyAskResponseTrustGuard(
+      response({
+        answer:
+          "According to a CNBC report, Apple's iPhone sales fell sharply last quarter, which explains today's move.",
+      }),
+      context,
+    );
+    expect(applied).toContain("mock-event-disclosure-added");
+  });
+
+  it("3. does not duplicate the disclosure when the answer already discloses sample event data", () => {
+    const context = intelligence({
+      situations: [situation({ dataState: "sample", eventDataState: "sample" })],
+      meta: {
+        hasVerifiedLiveEventEvidence: false,
+        hasSimulatedEventEvidence: true,
+        hasMacroEvidence: true,
+      },
+    });
+    const original = response({
+      answer:
+        "Note: this is based on illustrative/simulated sample data, not verified live news. AAPL may be moving on reported iPhone sales concerns.",
+    });
+    const { response: guarded, applied } = applyAskResponseTrustGuard(original, context);
+    expect(guarded).toEqual(original);
+    expect(applied).toEqual([]);
+  });
+
+  it("4. does not warn when the situation's event evidence is live, not simulated", () => {
+    const context = intelligence({
+      situations: [situation({ dataState: "live", eventDataState: "live" })],
+      meta: {
+        hasVerifiedLiveEventEvidence: true,
+        hasSimulatedEventEvidence: false,
+        hasMacroEvidence: true,
+      },
+    });
+    const original = response({
+      answer: "AAPL rose after strong iPhone sales data was reported this quarter.",
+    });
+    const { response: guarded, applied } = applyAskResponseTrustGuard(original, context);
+    expect(guarded).toEqual(original);
+    expect(applied).toEqual([]);
+  });
+
+  it("5. warns on a mixed situation (live + simulated event evidence) even when other live event evidence exists elsewhere", () => {
+    const context = intelligence({
+      situations: [situation({ dataState: "mixed", eventDataState: "mixed" })],
+      meta: {
+        hasVerifiedLiveEventEvidence: true,
+        hasSimulatedEventEvidence: true,
+        hasMacroEvidence: true,
+      },
+    });
+    const { applied } = applyAskResponseTrustGuard(
+      response({ answer: "AAPL is moving on a mix of reported news and sector strength." }),
+      context,
+    );
+    expect(applied).toContain("mock-event-disclosure-added");
+  });
+
+  it("6. never warns on a pure price/portfolio answer with no event evidence at all", () => {
+    const context = intelligence({
+      situations: [situation({ dataState: "live", eventDataState: "none" })],
+    });
+    const original = response({
+      answer: "Your portfolio is up 3% this week, led by AAPL.",
+    });
+    const { response: guarded, applied } = applyAskResponseTrustGuard(original, context);
+    expect(guarded).toEqual(original);
+    expect(applied).toEqual([]);
+  });
+
+  it("7. the deterministic provider's own sample-data caution already satisfies disclosure — no duplicate added", () => {
+    const context = intelligence({
+      situations: [situation({ dataState: "sample", eventDataState: "sample" })],
+      meta: {
+        hasVerifiedLiveEventEvidence: false,
+        hasSimulatedEventEvidence: true,
+        hasMacroEvidence: true,
+      },
+    });
+    const deterministic = response({
+      provider: "deterministic",
+      model: null,
+      answer: "AAPL: a company development (negative).",
+      keyPoints: [
+        "Part of this is based on illustrative sample data, not verified live information.",
+      ],
+    });
+    const { response: guarded, applied } = applyAskResponseTrustGuard(deterministic, context);
+    expect(guarded).toEqual(deterministic);
+    expect(applied).toEqual([]);
+  });
+
+  it("8. is idempotent — re-running the guard on its own output adds nothing further", () => {
+    const context = intelligence({
+      situations: [situation({ dataState: "sample", eventDataState: "sample" })],
+      meta: {
+        hasVerifiedLiveEventEvidence: false,
+        hasSimulatedEventEvidence: true,
+        hasMacroEvidence: true,
+      },
+    });
+    const first = applyAskResponseTrustGuard(
+      response({ answer: "AAPL is moving on reports of an iPhone sales slowdown." }),
+      context,
+    );
+    const second = applyAskResponseTrustGuard(first.response, context);
+    expect(second.response).toEqual(first.response);
+    expect(second.applied).toEqual([]);
+  });
+
+  it("9. never triggers a second LLM call for this path either — synchronous, no network", () => {
+    const context = intelligence({
+      situations: [situation({ dataState: "sample", eventDataState: "sample" })],
+      meta: {
+        hasVerifiedLiveEventEvidence: false,
+        hasSimulatedEventEvidence: true,
+        hasMacroEvidence: true,
+      },
+    });
+    const result = applyAskResponseTrustGuard(
+      response({ answer: "AAPL is moving on reports of an iPhone sales slowdown." }),
+      context,
+    );
+    expect(result).not.toBeInstanceOf(Promise);
+  });
+
+  it("10. structured output remains valid against the unchanged AiChatResponse schema", () => {
+    const context = intelligence({
+      situations: [situation({ dataState: "sample", eventDataState: "sample" })],
+      meta: {
+        hasVerifiedLiveEventEvidence: false,
+        hasSimulatedEventEvidence: true,
+        hasMacroEvidence: true,
+      },
+    });
+    const { response: guarded } = applyAskResponseTrustGuard(
+      response({ answer: "AAPL is moving on reports of an iPhone sales slowdown." }),
+      context,
+    );
+    expect(aiChatResponseSchema.safeParse(guarded).success).toBe(true);
   });
 });
 
