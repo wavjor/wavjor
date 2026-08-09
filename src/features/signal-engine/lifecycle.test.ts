@@ -125,20 +125,13 @@ describe("lifecycle transitions", () => {
     expect(second.historyEvents[0].closure).toEqual({ reasonCode: "insufficient-evidence" });
   });
 
-  it("an active signal whose entity vanished from the input is CLOSED, fail-closed", () => {
-    const first = run({});
-    const second = run({ situations: [] }, first.records);
-    expect(second.records).toHaveLength(1);
-    expect(second.records[0].lifecycle).toBe("CLOSED");
-    expect(second.records[0].actionDirection).toBe("INSUFFICIENT_EVIDENCE");
-    expect(second.historyEvents[0].closure).toEqual({
-      reasonCode: "entity-not-evaluated-this-run",
-    });
-  });
-
   it("a CLOSED signal reopens as NEW (same signalId — never a duplicate) when evidence returns", () => {
     const first = run({});
-    const closed = run({ situations: [] }, first.records);
+    const closed = run(
+      { situations: [buildSituation({ isSimulated: true, provenance: "MOCK" })] },
+      first.records,
+    );
+    expect(closed.records[0].lifecycle).toBe("CLOSED");
     const reopened = run({}, closed.records);
     expect(reopened.records).toHaveLength(1);
     expect(reopened.records[0].signalId).toBe("sig:asset:AAPL");
@@ -149,9 +142,11 @@ describe("lifecycle transitions", () => {
   });
 
   it("a dormant CLOSED signal with still-insufficient evidence stays untouched, no event", () => {
+    const MOCK_ONLY = [buildSituation({ isSimulated: true, provenance: "MOCK" })];
     const first = run({});
-    const closed = run({ situations: [] }, first.records);
-    const stillClosed = run({ situations: [] }, closed.records);
+    const closed = run({ situations: MOCK_ONLY }, first.records);
+    expect(closed.records[0].lifecycle).toBe("CLOSED");
+    const stillClosed = run({ situations: MOCK_ONLY }, closed.records);
     expect(stillClosed.records).toEqual([]);
     expect(stillClosed.historyEvents).toEqual([]);
   });
@@ -198,7 +193,10 @@ describe("lifecycle transitions", () => {
   it("history event ids are strictly sequential and never reused across the signal's life", () => {
     const first = run({});
     const second = run({ situations: STRONG_SITUATIONS }, first.records);
-    const third = run({ situations: [] }, second.records);
+    const third = run(
+      { situations: [buildSituation({ isSimulated: true, provenance: "MOCK" })] },
+      second.records,
+    );
     const ids = [...first.historyEvents, ...second.historyEvents, ...third.historyEvents].map(
       (event) => event.eventId,
     );
@@ -218,5 +216,71 @@ describe("lifecycle transitions", () => {
     const a = run({ situations: STRONG_SITUATIONS }, first.records);
     const b = run({ situations: STRONG_SITUATIONS }, first.records);
     expect(a).toEqual(b);
+  });
+});
+
+describe("upstream omission ≠ signal closure (Fusion truncation)", () => {
+  /** 1h after the fixture clock — the omitted signal's stored evidence is still FRESH. */
+  const SHORTLY_AFTER = "2026-08-09T13:00:00.000Z";
+  /** 96h after — stored evidence has crossed EVIDENCE_STALE_AFTER_HOURS. */
+  const LONG_AFTER = "2026-08-13T12:00:00.000Z";
+
+  it("an active signal omitted from the next bounded Fusion result is NOT closed", () => {
+    const first = run({});
+    const omitted = run({ situations: [], evaluatedAt: SHORTLY_AFTER }, first.records);
+    expect(omitted.records).toEqual([]);
+    expect(omitted.historyEvents).toEqual([]);
+    // The durable previous state is what survives — untouched.
+    expect(first.records[0].lifecycle).toBe("NEW");
+  });
+
+  it("omission never manufactures a closure history event, even for a stabilized ACTIVE signal", () => {
+    const first = run({});
+    const second = run({}, first.records); // NEW → ACTIVE
+    expect(second.records[0].lifecycle).toBe("ACTIVE");
+    const omitted = run({ situations: [], evaluatedAt: SHORTLY_AFTER }, second.records);
+    expect(omitted.historyEvents).toEqual([]);
+    expect(omitted.records).toEqual([]);
+  });
+
+  it("repeated omission produces no duplicate lifecycle or history events", () => {
+    const first = run({});
+    const once = run({ situations: [], evaluatedAt: SHORTLY_AFTER }, first.records);
+    const twice = run({ situations: [], evaluatedAt: SHORTLY_AFTER }, first.records);
+    expect(once).toEqual(twice);
+    expect(once.historyEvents).toEqual([]);
+  });
+
+  it("a long-unobserved signal is INVALIDATED by real evidence staleness — an invalidation, never a closure", () => {
+    const first = run({});
+    const aged = run({ situations: [], evaluatedAt: LONG_AFTER }, first.records);
+    expect(aged.records).toHaveLength(1);
+    expect(aged.records[0].lifecycle).toBe("INVALIDATED");
+    expect(aged.records[0].freshness).toBe("STALE");
+    const event = aged.historyEvents[0];
+    expect(event.newLifecycle).toBe("INVALIDATED");
+    expect(event.triggeredInvalidationType).toBe("CRITICAL_EVIDENCE_STALE");
+    expect(event.reasonCodes).toContain("lifecycle:critical-evidence-stale-while-unobserved");
+    // The semantic distinction, preserved in history: no closure claim.
+    expect(event.closure).toBeNull();
+  });
+
+  it("history never claims a signal closed because of Fusion truncation", () => {
+    const first = run({});
+    const shortOmission = run({ situations: [], evaluatedAt: SHORTLY_AFTER }, first.records);
+    const longOmission = run({ situations: [], evaluatedAt: LONG_AFTER }, first.records);
+    for (const event of [...shortOmission.historyEvents, ...longOmission.historyEvents]) {
+      expect(event.newLifecycle).not.toBe("CLOSED");
+      expect(event.closure).toBeNull();
+      expect(JSON.stringify(event)).not.toContain("entity-not-evaluated");
+    }
+  });
+
+  it("a preserved omitted signal continues its normal lifecycle when the entity returns", () => {
+    const first = run({ situations: MODERATE_SITUATIONS });
+    run({ situations: [], evaluatedAt: SHORTLY_AFTER }, first.records); // no-op
+    const returned = run({ situations: STRONG_SITUATIONS }, first.records);
+    expect(returned.records[0].lifecycle).toBe("STRENGTHENING");
+    expect(returned.historyEvents[0].eventId).toBe("sig:asset:AAPL:h:1");
   });
 });

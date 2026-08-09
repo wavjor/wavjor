@@ -1,5 +1,6 @@
 import { isEvidentiaryProvenance } from "@/features/research-engine/types";
 import { assessSignals } from "@/features/signal-engine/assessment";
+import { computeFreshness } from "@/features/signal-engine/freshness";
 import { buildHistoryEvent, nextEventId } from "@/features/signal-engine/history";
 import type {
   SignalAssessment,
@@ -252,12 +253,25 @@ export function applyLifecycle(
 
 /**
  * The full pure evaluation: assess every candidate from the input, resolve
- * lifecycle against previous records, and close active signals whose
- * entity produced no assessment this run (its situations vanished from the
- * input — fail closed: an unevaluated signal must not stay presented as
- * active). Returns ONLY records/events this evaluation changed or created;
- * untouched dormant records are omitted. Deterministic: same input + same
- * previous records + same `evaluatedAt` → identical output.
+ * lifecycle against previous records, and handle active signals whose
+ * entity produced no assessment this run.
+ *
+ * UPSTREAM OMISSION ≠ SIGNAL CLOSURE: Fusion's output is bounded/truncated
+ * (`MAX_FUSED_SITUATIONS`), so an asset being absent from the current
+ * input is NOT financial evidence that the real situation ended — it must
+ * never, by itself, close or invalidate a durable signal. An omitted
+ * active signal is preserved untouched (no state write, no history event)
+ * and its stored evidence simply ages under the EXISTING freshness rules:
+ * once that evidence crosses `EVIDENCE_STALE_AFTER_HOURS`, the signal is
+ * INVALIDATED with CRITICAL_EVIDENCE_STALE — the same deterministic
+ * fail-closed rule the assessed path applies, triggered by real evidence
+ * age, never by truncation. Genuine closure still requires the entity to
+ * be evaluated and found insufficient (see `applyLifecycle`).
+ *
+ * Returns ONLY records/events this evaluation changed or created;
+ * untouched records (dormant terminal states, preserved omitted signals)
+ * are omitted. Deterministic: same input + same previous records + same
+ * `evaluatedAt` → identical output.
  */
 export function evaluateSignalEngine(
   input: SignalEngineInput,
@@ -271,11 +285,16 @@ export function evaluateSignalEngine(
   const historyEvents: SignalHistoryEvent[] = [];
 
   for (const assessment of assessments) {
+    const previous = previousById.get(assessment.signalId) ?? null;
     const { record, historyEvents: events } = applyLifecycle(
-      previousById.get(assessment.signalId) ?? null,
+      previous,
       assessment,
       input.evaluatedAt,
     );
+    // The dormant-terminal branch returns the previous record itself,
+    // untouched — an unchanged record is not part of this evaluation's
+    // output (nothing to persist, nothing happened).
+    if (record === previous) continue;
     records.push(record);
     historyEvents.push(...events);
   }
@@ -285,14 +304,28 @@ export function evaluateSignalEngine(
     .sort((a, b) => a.signalId.localeCompare(b.signalId));
 
   for (const previous of missing) {
-    const closedRecord: SignalRecord = {
+    // Re-apply the EXISTING freshness rule to the signal's own stored
+    // evidence at this evaluation's clock. Anything short of STALE
+    // (FRESH/AGING, or UNKNOWN — nothing live stored to age) is preserved
+    // untouched: absence from a bounded upstream result proves nothing.
+    const freshness = computeFreshness(previous.evidence, input.evaluatedAt);
+    if (freshness.state !== "STALE") continue;
+
+    // Critical evidence genuinely became stale while the entity went
+    // unobserved — the same deterministic CRITICAL_EVIDENCE_STALE
+    // invalidation the assessed path applies. Explicitly an invalidation
+    // (thesis no longer supportable by current evidence), NEVER a closure
+    // (no evidence the real situation ended).
+    const invalidatedRecord: SignalRecord = {
       ...previous,
-      lifecycle: "CLOSED",
+      lifecycle: "INVALIDATED",
       actionDirection: "INSUFFICIENT_EVIDENCE",
-      actionReasons: [...previous.actionReasons, "action:entity-not-evaluated-this-run"],
+      actionReasons: [...previous.actionReasons, "action:critical-evidence-stale"],
+      freshness: "STALE",
+      freshnessReasons: freshness.reasons,
       compliance: {
         actionEligible: false,
-        reasons: ["compliance:entity-not-evaluated-this-run"],
+        reasons: ["compliance:freshness-stale"],
       },
       updatedAt: input.evaluatedAt,
       historyEventCount: previous.historyEventCount + 1,
@@ -302,7 +335,7 @@ export function evaluateSignalEngine(
       signalId: previous.signalId,
       occurredAt: input.evaluatedAt,
       previousLifecycle: previous.lifecycle,
-      newLifecycle: "CLOSED",
+      newLifecycle: "INVALIDATED",
       previousDirection: previous.direction,
       newDirection: previous.direction,
       previousStrengthScore: previous.strength.score,
@@ -310,16 +343,16 @@ export function evaluateSignalEngine(
       previousStrengthBand: previous.strength.band,
       newStrengthBand: previous.strength.band,
       previousActionDirection: previous.actionDirection,
-      newActionDirection: closedRecord.actionDirection,
+      newActionDirection: invalidatedRecord.actionDirection,
       previousTimeHorizon: previous.timeHorizon,
       newTimeHorizon: previous.timeHorizon,
-      reasonCodes: ["lifecycle:entity-not-evaluated-this-run"],
+      reasonCodes: ["lifecycle:critical-evidence-stale-while-unobserved"],
       evidenceAdded: [],
       evidenceRemoved: [],
-      triggeredInvalidationType: null,
-      closure: { reasonCode: "entity-not-evaluated-this-run" },
+      triggeredInvalidationType: "CRITICAL_EVIDENCE_STALE",
+      closure: null,
     });
-    records.push(closedRecord);
+    records.push(invalidatedRecord);
   }
 
   return { records, historyEvents, evaluatedAt: input.evaluatedAt };
