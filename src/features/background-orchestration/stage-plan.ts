@@ -1,0 +1,85 @@
+import { isHeavyWorkWarranted } from "@/features/background-orchestration/cheap-watch";
+import type {
+  ChangeClass,
+  OrchestrationJobType,
+  OrchestrationStage,
+} from "@/features/background-orchestration/types";
+
+/**
+ * Stage plan — the deterministic, FINITE execution sequence per job type.
+ *
+ * SHARED_CHEAP_WATCH:
+ *   ACQUIRE_CONTEXT → CHEAP_WATCH → USER_FANOUT
+ *   (fanout only when the change is meaningful/urgent — shared truth is
+ *   computed here ONCE; affected users get referencing jobs, never their
+ *   own refetch of the same market truth).
+ *
+ * USER_EVALUATION:
+ *   ACQUIRE_CONTEXT → CHEAP_WATCH → INTELLIGENCE_FUSION →
+ *   SIGNAL_EVALUATION → RADAR_EVALUATION → PERSIST_RESULTS
+ *
+ * The Signal/Radar ordering is the locked finite sequence: one pass of
+ * Intelligence/Fusion → Signal → Radar per run. Radar consumes the Signal
+ * output as enrichment; Radar output NEVER re-invokes Signal inside the
+ * same run — Radar-driven feedback only ever raises the PRIORITY of a
+ * future scheduled evaluation (see `priority.ts`), which bounds the
+ * feedback loop across runs instead of recursing within one. This
+ * terminates deterministically and cannot spam engine history.
+ *
+ * Change gating: heavy stages are planned only for MEANINGFUL/URGENT
+ * change — EXCEPT a user job spawned by fanout (`sharedChangeSettled`),
+ * whose meaningful change was already established by the shared watch;
+ * re-gating it on a user-scoped cheap watch would just re-derive the same
+ * shared truth per user, which is exactly what the scaling principle
+ * forbids.
+ */
+
+export const STAGE_ORDER_BY_JOB_TYPE: Record<OrchestrationJobType, OrchestrationStage[]> = {
+  SHARED_CHEAP_WATCH: ["ACQUIRE_CONTEXT", "CHEAP_WATCH", "USER_FANOUT"],
+  USER_EVALUATION: [
+    "ACQUIRE_CONTEXT",
+    "CHEAP_WATCH",
+    "INTELLIGENCE_FUSION",
+    "SIGNAL_EVALUATION",
+    "RADAR_EVALUATION",
+    "PERSIST_RESULTS",
+  ],
+};
+
+const GATED_STAGES: ReadonlySet<OrchestrationStage> = new Set([
+  "USER_FANOUT",
+  "INTELLIGENCE_FUSION",
+  "SIGNAL_EVALUATION",
+  "RADAR_EVALUATION",
+  "PERSIST_RESULTS",
+]);
+
+export type PlannedStage = {
+  stage: OrchestrationStage;
+  planned: boolean;
+  reasonCode: string;
+};
+
+export function planStages(params: {
+  jobType: OrchestrationJobType;
+  changeClass: ChangeClass;
+  /** True for fanout-spawned user jobs whose meaningful change is already established by the shared watch. */
+  sharedChangeSettled: boolean;
+}): PlannedStage[] {
+  const heavyWarranted = params.sharedChangeSettled || isHeavyWorkWarranted(params.changeClass);
+  return STAGE_ORDER_BY_JOB_TYPE[params.jobType].map((stage) => {
+    if (stage === "CHEAP_WATCH" && params.sharedChangeSettled) {
+      return {
+        stage,
+        planned: false,
+        reasonCode: "skip:shared-change-pre-established",
+      };
+    }
+    if (!GATED_STAGES.has(stage)) {
+      return { stage, planned: true, reasonCode: "planned:always" };
+    }
+    return heavyWarranted
+      ? { stage, planned: true, reasonCode: "planned:meaningful-change" }
+      : { stage, planned: false, reasonCode: `skip:change-class-${params.changeClass}` };
+  });
+}

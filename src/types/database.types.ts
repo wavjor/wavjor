@@ -93,6 +93,13 @@ export type RadarLifecycleStateRow =
 export type RadarAreaRow = "PORTFOLIO_IMPACT" | "OPPORTUNITY" | "WORLD";
 export type RadarSeverityBandRow = "NORMAL" | "IMPORTANT" | "CRITICAL";
 
+// Background Orchestration (V1) — see `20260810010000_background_orchestration.sql`.
+// Every enum here mirrors a union type in `src/features/background-orchestration/types.ts` 1:1.
+export type OrchestrationJobTypeRow = "SHARED_CHEAP_WATCH" | "USER_EVALUATION";
+export type OrchestrationJobStatusRow =
+  "PENDING" | "RUNNING" | "SUCCEEDED" | "FAILED" | "SKIPPED" | "DEFERRED";
+export type OrchestrationRunStatusRow = "SUCCEEDED" | "FAILED" | "SKIPPED";
+
 export type Database = {
   public: {
     Tables: {
@@ -963,6 +970,105 @@ export type Database = {
           new_lifecycle?: RadarLifecycleStateRow;
           payload?: unknown;
           created_at?: string;
+        };
+        Relationships: [];
+      };
+      orchestration_jobs: {
+        Row: {
+          job_id: string;
+          job_type: OrchestrationJobTypeRow;
+          scope_kind: string;
+          user_id: string | null;
+          status: OrchestrationJobStatusRow;
+          priority: number;
+          due_at: string;
+          attempt_count: number;
+          lease_owner: string | null;
+          lease_expires_at: string | null;
+          definition: unknown;
+          created_at: string;
+          updated_at: string;
+        };
+        Insert: {
+          job_id: string;
+          job_type: OrchestrationJobTypeRow;
+          scope_kind: string;
+          user_id?: string | null;
+          status: OrchestrationJobStatusRow;
+          priority: number;
+          due_at: string;
+          attempt_count: number;
+          lease_owner?: string | null;
+          lease_expires_at?: string | null;
+          definition: unknown;
+          created_at: string;
+          updated_at: string;
+        };
+        Update: {
+          job_id?: string;
+          job_type?: OrchestrationJobTypeRow;
+          scope_kind?: string;
+          user_id?: string | null;
+          status?: OrchestrationJobStatusRow;
+          priority?: number;
+          due_at?: string;
+          attempt_count?: number;
+          lease_owner?: string | null;
+          lease_expires_at?: string | null;
+          definition?: unknown;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Relationships: [];
+      };
+      orchestration_runs: {
+        Row: {
+          run_id: string;
+          job_id: string;
+          status: OrchestrationRunStatusRow;
+          started_at: string;
+          completed_at: string;
+          payload: unknown;
+          created_at: string;
+        };
+        Insert: {
+          run_id: string;
+          job_id: string;
+          status: OrchestrationRunStatusRow;
+          started_at: string;
+          completed_at: string;
+          payload: unknown;
+          created_at?: string;
+        };
+        Update: {
+          run_id?: string;
+          job_id?: string;
+          status?: OrchestrationRunStatusRow;
+          started_at?: string;
+          completed_at?: string;
+          payload?: unknown;
+          created_at?: string;
+        };
+        Relationships: [];
+      };
+      cheap_watch_snapshots: {
+        Row: {
+          scope_key: string;
+          captured_at: string;
+          payload: unknown;
+          updated_at: string;
+        };
+        Insert: {
+          scope_key: string;
+          captured_at: string;
+          payload: unknown;
+          updated_at: string;
+        };
+        Update: {
+          scope_key?: string;
+          captured_at?: string;
+          payload?: unknown;
+          updated_at?: string;
         };
         Relationships: [];
       };

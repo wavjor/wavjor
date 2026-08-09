@@ -1,0 +1,335 @@
+import { detectCheapWatchChange } from "@/features/background-orchestration/cheap-watch";
+import { snapshotScopeKey } from "@/features/background-orchestration/idempotency";
+import { decideRetry, nextRetryAt } from "@/features/background-orchestration/retry-policy";
+import {
+  planStages,
+  STAGE_ORDER_BY_JOB_TYPE,
+} from "@/features/background-orchestration/stage-plan";
+import type { OrchestrationRepository } from "@/features/background-orchestration/in-memory-repository";
+import type {
+  ActiveStateSummary,
+  CheapWatchEntry,
+  CheapWatchOutcome,
+  OrchestrationFailure,
+  OrchestrationJob,
+  OrchestrationRun,
+  OrchestrationStage,
+  OrchestrationStageResult,
+} from "@/features/background-orchestration/types";
+
+/**
+ * The runner — claims one job, executes its finite stage plan through
+ * INJECTED executors, and records an immutable run. The runner itself
+ * performs zero I/O beyond the repository: every engine/provider touch
+ * lives behind the executor interface, which is what keeps this domain
+ * vendor-free, transport-agnostic, and fully testable.
+ *
+ * Concurrency: the atomic repository claim is the ONLY execution gate — a
+ * second worker (double cron tick, retry, race) simply fails to claim and
+ * walks away without a run record. An abandoned lease (worker died) is
+ * reclaimable after expiry; the zombie's late bookkeeping is rejected by
+ * append-only run history and cannot double-complete the job.
+ *
+ * Failure: executors return typed failures (or throw → UNKNOWN); the
+ * retry policy then either requeues the job (PENDING with a backoff dueAt,
+ * bounded attempts) or terminally FAILs it. A failure NEVER fabricates an
+ * engine result, an "all clear", or a skipped-as-succeeded state.
+ */
+
+export const DEFAULT_LEASE_SECONDS = 120;
+
+export type AcquireContextResult =
+  | {
+      ok: true;
+      entries: CheapWatchEntry[];
+      activeState: ActiveStateSummary | null;
+      providerStageCalled: boolean;
+      reusedUpstreamResult: boolean;
+    }
+  | { ok: false; failure: OrchestrationFailure };
+
+export type FanoutExecutorResult =
+  { ok: true; counts: Record<string, number> } | { ok: false; failure: OrchestrationFailure };
+
+export type HeavyStage =
+  "INTELLIGENCE_FUSION" | "SIGNAL_EVALUATION" | "RADAR_EVALUATION" | "PERSIST_RESULTS";
+
+export type UserPipelineResult =
+  | {
+      ok: true;
+      stageCounts: Partial<Record<HeavyStage, Record<string, number>>>;
+      reusedUpstreamResult: boolean;
+    }
+  | { ok: false; failure: OrchestrationFailure };
+
+/**
+ * The injected execution surface. Production wiring lives in `service.ts`;
+ * tests inject engine-backed or failing executors. No executor is ever
+ * imported by the domain — only called through this contract.
+ */
+export type OrchestrationStageExecutors = {
+  acquireContext(job: OrchestrationJob): Promise<AcquireContextResult>;
+  fanOutSharedChange(params: {
+    job: OrchestrationJob;
+    outcome: CheapWatchOutcome;
+  }): Promise<FanoutExecutorResult>;
+  runUserPipeline(params: {
+    job: OrchestrationJob;
+    outcome: CheapWatchOutcome | null;
+  }): Promise<UserPipelineResult>;
+};
+
+export type ExecuteJobResult = {
+  claimed: boolean;
+  run: OrchestrationRun | null;
+};
+
+const HEAVY_USER_STAGES: HeavyStage[] = [
+  "INTELLIGENCE_FUSION",
+  "SIGNAL_EVALUATION",
+  "RADAR_EVALUATION",
+  "PERSIST_RESULTS",
+];
+
+function stageResult(
+  stage: OrchestrationStage,
+  status: OrchestrationStageResult["status"],
+  reasonCode: string,
+  extras: Partial<
+    Pick<
+      OrchestrationStageResult,
+      "counts" | "providerStageCalled" | "reusedUpstreamResult" | "durationMs"
+    >
+  > = {},
+): OrchestrationStageResult {
+  return {
+    stage,
+    status,
+    reasonCode,
+    counts: extras.counts ?? {},
+    providerStageCalled: extras.providerStageCalled ?? false,
+    reusedUpstreamResult: extras.reusedUpstreamResult ?? false,
+    durationMs: extras.durationMs ?? null,
+  };
+}
+
+/** Canonical, deterministic stage ordering for the run record — independent of the order stages were produced in. */
+function orderStageResults(
+  job: OrchestrationJob,
+  results: Map<OrchestrationStage, OrchestrationStageResult>,
+): OrchestrationStageResult[] {
+  return STAGE_ORDER_BY_JOB_TYPE[job.jobType]
+    .filter((stage) => results.has(stage))
+    .map((stage) => results.get(stage) as OrchestrationStageResult);
+}
+
+async function callExecutor<T>(
+  invoke: () => Promise<T>,
+): Promise<T | { ok: false; failure: OrchestrationFailure }> {
+  try {
+    return await invoke();
+  } catch (error) {
+    return {
+      ok: false as const,
+      failure: {
+        classification: "UNKNOWN",
+        reasonCode: `executor-threw:${error instanceof Error ? error.name : "unknown"}`,
+      },
+    };
+  }
+}
+
+export async function executeOrchestrationJob(params: {
+  jobId: string;
+  repository: OrchestrationRepository;
+  executors: OrchestrationStageExecutors;
+  workerId: string;
+  now: string;
+  leaseSeconds?: number;
+}): Promise<ExecuteJobResult> {
+  const { repository, executors, workerId, now } = params;
+
+  const job = await repository.claimJob(
+    params.jobId,
+    workerId,
+    params.leaseSeconds ?? DEFAULT_LEASE_SECONDS,
+    now,
+  );
+  // Not claimable (already running elsewhere, already terminal, unknown id)
+  // — walk away. No run record is minted, so the actual owner's bookkeeping
+  // is never disturbed.
+  if (!job) return { claimed: false, run: null };
+
+  const attempt = job.attemptCount + 1;
+  const runId = `${job.jobId}:r:${attempt}`;
+  const results = new Map<OrchestrationStage, OrchestrationStageResult>();
+  const reasonCodes: string[] = [];
+
+  const finish = async (
+    status: OrchestrationRun["status"],
+    failure: OrchestrationFailure | null,
+  ): Promise<OrchestrationRun> => {
+    let retryScheduledAt: string | null = null;
+    if (failure) {
+      const decision = decideRetry(failure, attempt);
+      reasonCodes.push(decision.reasonCode);
+      if (decision.retry && decision.delayMinutes !== null) {
+        retryScheduledAt = nextRetryAt(now, decision.delayMinutes);
+        await repository.completeJob(job.jobId, {
+          status: "PENDING",
+          attemptCount: attempt,
+          dueAt: retryScheduledAt ?? undefined,
+          now,
+        });
+      } else {
+        await repository.completeJob(job.jobId, {
+          status: "FAILED",
+          attemptCount: attempt,
+          now,
+        });
+      }
+    } else {
+      await repository.completeJob(job.jobId, {
+        status: "SUCCEEDED",
+        attemptCount: attempt,
+        now,
+      });
+    }
+
+    const run: OrchestrationRun = {
+      runId,
+      jobId: job.jobId,
+      attempt,
+      startedAt: now,
+      completedAt: now,
+      status,
+      stageResults: orderStageResults(job, results),
+      failure,
+      retryScheduledAt,
+      reasonCodes,
+    };
+    // Run history is an append-only audit; a duplicate (zombie worker's
+    // late write) is rejected by the repository and must never undo the
+    // job-state transition above.
+    try {
+      await repository.saveRun(run);
+    } catch (error) {
+      console.error("[background-orchestration/runner] saveRun failed — audit record lost", error);
+    }
+    return run;
+  };
+
+  // Stage 1 — ACQUIRE_CONTEXT (injected; the only stage that may reach a
+  // provider, via the existing shared market-data caches).
+  const acquired = await callExecutor(() => executors.acquireContext(job));
+  if (!acquired.ok) {
+    results.set(
+      "ACQUIRE_CONTEXT",
+      stageResult("ACQUIRE_CONTEXT", "FAILED", acquired.failure.reasonCode),
+    );
+    return { claimed: true, run: await finish("FAILED", acquired.failure) };
+  }
+  results.set(
+    "ACQUIRE_CONTEXT",
+    stageResult("ACQUIRE_CONTEXT", "RAN", "acquired", {
+      counts: { entriesAcquired: acquired.entries.length },
+      providerStageCalled: acquired.providerStageCalled,
+      reusedUpstreamResult: acquired.reusedUpstreamResult,
+    }),
+  );
+
+  // Stage 2 — CHEAP_WATCH (pure; skipped for fanout-spawned user jobs whose
+  // meaningful change was already established by the shared watch).
+  const sharedChangeSettled = job.jobType === "USER_EVALUATION" && job.sharedChangeKey !== null;
+  let outcome: CheapWatchOutcome | null = null;
+  if (sharedChangeSettled) {
+    results.set(
+      "CHEAP_WATCH",
+      stageResult("CHEAP_WATCH", "SKIPPED", "skip:shared-change-pre-established", {
+        reusedUpstreamResult: true,
+      }),
+    );
+  } else {
+    const scopeKey = snapshotScopeKey(job.scopeKind, job.userId, job.symbols);
+    const previous = await repository.getSnapshot(scopeKey);
+    outcome = detectCheapWatchChange({
+      scopeKey,
+      previous,
+      entries: acquired.entries,
+      evaluatedAt: now,
+    });
+    await repository.saveSnapshot(outcome.snapshot);
+    reasonCodes.push(...outcome.reasons);
+    results.set(
+      "CHEAP_WATCH",
+      stageResult("CHEAP_WATCH", "RAN", `cheap-watch:overall=${outcome.overallClass}`, {
+        counts: { symbolsEvaluated: outcome.symbolChanges.length },
+      }),
+    );
+  }
+
+  const plan = planStages({
+    jobType: job.jobType,
+    changeClass: outcome?.overallClass ?? "NO_CHANGE",
+    sharedChangeSettled,
+  });
+  const plannedByStage = new Map(plan.map((entry) => [entry.stage, entry]));
+
+  // Stage 3 (shared) — USER_FANOUT.
+  if (job.jobType === "SHARED_CHEAP_WATCH") {
+    const planned = plannedByStage.get("USER_FANOUT");
+    if (!planned?.planned || !outcome) {
+      results.set(
+        "USER_FANOUT",
+        stageResult("USER_FANOUT", "SKIPPED", planned?.reasonCode ?? "skip:not-planned"),
+      );
+      return { claimed: true, run: await finish("SUCCEEDED", null) };
+    }
+    const fanout = await callExecutor(() => executors.fanOutSharedChange({ job, outcome }));
+    if (!fanout.ok) {
+      results.set("USER_FANOUT", stageResult("USER_FANOUT", "FAILED", fanout.failure.reasonCode));
+      return { claimed: true, run: await finish("FAILED", fanout.failure) };
+    }
+    results.set(
+      "USER_FANOUT",
+      stageResult("USER_FANOUT", "RAN", "fanout:completed", { counts: fanout.counts }),
+    );
+    return { claimed: true, run: await finish("SUCCEEDED", null) };
+  }
+
+  // Stages 3-6 (user) — the finite heavy sequence: Intelligence/Fusion →
+  // Signal → Radar → persist. One pass, no recursion — Radar never
+  // re-invokes Signal within a run.
+  const heavyPlanned = plannedByStage.get("INTELLIGENCE_FUSION")?.planned ?? false;
+  if (!heavyPlanned) {
+    for (const stage of HEAVY_USER_STAGES) {
+      results.set(
+        stage,
+        stageResult(stage, "SKIPPED", plannedByStage.get(stage)?.reasonCode ?? "skip:not-planned"),
+      );
+    }
+    return { claimed: true, run: await finish("SUCCEEDED", null) };
+  }
+
+  const pipeline = await callExecutor(() => executors.runUserPipeline({ job, outcome }));
+  if (!pipeline.ok) {
+    results.set(
+      "INTELLIGENCE_FUSION",
+      stageResult("INTELLIGENCE_FUSION", "FAILED", pipeline.failure.reasonCode),
+    );
+    for (const stage of HEAVY_USER_STAGES.slice(1)) {
+      results.set(stage, stageResult(stage, "SKIPPED", "skip:prior-stage-failed"));
+    }
+    return { claimed: true, run: await finish("FAILED", pipeline.failure) };
+  }
+  for (const stage of HEAVY_USER_STAGES) {
+    results.set(
+      stage,
+      stageResult(stage, "RAN", "ran", {
+        counts: pipeline.stageCounts[stage] ?? {},
+        reusedUpstreamResult: pipeline.reusedUpstreamResult,
+      }),
+    );
+  }
+  return { claimed: true, run: await finish("SUCCEEDED", null) };
+}

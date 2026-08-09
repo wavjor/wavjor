@@ -1,0 +1,231 @@
+/**
+ * Background Orchestration V1 — the deterministic contracts for WHEN
+ * engines run. The orchestrator never duplicates an engine's calculation:
+ * it decides scheduling, change-gating, fanout, retries, and durable
+ * job/run bookkeeping, then delegates actual evaluation to the existing
+ * (frozen) engine entry points through injected stage executors.
+ *
+ * Structural guarantees, by construction:
+ * - AI NEVER DECIDES: zero LLM/Research calls anywhere in this feature;
+ *   every decision (change classification, priority, retry, ordering) is a
+ *   deterministic rule with explicit constants.
+ * - SHARED TRUTH IS COMPUTED ONCE: market-level change detection is a
+ *   `shared`-scope concern with no userId; user jobs receive a REFERENCE
+ *   to the shared change (`sharedChangeKey`), never a per-user refetch of
+ *   the same market truth. Personalization stays user-specific and never
+ *   alters the shared snapshot.
+ * - FAIL CLOSED: unavailable/simulated/stale data classifies as
+ *   DATA_UNAVAILABLE (never NO_CHANGE), provider failure produces an
+ *   honest FAILED/retry state (never an "all clear", never a fabricated
+ *   engine result), and a missing previous snapshot is a BASELINE, not a
+ *   fake meaningful change.
+ * - SERVERLESS-SAFE: domain correctness never depends on process memory —
+ *   jobs, runs, and snapshots are repository state; concurrent workers are
+ *   arbitrated by idempotent job identity + atomic claim/lease semantics.
+ * - Deterministic: same inputs + same repository state + same explicit
+ *   `now` produce identical decisions, ids, and orderings. No hidden
+ *   `Date.now()` in domain modules.
+ */
+
+// ---------------------------------------------------------------------------
+// Jobs
+// ---------------------------------------------------------------------------
+
+/**
+ * V1's two job types. `SHARED_CHEAP_WATCH` owns market-truth change
+ * detection for a symbol set (no user attached); `USER_EVALUATION` owns the
+ * per-user heavy pipeline (Intelligence/Fusion → Signal → Radar). The union
+ * is deliberately closed — a new background concern is a new explicit type,
+ * never a stringly-typed variant.
+ */
+export type OrchestrationJobType = "SHARED_CHEAP_WATCH" | "USER_EVALUATION";
+
+export type OrchestrationScopeKind = "shared" | "user";
+
+export type OrchestrationJobStatus =
+  "PENDING" | "RUNNING" | "SUCCEEDED" | "FAILED" | "SKIPPED" | "DEFERRED";
+
+/**
+ * One unit of schedulable work. `jobId` IS the idempotency key (see
+ * `idempotency.ts`): the same logical work in the same evaluation bucket
+ * always produces the same id, so duplicate cron ticks / racing workers /
+ * retried enqueues collapse onto one row. Never a random id.
+ */
+export type OrchestrationJob = {
+  jobId: string;
+  /** Identical to `jobId` — kept as its own field so the contract states the identity guarantee explicitly. */
+  idempotencyKey: string;
+  jobType: OrchestrationJobType;
+  scopeKind: OrchestrationScopeKind;
+  /** Required for `user` scope, `null` for `shared` — market truth carries no userId. */
+  userId: string | null;
+  /** Uppercase, sorted, deduped. */
+  symbols: string[];
+  /** 0-100 — scheduling order only; never touches market truth. */
+  priority: number;
+  reasonCodes: string[];
+  /** Deterministic reference to the shared change that spawned this job (fanout) — the shared truth identity every affected user's job shares. `null` for directly scheduled jobs. */
+  sharedChangeKey: string | null;
+  dueAt: string;
+  status: OrchestrationJobStatus;
+  attemptCount: number;
+  leaseOwner: string | null;
+  leaseExpiresAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+};
+
+// ---------------------------------------------------------------------------
+// Runs + stages
+// ---------------------------------------------------------------------------
+
+export type OrchestrationStage =
+  | "ACQUIRE_CONTEXT"
+  | "CHEAP_WATCH"
+  | "USER_FANOUT"
+  | "INTELLIGENCE_FUSION"
+  | "SIGNAL_EVALUATION"
+  | "RADAR_EVALUATION"
+  | "PERSIST_RESULTS";
+
+export type OrchestrationStageStatus = "RAN" | "SKIPPED" | "FAILED";
+
+/**
+ * Auditable per-stage outcome. `counts` carries only already-knowable
+ * metadata (entities evaluated, users affected, jobs enqueued, ...) —
+ * never invented monetary costs. `durationMs` is `null` unless a runtime
+ * adapter supplies real timing; the domain never fabricates one.
+ */
+export type OrchestrationStageResult = {
+  stage: OrchestrationStage;
+  status: OrchestrationStageStatus;
+  reasonCode: string;
+  counts: Record<string, number>;
+  /** True only when this stage actually invoked a code path that can reach an external provider. */
+  providerStageCalled: boolean;
+  /** True when the stage reused an already-computed upstream result instead of recomputing. */
+  reusedUpstreamResult: boolean;
+  durationMs: number | null;
+};
+
+export type OrchestrationFailureClassification = "RETRYABLE" | "NON_RETRYABLE" | "UNKNOWN";
+
+export type OrchestrationFailure = {
+  classification: OrchestrationFailureClassification;
+  reasonCode: string;
+};
+
+export type OrchestrationRunStatus = "SUCCEEDED" | "FAILED" | "SKIPPED";
+
+/**
+ * One execution attempt's immutable record — append-only via the
+ * repository, never rewritten. `runId` is deterministic
+ * (`<jobId>:r:<attempt>`).
+ */
+export type OrchestrationRun = {
+  runId: string;
+  jobId: string;
+  attempt: number;
+  startedAt: string;
+  completedAt: string;
+  status: OrchestrationRunStatus;
+  /** Always in the canonical stage order (see `stage-plan.ts`) — deterministic, auditable. */
+  stageResults: OrchestrationStageResult[];
+  failure: OrchestrationFailure | null;
+  /** Set when a bounded retry was scheduled — `null` otherwise. */
+  retryScheduledAt: string | null;
+  reasonCodes: string[];
+};
+
+// ---------------------------------------------------------------------------
+// Cheap Watch
+// ---------------------------------------------------------------------------
+
+/**
+ * Deterministic change classification. `DATA_UNAVAILABLE` is the honest
+ * fail-closed state (simulated/missing/stale/unparseable input — never
+ * silently NO_CHANGE); `BASELINE` is the bootstrap state when no previous
+ * snapshot exists (never a fake MEANINGFUL_CHANGE).
+ */
+export type ChangeClass =
+  | "NO_CHANGE"
+  | "MINOR_CHANGE"
+  | "MEANINGFUL_CHANGE"
+  | "URGENT_CHANGE"
+  | "BASELINE"
+  | "DATA_UNAVAILABLE";
+
+/** One symbol's cheap observation — mapped from the existing `MarketQuote` contract by the acquisition adapter; the domain never sees a raw provider payload. */
+export type CheapWatchEntry = {
+  symbol: string;
+  price: number;
+  changePercent: number;
+  observedAt: string;
+  isSimulated: boolean;
+};
+
+export type CheapWatchSnapshot = {
+  /** Deterministic scope identity (`watch:<scope>:<symbols-hash>`) — the durable dedup key for snapshots. */
+  scopeKey: string;
+  entries: CheapWatchEntry[];
+  capturedAt: string;
+};
+
+export type SymbolChange = {
+  symbol: string;
+  changeClass: ChangeClass;
+  /** Price delta vs the previous snapshot in percent — `null` when it cannot be honestly computed. */
+  deltaPercent: number | null;
+  reasons: string[];
+};
+
+export type CheapWatchOutcome = {
+  scopeKey: string;
+  overallClass: ChangeClass;
+  symbolChanges: SymbolChange[];
+  /** The new snapshot to persist — becomes the next evaluation's baseline. */
+  snapshot: CheapWatchSnapshot;
+  isBaseline: boolean;
+  reasons: string[];
+};
+
+// ---------------------------------------------------------------------------
+// Priority inputs
+// ---------------------------------------------------------------------------
+
+/**
+ * Compact, deterministic summary of active Signal/Radar state — priority
+ * boosts only. Priority changes WHEN work runs, never what any engine
+ * concludes.
+ */
+export type ActiveStateSummary = {
+  criticalRadarCount: number;
+  changingRadarCount: number;
+  signalsDueForReview: number;
+  signalsNearingStale: number;
+};
+
+// ---------------------------------------------------------------------------
+// Fanout
+// ---------------------------------------------------------------------------
+
+export type UserAssetAffinity = {
+  userId: string;
+  symbol: string;
+  kind: "owned" | "watchlist";
+};
+
+export type AffectedUser = {
+  userId: string;
+  /** The changed symbols this user has affinity to — sorted. */
+  symbols: string[];
+  kinds: ("owned" | "watchlist")[];
+};
+
+/** The shared market change identity every fanned-out user job references — computed once, never per user. */
+export type SharedChange = {
+  sharedChangeKey: string;
+  symbols: string[];
+  overallClass: ChangeClass;
+  evaluatedAt: string;
+};

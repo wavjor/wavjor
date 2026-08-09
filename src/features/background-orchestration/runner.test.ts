@@ -1,0 +1,410 @@
+import { describe, expect, it } from "vitest";
+import {
+  executeOrchestrationJob,
+  type OrchestrationStageExecutors,
+} from "@/features/background-orchestration/runner";
+import { createInMemoryOrchestrationRepository } from "@/features/background-orchestration/in-memory-repository";
+import { buildIdempotencyKey } from "@/features/background-orchestration/idempotency";
+import {
+  buildEntry,
+  buildSharedJob,
+  ORCH_FIXTURE_NOW,
+} from "@/features/background-orchestration/test-fixtures";
+import type { OrchestrationJob } from "@/features/background-orchestration/types";
+import { evaluateSignalEngine } from "@/features/signal-engine/lifecycle";
+import { evaluateRadarEngine } from "@/features/radar-engine/lifecycle";
+import { buildRadarFusedSituation } from "@/features/radar-engine/test-fixtures";
+import type { SignalRecord } from "@/features/signal-engine/types";
+import type { RadarSituationRecord } from "@/features/radar-engine/types";
+
+const EMPTY_META = {
+  hasVerifiedLiveEventEvidence: false,
+  hasSimulatedEventEvidence: false,
+  hasMacroEvidence: false,
+};
+
+function executors(
+  overrides: Partial<OrchestrationStageExecutors> = {},
+): OrchestrationStageExecutors {
+  return {
+    acquireContext: async () => ({
+      ok: true,
+      entries: [buildEntry()],
+      activeState: null,
+      providerStageCalled: false,
+      reusedUpstreamResult: true,
+    }),
+    fanOutSharedChange: async () => ({ ok: true, counts: { usersAffected: 0, jobsEnqueued: 0 } }),
+    runUserPipeline: async () => ({ ok: true, stageCounts: {}, reusedUpstreamResult: false }),
+    ...overrides,
+  };
+}
+
+function buildUserJob(now: string, sharedChangeKey: string | null = "chg:test"): OrchestrationJob {
+  const jobId = buildIdempotencyKey({
+    jobType: "USER_EVALUATION",
+    scopeKind: "user",
+    userId: "user-1",
+    symbols: ["AAPL"],
+    evaluatedAt: now,
+    changeFingerprint: "fp1",
+  });
+  if (!jobId) throw new Error("test: bad clock");
+  return {
+    jobId,
+    idempotencyKey: jobId,
+    jobType: "USER_EVALUATION",
+    scopeKind: "user",
+    userId: "user-1",
+    symbols: ["AAPL"],
+    priority: 60,
+    reasonCodes: [],
+    sharedChangeKey,
+    dueAt: now,
+    status: "PENDING",
+    attemptCount: 0,
+    leaseOwner: null,
+    leaseExpiresAt: null,
+    createdAt: now,
+    updatedAt: now,
+  };
+}
+
+describe("orchestration runner", () => {
+  it("baseline shared run succeeds, records skip reasons, and orders stages canonically", async () => {
+    const repository = createInMemoryOrchestrationRepository();
+    const job = buildSharedJob();
+    await repository.enqueueJob(job);
+
+    const { claimed, run } = await executeOrchestrationJob({
+      jobId: job.jobId,
+      repository,
+      executors: executors(),
+      workerId: "w1",
+      now: ORCH_FIXTURE_NOW,
+    });
+    expect(claimed).toBe(true);
+    expect(run?.status).toBe("SUCCEEDED");
+    expect(run?.stageResults.map((entry) => entry.stage)).toEqual([
+      "ACQUIRE_CONTEXT",
+      "CHEAP_WATCH",
+      "USER_FANOUT",
+    ]);
+    const fanout = run?.stageResults.find((entry) => entry.stage === "USER_FANOUT");
+    expect(fanout?.status).toBe("SKIPPED");
+    expect(fanout?.reasonCode).toBe("skip:change-class-BASELINE");
+    expect((await repository.getJob(job.jobId))?.status).toBe("SUCCEEDED");
+  });
+
+  it("a succeeded job cannot be executed again; a running job cannot be double-claimed", async () => {
+    const repository = createInMemoryOrchestrationRepository();
+    const job = buildSharedJob();
+    await repository.enqueueJob(job);
+    await executeOrchestrationJob({
+      jobId: job.jobId,
+      repository,
+      executors: executors(),
+      workerId: "w1",
+      now: ORCH_FIXTURE_NOW,
+    });
+
+    const again = await executeOrchestrationJob({
+      jobId: job.jobId,
+      repository,
+      executors: executors(),
+      workerId: "w2",
+      now: "2026-08-10T12:01:00.000Z",
+    });
+    expect(again.claimed).toBe(false);
+    expect(again.run).toBeNull();
+    expect(await repository.listRuns(job.jobId)).toHaveLength(1);
+  });
+
+  it("meaningful change triggers fanout with real counts", async () => {
+    const repository = createInMemoryOrchestrationRepository();
+    const job = buildSharedJob();
+    await repository.enqueueJob(job);
+    // Run once to establish the baseline snapshot...
+    await executeOrchestrationJob({
+      jobId: job.jobId,
+      repository,
+      executors: executors(),
+      workerId: "w1",
+      now: ORCH_FIXTURE_NOW,
+    });
+    // ...then a NEW bucket job sees a 3% move against that baseline.
+    const nextJob = buildSharedJob({ createdAt: "2026-08-10T12:20:00.000Z" });
+    await repository.enqueueJob({ ...nextJob, dueAt: "2026-08-10T12:20:00.000Z" });
+    let fanoutCalls = 0;
+    const { run } = await executeOrchestrationJob({
+      jobId: nextJob.jobId,
+      repository,
+      executors: executors({
+        acquireContext: async () => ({
+          ok: true,
+          entries: [buildEntry({ price: 206, observedAt: "2026-08-10T12:20:00.000Z" })],
+          activeState: null,
+          providerStageCalled: false,
+          reusedUpstreamResult: true,
+        }),
+        fanOutSharedChange: async () => {
+          fanoutCalls += 1;
+          return { ok: true, counts: { usersAffected: 2, jobsEnqueued: 2 } };
+        },
+      }),
+      workerId: "w1",
+      now: "2026-08-10T12:20:00.000Z",
+    });
+    expect(fanoutCalls).toBe(1);
+    const fanout = run?.stageResults.find((entry) => entry.stage === "USER_FANOUT");
+    expect(fanout?.status).toBe("RAN");
+    expect(fanout?.counts).toEqual({ usersAffected: 2, jobsEnqueued: 2 });
+  });
+
+  it("provider outage fails honestly with bounded retries — never an all-clear, never fabricated results", async () => {
+    const repository = createInMemoryOrchestrationRepository();
+    const job = buildSharedJob();
+    await repository.enqueueJob(job);
+    let fanoutCalls = 0;
+    const failing = executors({
+      acquireContext: async () => ({
+        ok: false,
+        failure: { classification: "RETRYABLE", reasonCode: "provider-unavailable:quotes" },
+      }),
+      fanOutSharedChange: async () => {
+        fanoutCalls += 1;
+        return { ok: true, counts: {} };
+      },
+    });
+
+    // Attempt 1 → FAILED run, job requeued PENDING with backoff.
+    const first = await executeOrchestrationJob({
+      jobId: job.jobId,
+      repository,
+      executors: failing,
+      workerId: "w1",
+      now: ORCH_FIXTURE_NOW,
+    });
+    expect(first.run?.status).toBe("FAILED");
+    expect(first.run?.failure?.classification).toBe("RETRYABLE");
+    expect(first.run?.retryScheduledAt).toBe("2026-08-10T12:05:00.000Z");
+    expect((await repository.getJob(job.jobId))?.status).toBe("PENDING");
+
+    // Attempts 2 and 3 → cap reached → terminal FAILED.
+    await executeOrchestrationJob({
+      jobId: job.jobId,
+      repository,
+      executors: failing,
+      workerId: "w1",
+      now: "2026-08-10T12:05:00.000Z",
+    });
+    const third = await executeOrchestrationJob({
+      jobId: job.jobId,
+      repository,
+      executors: failing,
+      workerId: "w1",
+      now: "2026-08-10T12:15:00.000Z",
+    });
+    expect(third.run?.reasonCodes).toContain("retry:attempt-cap-reached");
+    expect((await repository.getJob(job.jobId))?.status).toBe("FAILED");
+    expect(await repository.listRuns(job.jobId)).toHaveLength(3);
+
+    // The outage never reached fanout and never minted an "all clear".
+    expect(fanoutCalls).toBe(0);
+    const fourth = await executeOrchestrationJob({
+      jobId: job.jobId,
+      repository,
+      executors: executors(),
+      workerId: "w1",
+      now: "2026-08-10T12:30:00.000Z",
+    });
+    expect(fourth.claimed).toBe(false);
+  });
+
+  it("a non-retryable failure terminates immediately", async () => {
+    const repository = createInMemoryOrchestrationRepository();
+    const job = buildUserJob(ORCH_FIXTURE_NOW);
+    await repository.enqueueJob(job);
+    const { run } = await executeOrchestrationJob({
+      jobId: job.jobId,
+      repository,
+      executors: executors({
+        runUserPipeline: async () => ({
+          ok: false,
+          failure: { classification: "NON_RETRYABLE", reasonCode: "not-wired:user-pipeline" },
+        }),
+      }),
+      workerId: "w1",
+      now: ORCH_FIXTURE_NOW,
+    });
+    expect(run?.status).toBe("FAILED");
+    expect(run?.retryScheduledAt).toBeNull();
+    expect((await repository.getJob(job.jobId))?.status).toBe("FAILED");
+  });
+
+  it("a fanout-spawned user job skips cheap-watch re-gating and runs the pipeline exactly once", async () => {
+    const repository = createInMemoryOrchestrationRepository();
+    const job = buildUserJob(ORCH_FIXTURE_NOW);
+    await repository.enqueueJob(job);
+    let pipelineCalls = 0;
+    const { run } = await executeOrchestrationJob({
+      jobId: job.jobId,
+      repository,
+      executors: executors({
+        runUserPipeline: async () => {
+          pipelineCalls += 1;
+          return {
+            ok: true,
+            stageCounts: { SIGNAL_EVALUATION: { signalsEvaluated: 1 } },
+            reusedUpstreamResult: true,
+          };
+        },
+      }),
+      workerId: "w1",
+      now: ORCH_FIXTURE_NOW,
+    });
+    expect(pipelineCalls).toBe(1); // finite — no recursive Radar→Signal loop is possible
+    expect(run?.stageResults.map((entry) => `${entry.stage}:${entry.status}`)).toEqual([
+      "ACQUIRE_CONTEXT:RAN",
+      "CHEAP_WATCH:SKIPPED",
+      "INTELLIGENCE_FUSION:RAN",
+      "SIGNAL_EVALUATION:RAN",
+      "RADAR_EVALUATION:RAN",
+      "PERSIST_RESULTS:RAN",
+    ]);
+    expect(run?.stageResults[1].reasonCode).toBe("skip:shared-change-pre-established");
+  });
+
+  it("performs no network call with pure executors (no provider, no LLM, no Research)", async () => {
+    const originalFetch = globalThis.fetch;
+    globalThis.fetch = (() => {
+      throw new Error("orchestration domain must never perform network I/O");
+    }) as typeof fetch;
+    try {
+      const repository = createInMemoryOrchestrationRepository();
+      const job = buildSharedJob();
+      await repository.enqueueJob(job);
+      const { run } = await executeOrchestrationJob({
+        jobId: job.jobId,
+        repository,
+        executors: executors(),
+        workerId: "w1",
+        now: ORCH_FIXTURE_NOW,
+      });
+      expect(run?.status).toBe("SUCCEEDED");
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
+  });
+});
+
+describe("runner × real engines (finite ordering, no history spam)", () => {
+  it("repeated background evaluations settle: Signal → Radar once per run, zero history events when nothing changed", async () => {
+    const repository = createInMemoryOrchestrationRepository();
+    const signalStore = new Map<string, SignalRecord>();
+    const radarStore = new Map<string, RadarSituationRecord>();
+    const eventCounts: { signal: number; radar: number }[] = [];
+
+    const engineBackedExecutors = (now: string) =>
+      executors({
+        runUserPipeline: async () => {
+          const fused = [buildRadarFusedSituation({ observedAt: now, effectiveAt: now })];
+          const signalResult = evaluateSignalEngine(
+            {
+              situations: fused,
+              fusionMeta: EMPTY_META,
+              evaluatorSignals: [],
+              holdings: [],
+              watchlistSymbols: [],
+              evaluatedAt: now,
+            },
+            Array.from(signalStore.values()),
+          );
+          for (const record of signalResult.records) signalStore.set(record.signalId, record);
+          const radarResult = evaluateRadarEngine(
+            {
+              situations: fused,
+              fusionMeta: EMPTY_META,
+              evaluatorSignals: [],
+              wavjorSignals: Array.from(signalStore.values()),
+              holdings: [],
+              watchlistSymbols: [],
+              evaluatedAt: now,
+            },
+            Array.from(radarStore.values()),
+          );
+          for (const record of radarResult.records) {
+            radarStore.set(record.radarSituationId, record);
+          }
+          eventCounts.push({
+            signal: signalResult.historyEvents.length,
+            radar: radarResult.historyEvents.length,
+          });
+          return {
+            ok: true,
+            stageCounts: {
+              SIGNAL_EVALUATION: { historyEvents: signalResult.historyEvents.length },
+              RADAR_EVALUATION: { historyEvents: radarResult.historyEvents.length },
+            },
+            reusedUpstreamResult: false,
+          };
+        },
+      });
+
+    const times = [
+      "2026-08-10T12:00:00.000Z",
+      "2026-08-10T13:30:00.000Z",
+      "2026-08-10T15:00:00.000Z",
+    ];
+    for (const now of times) {
+      const job = buildUserJob(now);
+      await repository.enqueueJob(job);
+      const { run } = await executeOrchestrationJob({
+        jobId: job.jobId,
+        repository,
+        executors: engineBackedExecutors(now),
+        workerId: "w1",
+        now,
+      });
+      expect(run?.status).toBe("SUCCEEDED");
+    }
+
+    // Run 1: creation events. Run 2: stabilization/link-change events.
+    // Run 3: fully settled — ZERO new history in either engine.
+    expect(eventCounts).toHaveLength(3);
+    expect(eventCounts[0].signal).toBeGreaterThan(0);
+    expect(eventCounts[0].radar).toBeGreaterThan(0);
+    expect(eventCounts[2]).toEqual({ signal: 0, radar: 0 });
+  });
+
+  it("provider failure leaves engine state completely untouched — no resolved Radar, no fabricated Signal", async () => {
+    const repository = createInMemoryOrchestrationRepository();
+    const signalStore = new Map<string, SignalRecord>();
+    const radarStore = new Map<string, RadarSituationRecord>();
+    let pipelineCalls = 0;
+
+    const job = buildUserJob(ORCH_FIXTURE_NOW);
+    await repository.enqueueJob(job);
+    const { run } = await executeOrchestrationJob({
+      jobId: job.jobId,
+      repository,
+      executors: executors({
+        acquireContext: async () => ({
+          ok: false,
+          failure: { classification: "RETRYABLE", reasonCode: "provider-unavailable:quotes" },
+        }),
+        runUserPipeline: async () => {
+          pipelineCalls += 1;
+          return { ok: true, stageCounts: {}, reusedUpstreamResult: false };
+        },
+      }),
+      workerId: "w1",
+      now: ORCH_FIXTURE_NOW,
+    });
+
+    expect(run?.status).toBe("FAILED");
+    expect(pipelineCalls).toBe(0);
+    expect(signalStore.size).toBe(0);
+    expect(radarStore.size).toBe(0);
+  });
+});
