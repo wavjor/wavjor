@@ -10,11 +10,17 @@ name: Background Orchestration Trigger
 
 on:
   schedule:
-    # Every 5 minutes. Matches GitHub Actions' own reliability floor for
-    # scheduled workflows, comfortably exceeds the app's 2-minute lease
-    # duration, and aligns with the retry backoff's 5-minute base delay.
-    # Operational tuning, not a locked constant — adjust freely.
-    - cron: "*/5 * * * *"
+    # Every 5 minutes, offset 3 minutes past each boundary (:03, :08, :13,
+    # ... :58) rather than the exact round-number boundary (:00, :05,
+    # :10, ...). GitHub's own docs note scheduled-workflow delay risk is
+    # highest at exact round-number timestamps, since that's when trigger
+    # volume peaks across every repository on the platform simultaneously.
+    # Same effective 5-minute cadence — matches GitHub Actions' own
+    # reliability floor for scheduled workflows, comfortably exceeds the
+    # app's 2-minute lease duration, and aligns with the retry backoff's
+    # 5-minute base delay. Operational tuning, not a locked constant —
+    # adjust freely.
+    - cron: "3-58/5 * * * *"
   # Manual/emergency invocation — deliberately zero inputs, so this can
   # never be used to target a specific user or pass an arbitrary payload;
   # it always means exactly what a scheduled tick means.
