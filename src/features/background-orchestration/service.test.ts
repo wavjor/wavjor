@@ -36,6 +36,7 @@ import {
   createProductionExecutors,
   runDueOrchestration,
   scheduleSharedCheapWatch,
+  scheduleSharedCheapWatchFromTrackedUniverse,
 } from "@/features/background-orchestration/service";
 import { createInMemoryOrchestrationRepository } from "@/features/background-orchestration/in-memory-repository";
 import { createInMemoryAffinityProvider } from "@/features/background-orchestration/fanout";
@@ -145,5 +146,73 @@ describe("background orchestration service", () => {
       expect(acquired.entries[0].symbol).toBe("AAPL");
       expect(acquired.providerStageCalled).toBe(true);
     }
+  });
+});
+
+describe("scheduleSharedCheapWatchFromTrackedUniverse", () => {
+  it("schedules a real shared cheap-watch job over the resolved universe", async () => {
+    const repository = createInMemoryOrchestrationRepository();
+    const result = await scheduleSharedCheapWatchFromTrackedUniverse({
+      evaluatedAt: ORCH_FIXTURE_NOW,
+      repository,
+      resolveUniverse: async () => ["AAPL", "TSLA"],
+    });
+    expect(result).toMatchObject({ enqueued: true, reason: "enqueued", symbolCount: 2 });
+    const jobs = await repository.listJobs({ status: "PENDING" });
+    expect(jobs).toHaveLength(1);
+    expect(jobs[0].jobType).toBe("SHARED_CHEAP_WATCH");
+    expect(jobs[0].symbols).toEqual(["AAPL", "TSLA"]);
+  });
+
+  it("an empty universe (no one tracks anything yet) is a valid non-error — never fabricates symbols", async () => {
+    const repository = createInMemoryOrchestrationRepository();
+    const result = await scheduleSharedCheapWatchFromTrackedUniverse({
+      evaluatedAt: ORCH_FIXTURE_NOW,
+      repository,
+      resolveUniverse: async () => [],
+    });
+    expect(result).toEqual({
+      jobId: null,
+      enqueued: false,
+      reason: "no-tracked-symbols",
+      symbolCount: 0,
+    });
+    expect(await repository.listJobs({ status: "PENDING" })).toHaveLength(0);
+  });
+
+  it("a universe-resolution failure degrades safely — never throws, never enqueues", async () => {
+    const repository = createInMemoryOrchestrationRepository();
+    const result = await scheduleSharedCheapWatchFromTrackedUniverse({
+      evaluatedAt: ORCH_FIXTURE_NOW,
+      repository,
+      resolveUniverse: async () => {
+        throw new Error("db outage");
+      },
+    });
+    expect(result).toEqual({
+      jobId: null,
+      enqueued: false,
+      reason: "universe-unavailable",
+      symbolCount: 0,
+    });
+    expect(await repository.listJobs({ status: "PENDING" })).toHaveLength(0);
+  });
+
+  it("repeated calls within the same bucket dedupe to one job (reuses scheduleSharedCheapWatch's existing idempotency)", async () => {
+    const repository = createInMemoryOrchestrationRepository();
+    const first = await scheduleSharedCheapWatchFromTrackedUniverse({
+      evaluatedAt: ORCH_FIXTURE_NOW,
+      repository,
+      resolveUniverse: async () => ["AAPL"],
+    });
+    const second = await scheduleSharedCheapWatchFromTrackedUniverse({
+      evaluatedAt: "2026-08-10T12:05:00.000Z", // same 15-minute bucket
+      repository,
+      resolveUniverse: async () => ["AAPL"],
+    });
+    expect(first.enqueued).toBe(true);
+    expect(second.enqueued).toBe(false);
+    expect(second.reason).toBe("duplicate-idempotency-key");
+    expect(await repository.listJobs({ status: "PENDING" })).toHaveLength(1);
   });
 });

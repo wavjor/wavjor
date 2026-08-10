@@ -1,7 +1,11 @@
 import "server-only";
 import { timingSafeEqual, createHash } from "node:crypto";
 import { serverEnv } from "@/lib/env.server";
-import { runDueOrchestration } from "@/features/background-orchestration/service";
+import {
+  runDueOrchestration,
+  scheduleSharedCheapWatchFromTrackedUniverse,
+  type ScheduleSharedCheapWatchFromUniverseResult,
+} from "@/features/background-orchestration/service";
 import type { OrchestrationRepository } from "@/features/background-orchestration/in-memory-repository";
 import type { OrchestrationStageExecutors } from "@/features/background-orchestration/runner";
 
@@ -20,6 +24,15 @@ import type { OrchestrationStageExecutors } from "@/features/background-orchestr
  * safe purely because `runDueOrchestration` → `executeOrchestrationJob`
  * already goes through the repository's atomic claim/lease — this module
  * adds no locking of its own and needs none.
+ *
+ * Shared Cheap Watch activation: every invocation ALSO asks
+ * `scheduleSharedCheapWatchFromTrackedUniverse()` to ensure a shared
+ * cheap-watch job is queued if one is due — that call's own idempotency
+ * key already buckets to once per 15 minutes, so calling it on every
+ * 5-minute tick is free/harmless, not a new cadence to manage here. A
+ * scheduling failure is swallowed (logged, never thrown) so it can never
+ * block processing of whatever is ALREADY due — the response contract
+ * (`{processed, succeeded, failed, deferred}`) is unchanged by this.
  */
 
 /**
@@ -81,11 +94,31 @@ export async function runOrchestrationTrigger(
     now?: string;
     repository?: OrchestrationRepository;
     executors?: OrchestrationStageExecutors;
+    /** Injectable for tests; defaults to the real, service-role-backed universe scheduling call. */
+    scheduleSharedWatch?: (params: {
+      evaluatedAt?: string;
+      repository?: OrchestrationRepository;
+    }) => Promise<ScheduleSharedCheapWatchFromUniverseResult>;
   } = {},
 ): Promise<OrchestrationTriggerSummary> {
+  const now = params.now ?? new Date().toISOString();
+
+  // Ensure the shared-truth watch is queued (or already-bucketed) BEFORE
+  // processing due work, so a genuinely new shared change this tick can
+  // itself become due-and-claimable in the SAME call below — never
+  // blocking on failure (an outage here must never stop already-due
+  // BOOTSTRAP/CHANGE_DRIVEN jobs from running).
+  try {
+    const scheduleSharedWatch =
+      params.scheduleSharedWatch ?? scheduleSharedCheapWatchFromTrackedUniverse;
+    await scheduleSharedWatch({ evaluatedAt: now, repository: params.repository });
+  } catch (error) {
+    console.error("[background-orchestration/trigger] shared watch scheduling failed", error);
+  }
+
   const result = await runDueOrchestration({
     workerId: params.workerId ?? "internal-http-trigger",
-    now: params.now,
+    now,
     limit: MAX_JOBS_PER_ORCHESTRATION_TRIGGER,
     repository: params.repository,
     executors: params.executors,

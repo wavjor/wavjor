@@ -12,6 +12,7 @@ import {
   getBackgroundUserPipeline,
   getOrchestrationRepository,
   resolveBootstrapSymbolsForUser,
+  resolveSharedWatchUniverseForProduction,
 } from "@/features/background-orchestration/persistence";
 import type { BootstrapSymbolResolution } from "@/features/background-orchestration/user-context";
 import { isValidUserId } from "@/features/personal-intelligence/sessionless";
@@ -66,6 +67,13 @@ import type {
  * intelligence outputs they persist become the PREPARED state a Dashboard
  * request reads directly — replacing today's synchronous
  * `buildWavjorIntelligenceContext()` call chain on page load.
+ *
+ * Shared Cheap Watch activation: `scheduleSharedCheapWatchFromTrackedUniverse()`
+ * is the third trigger path (alongside CHANGE_DRIVEN fanout and BOOTSTRAP) —
+ * wired into `trigger.ts`'s `runOrchestrationTrigger()` so the real HTTP
+ * scheduler now keeps a genuine "did anything meaningful move?" watch
+ * running over whatever the real tracked-symbol universe currently is,
+ * autonomously, without any user action.
  */
 
 export type ScheduleSharedCheapWatchResult = {
@@ -99,6 +107,57 @@ export async function scheduleSharedCheapWatch(params: {
     console.error("[background-orchestration/service] scheduling failed", error);
     return { jobId: job.jobId, enqueued: false, reason: "repository-unavailable" };
   }
+}
+
+export type ScheduleSharedCheapWatchFromUniverseResult = ScheduleSharedCheapWatchResult & {
+  /** How many symbols the resolved universe actually contained — 0 whenever `reason` is `no-tracked-symbols`/`universe-unavailable`, never a fabricated count. */
+  symbolCount: number;
+};
+
+/**
+ * Shared Cheap Watch activation — composes the new, bounded universe
+ * resolver with the EXISTING, unmodified `scheduleSharedCheapWatch()`.
+ * This is the ONLY new scheduling decision this phase adds: "watch
+ * whatever the real tracked-symbol universe currently is." Everything
+ * downstream (dedup, claim/lease, cheap-watch classification, fanout,
+ * Signal/Radar) is 100% reused, unchanged.
+ *
+ * Never throws: a universe-resolution failure (real infrastructure
+ * outage) or a genuinely empty universe (no one tracks anything yet) both
+ * degrade to an honest non-enqueued result — never a fabricated symbol
+ * list, never a blocked caller. `scheduleSharedCheapWatch()`'s own
+ * idempotency key (bucketed every `JOB_BUCKET_MINUTES.SHARED_CHEAP_WATCH`
+ * = 15 minutes) means calling this on every 5-minute trigger tick already
+ * collapses to one real job per 15-minute window for free — no new
+ * cadence-tracking logic needed.
+ */
+export async function scheduleSharedCheapWatchFromTrackedUniverse(params: {
+  evaluatedAt?: string;
+  repository?: OrchestrationRepository;
+  /** Injectable for tests; defaults to the service-role universe resolution. */
+  resolveUniverse?: () => Promise<string[]>;
+}): Promise<ScheduleSharedCheapWatchFromUniverseResult> {
+  let symbols: string[];
+  try {
+    const resolve = params.resolveUniverse ?? resolveSharedWatchUniverseForProduction;
+    symbols = await resolve();
+  } catch (error) {
+    console.error(
+      "[background-orchestration/service] shared watch universe resolution failed",
+      error,
+    );
+    return { jobId: null, enqueued: false, reason: "universe-unavailable", symbolCount: 0 };
+  }
+  if (symbols.length === 0) {
+    return { jobId: null, enqueued: false, reason: "no-tracked-symbols", symbolCount: 0 };
+  }
+
+  const result = await scheduleSharedCheapWatch({
+    symbols,
+    evaluatedAt: params.evaluatedAt,
+    repository: params.repository,
+  });
+  return { ...result, symbolCount: symbols.length };
 }
 
 export type ScheduleUserBootstrapResult = {

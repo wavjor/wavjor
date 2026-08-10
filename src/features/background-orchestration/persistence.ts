@@ -17,6 +17,7 @@ import {
   resolveBootstrapSymbols,
   type BootstrapSymbolResolution,
 } from "@/features/background-orchestration/user-context";
+import { resolveSharedWatchUniverse } from "@/features/background-orchestration/shared-watch-universe";
 
 /**
  * Server-only production wiring — mirrors the signal/radar `persistence.ts`
@@ -75,4 +76,10 @@ export async function resolveBootstrapSymbolsForUser(
 ): Promise<BootstrapSymbolResolution> {
   const adminClient = createAdminClient();
   return resolveBootstrapSymbols(userId, adminClient);
+}
+
+/** Shared Cheap Watch activation — production symbol-universe resolution, service-role, symbols-only (no quotes at resolve time; ACQUIRE_CONTEXT fetches quotes later, only for whichever job actually gets claimed). */
+export async function resolveSharedWatchUniverseForProduction(): Promise<string[]> {
+  const adminClient = createAdminClient();
+  return resolveSharedWatchUniverse(adminClient);
 }
