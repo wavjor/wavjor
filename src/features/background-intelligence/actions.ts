@@ -3,6 +3,7 @@
 import { resolveSession } from "@/lib/session";
 import {
   getBackgroundIntelligenceForUser,
+  resolveWatermarkAdvance,
   shouldAdvanceWatermark,
 } from "@/features/background-intelligence/service";
 import {
@@ -19,14 +20,21 @@ import {
  *
  * Also owns the "since last visit" watermark
  * (`user_settings.background_intelligence_last_seen_at`): read BEFORE the
- * fetch (so `service.ts` can compare against it), advanced to "now" only
- * when `shouldAdvanceWatermark()` says this read was genuinely calm (see
- * its doc comment — a read that surfaced findings never self-acknowledges,
- * since nothing confirms its response actually reached the user's screen).
- * Never advances on a failed/unavailable read, so a transient outage can't
- * silently mark real content as already-seen. Dev-preview has no durable
- * per-user row to write to, so it always reads/writes a null watermark
- * (harmless — preview data is never real background history anyway).
+ * fetch (so `service.ts` can compare against it). Only ever auto-advanced
+ * here when `shouldAdvanceWatermark()` says this read was genuinely calm
+ * (see its doc comment — a read that surfaced findings never
+ * self-acknowledges; only `acknowledgeBackgroundIntelligenceAction` below,
+ * fired after the client actually renders them, may advance past real
+ * findings). The calm-path candidate is `monitoringStatus.lastCheckedAt`
+ * (the newest observedAt this exact read actually saw), never wall-clock
+ * "now" directly — `resolveWatermarkAdvance` still clamps it defensively,
+ * but anchoring to real fetched data closes the race where a background
+ * evaluation completes between this read and this write and would
+ * otherwise get silently skipped by a "now"-based advance. Never advances
+ * on a failed/unavailable read, so a transient outage can't silently mark
+ * real content as already-seen. Dev-preview has no durable per-user row to
+ * write to, so it always reads/writes a null watermark (harmless —
+ * preview data is never real background history anyway).
  */
 export async function getBackgroundIntelligenceAction(): Promise<BackgroundIntelligenceForDashboard> {
   const { user, isPreview, supabase } = await resolveSession();
@@ -43,13 +51,66 @@ export async function getBackgroundIntelligenceAction(): Promise<BackgroundIntel
   const result = await getBackgroundIntelligenceForUser(user.id, lastSeenWatermark);
 
   if (shouldAdvanceWatermark(result)) {
-    await supabase
-      .from("user_settings")
-      .upsert(
-        { user_id: user.id, background_intelligence_last_seen_at: new Date().toISOString() },
-        { onConflict: "user_id" },
-      );
+    const nowIso = new Date().toISOString();
+    const nextWatermark = resolveWatermarkAdvance({
+      candidate: result.monitoringStatus.lastCheckedAt ?? nowIso,
+      currentWatermark: lastSeenWatermark,
+      nowIso,
+    });
+    if (nextWatermark !== null) {
+      await supabase
+        .from("user_settings")
+        .upsert(
+          { user_id: user.id, background_intelligence_last_seen_at: nextWatermark },
+          { onConflict: "user_id" },
+        );
+    }
   }
 
   return result;
+}
+
+/**
+ * Explicit client acknowledgement — call this ONLY after the browser has
+ * actually rendered a non-empty While You Were Away list (see
+ * `WhileYouWereAwayAcknowledge`), never speculatively and never from a
+ * server read alone (that's exactly the bug `shouldAdvanceWatermark`
+ * closes above). `presentedThrough` should be the max `observedAt` among
+ * the items the client rendered — a real, server-issued timestamp echoed
+ * back from the original page response, never derived from the client's
+ * own clock. Still never trusted blindly: `resolveWatermarkAdvance` clamps
+ * it to server "now" (a compromised/buggy client can never silence future
+ * findings by sending a fabricated future value) and enforces
+ * forward-only movement (a stale, duplicate, or out-of-order call is a
+ * safe, idempotent no-op — never moves the watermark backward). `userId`
+ * is always the authenticated session's own id, exactly like every other
+ * action in this codebase — never accepted as an argument, so a client can
+ * never acknowledge (or otherwise touch) another user's watermark.
+ */
+export async function acknowledgeBackgroundIntelligenceAction(
+  presentedThrough: string,
+): Promise<void> {
+  const { user, isPreview, supabase } = await resolveSession();
+  if (!user || isPreview) return;
+
+  const { data: settingsRow } = await supabase
+    .from("user_settings")
+    .select("background_intelligence_last_seen_at")
+    .eq("user_id", user.id)
+    .maybeSingle();
+  const currentWatermark = settingsRow?.background_intelligence_last_seen_at ?? null;
+
+  const nextWatermark = resolveWatermarkAdvance({
+    candidate: presentedThrough,
+    currentWatermark,
+    nowIso: new Date().toISOString(),
+  });
+  if (nextWatermark === null) return;
+
+  await supabase
+    .from("user_settings")
+    .upsert(
+      { user_id: user.id, background_intelligence_last_seen_at: nextWatermark },
+      { onConflict: "user_id" },
+    );
 }

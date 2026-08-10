@@ -180,3 +180,40 @@ export async function getBackgroundIntelligenceForUser(
 export function shouldAdvanceWatermark(result: BackgroundIntelligenceForDashboard): boolean {
   return !result.unavailable && result.whileYouWereAway.length === 0;
 }
+
+/**
+ * The one place any watermark advance is computed — shared by both the
+ * calm-read auto-advance path and the explicit client acknowledgement path
+ * (`actions.ts`), so both obey the exact same safety rules. Returns `null`
+ * when nothing should be written (the caller then skips the write
+ * entirely, never issuing a no-op DB call).
+ *
+ * Two independent guards, always both applied:
+ * - Clamped to `nowIso` (server wall-clock at call time): a `candidate`
+ *   claiming to be in the future — whether a bogus client-supplied value
+ *   or a wall-clock read racing ahead of the data it's meant to reflect —
+ *   can never advance the watermark past what the server can vouch for
+ *   right now.
+ * - Forward-only: a `candidate` that doesn't move strictly past
+ *   `currentWatermark` is rejected. This makes repeated/duplicate calls
+ *   with the same or an older value safe, idempotent no-ops, and makes it
+ *   structurally impossible for any caller to move the watermark backward.
+ *
+ * `candidate` is never assumed valid — an unparsable value (malformed
+ * client input) also returns `null`, fail-closed.
+ */
+export function resolveWatermarkAdvance(params: {
+  candidate: string;
+  currentWatermark: string | null;
+  nowIso: string;
+}): string | null {
+  const candidateMs = Date.parse(params.candidate);
+  if (Number.isNaN(candidateMs)) return null;
+
+  const nowMs = Date.parse(params.nowIso);
+  const clamped = new Date(Math.min(candidateMs, nowMs)).toISOString();
+
+  if (params.currentWatermark !== null && clamped <= params.currentWatermark) return null;
+
+  return clamped;
+}

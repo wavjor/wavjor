@@ -3,6 +3,7 @@ import { createInMemorySignalRepository } from "@/features/signal-engine/in-memo
 import { createInMemoryRadarRepository } from "@/features/radar-engine/in-memory-repository";
 import {
   getBackgroundIntelligenceForUser,
+  resolveWatermarkAdvance,
   shouldAdvanceWatermark,
 } from "@/features/background-intelligence/service";
 import {
@@ -464,5 +465,220 @@ describe("shouldAdvanceWatermark", () => {
     });
     expect(secondRead.whileYouWereAway).toHaveLength(1);
     expect(secondRead.whileYouWereAway[0].id).toBe(firstRead.whileYouWereAway[0].id);
+  });
+});
+
+/**
+ * Presentation acknowledgement — the follow-up to `shouldAdvanceWatermark`:
+ * once findings ARE actually rendered client-side, this is the pure logic
+ * `acknowledgeBackgroundIntelligenceAction` (actions.ts) uses to decide the
+ * safe value to write, shared with the calm-read auto-advance path.
+ */
+describe("resolveWatermarkAdvance", () => {
+  const NOW = "2026-08-10T12:00:00.000Z";
+
+  it("(#2) a presented finding can be acknowledged — candidate strictly after currentWatermark advances", () => {
+    expect(
+      resolveWatermarkAdvance({
+        candidate: "2026-08-10T11:00:00.000Z",
+        currentWatermark: "2026-08-10T10:00:00.000Z",
+        nowIso: NOW,
+      }),
+    ).toBe("2026-08-10T11:00:00.000Z");
+  });
+
+  it("a null currentWatermark (first-ever acknowledgement) always advances to a valid past candidate", () => {
+    expect(
+      resolveWatermarkAdvance({
+        candidate: "2026-08-10T11:00:00.000Z",
+        currentWatermark: null,
+        nowIso: NOW,
+      }),
+    ).toBe("2026-08-10T11:00:00.000Z");
+  });
+
+  it("(#8) the watermark never moves backward — candidate at/before currentWatermark is rejected", () => {
+    expect(
+      resolveWatermarkAdvance({
+        candidate: "2026-08-10T09:00:00.000Z",
+        currentWatermark: "2026-08-10T10:00:00.000Z",
+        nowIso: NOW,
+      }),
+    ).toBeNull();
+    expect(
+      resolveWatermarkAdvance({
+        candidate: "2026-08-10T10:00:00.000Z",
+        currentWatermark: "2026-08-10T10:00:00.000Z",
+        nowIso: NOW,
+      }),
+    ).toBeNull();
+  });
+
+  it("(#9) a duplicate acknowledgement with the same candidate is a safe, idempotent no-op the second time", () => {
+    const first = resolveWatermarkAdvance({
+      candidate: "2026-08-10T11:00:00.000Z",
+      currentWatermark: "2026-08-10T10:00:00.000Z",
+      nowIso: NOW,
+    });
+    expect(first).toBe("2026-08-10T11:00:00.000Z");
+
+    const second = resolveWatermarkAdvance({
+      candidate: "2026-08-10T11:00:00.000Z",
+      currentWatermark: first,
+      nowIso: NOW,
+    });
+    expect(second).toBeNull();
+  });
+
+  it("(#13, #7) a client-supplied candidate in the future is clamped to server now — never advances past what the server can vouch for", () => {
+    expect(
+      resolveWatermarkAdvance({
+        candidate: "2099-01-01T00:00:00.000Z",
+        currentWatermark: "2026-08-10T10:00:00.000Z",
+        nowIso: NOW,
+      }),
+    ).toBe(NOW);
+  });
+
+  it("(#6) a genuinely older, real candidate (e.g. a calm read's evaluated-through timestamp) is used as-is, never bumped up to wall-clock now", () => {
+    expect(
+      resolveWatermarkAdvance({
+        candidate: "2026-08-10T11:30:00.000Z",
+        currentWatermark: "2026-08-10T10:00:00.000Z",
+        nowIso: NOW,
+      }),
+    ).toBe("2026-08-10T11:30:00.000Z");
+  });
+
+  it("a malformed candidate is rejected fail-closed, never partially parsed", () => {
+    expect(
+      resolveWatermarkAdvance({
+        candidate: "not-a-real-timestamp",
+        currentWatermark: "2026-08-10T10:00:00.000Z",
+        nowIso: NOW,
+      }),
+    ).toBeNull();
+  });
+});
+
+describe("acknowledgement end-to-end (via getBackgroundIntelligenceForUser + resolveWatermarkAdvance)", () => {
+  it("(#3) once acknowledged, the same unchanged finding does not reappear on the next read", async () => {
+    const item = buildSignalRecordFixture({ lifecycle: "ACTIVE" }); // observedAt 2026-08-10T12:00:00.000Z
+    const { signalRepository, radarRepository } = await seedRepos({ signals: [item] });
+
+    const presented = await getBackgroundIntelligenceForUser(USER_A, null, {
+      signalRepository,
+      radarRepository,
+    });
+    expect(presented.whileYouWereAway).toHaveLength(1);
+
+    const presentedThrough = presented.whileYouWereAway[0].observedAt;
+    const acknowledgedWatermark = resolveWatermarkAdvance({
+      candidate: presentedThrough,
+      currentWatermark: null,
+      nowIso: "2026-08-10T12:00:01.000Z",
+    });
+    expect(acknowledgedWatermark).not.toBeNull();
+
+    const nextRead = await getBackgroundIntelligenceForUser(USER_A, acknowledgedWatermark, {
+      signalRepository,
+      radarRepository,
+    });
+    expect(nextRead.whileYouWereAway).toEqual([]);
+  });
+
+  it("(#4) a genuinely newer finding created after acknowledgement still shows as new", async () => {
+    const first = buildSignalRecordFixture({ lifecycle: "ACTIVE" }); // observedAt 2026-08-10T12:00:00.000Z
+    const { signalRepository, radarRepository } = await seedRepos({ signals: [first] });
+
+    const acknowledgedWatermark = resolveWatermarkAdvance({
+      candidate: "2026-08-10T12:00:00.000Z",
+      currentWatermark: null,
+      nowIso: "2026-08-10T12:00:01.000Z",
+    })!;
+
+    // A second, later signal appears.
+    await signalRepository.saveSignalState(
+      USER_A,
+      buildSignalRecordFixture({
+        signalId: "sig:asset:LATER",
+        symbol: "LATER",
+        lifecycle: "ACTIVE",
+        updatedAt: "2026-08-10T12:05:00.000Z",
+      }),
+    );
+
+    const nextRead = await getBackgroundIntelligenceForUser(USER_A, acknowledgedWatermark, {
+      signalRepository,
+      radarRepository,
+    });
+    expect(nextRead.whileYouWereAway).toHaveLength(1);
+    expect(nextRead.whileYouWereAway[0].symbol).toBe("LATER");
+  });
+
+  it("(#5) a calm read's evaluated-through candidate (lastCheckedAt) never includes a finding created AFTER that read — a later read still sees it", async () => {
+    const { signalRepository, radarRepository } = await seedRepos({});
+
+    // Calm read: no history yet at all.
+    const calmRead = await getBackgroundIntelligenceForUser(USER_A, null, {
+      signalRepository,
+      radarRepository,
+    });
+    expect(calmRead.whileYouWereAway).toEqual([]);
+    // NEVER_RUN has no lastCheckedAt — the calm-path in actions.ts falls
+    // back to a caller-supplied "now" only in this specific no-history
+    // case, which is what we simulate here as the auto-advance candidate.
+    const calmCandidate = calmRead.monitoringStatus.lastCheckedAt ?? "2026-08-10T12:00:00.000Z";
+    const calmWatermark = resolveWatermarkAdvance({
+      candidate: calmCandidate,
+      currentWatermark: null,
+      nowIso: "2026-08-10T12:00:00.000Z",
+    })!;
+
+    // A real finding is created AFTER the calm read's evaluated-through point.
+    await signalRepository.saveSignalState(
+      USER_A,
+      buildSignalRecordFixture({ lifecycle: "ACTIVE", updatedAt: "2026-08-10T12:05:00.000Z" }),
+    );
+
+    const nextRead = await getBackgroundIntelligenceForUser(USER_A, calmWatermark, {
+      signalRepository,
+      radarRepository,
+    });
+    expect(nextRead.whileYouWereAway).toHaveLength(1);
+  });
+
+  it("(#14) a finding that materially changes again after acknowledgement becomes new again", async () => {
+    const { signalRepository, radarRepository } = await seedRepos({
+      signals: [
+        buildSignalRecordFixture({ lifecycle: "ACTIVE", updatedAt: "2026-08-10T12:00:00.000Z" }),
+      ],
+    });
+
+    const acknowledgedWatermark = resolveWatermarkAdvance({
+      candidate: "2026-08-10T12:00:00.000Z",
+      currentWatermark: null,
+      nowIso: "2026-08-10T12:00:01.000Z",
+    })!;
+
+    const afterAck = await getBackgroundIntelligenceForUser(USER_A, acknowledgedWatermark, {
+      signalRepository,
+      radarRepository,
+    });
+    expect(afterAck.whileYouWereAway).toEqual([]);
+
+    await signalRepository.saveSignalState(
+      USER_A,
+      buildSignalRecordFixture({
+        lifecycle: "STRENGTHENING",
+        updatedAt: "2026-08-10T13:00:00.000Z",
+      }),
+    );
+
+    const afterChange = await getBackgroundIntelligenceForUser(USER_A, acknowledgedWatermark, {
+      signalRepository,
+      radarRepository,
+    });
+    expect(afterChange.whileYouWereAway).toHaveLength(1);
   });
 });

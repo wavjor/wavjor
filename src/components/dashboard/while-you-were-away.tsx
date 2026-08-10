@@ -3,6 +3,7 @@ import { ArrowRight } from "lucide-react";
 import { Badge, type badgeVariants } from "@/components/ui/badge";
 import { cn, formatRelativeTime } from "@/lib/utils";
 import { resolveWhileYouWereAwayDisplayState } from "@/features/background-intelligence/presentation";
+import { WhileYouWereAwayAcknowledge } from "@/components/dashboard/while-you-were-away-ack";
 import type {
   BackgroundIntelligenceAttentionClass,
   BackgroundIntelligenceConfidenceLabel,
@@ -117,6 +118,12 @@ function MonitoringProof({ monitoringStatus }: { monitoringStatus: BackgroundMon
  * showing nothing when monitoring failed or hasn't started is itself a
  * trust gap. Findings, when present, always come first — the monitoring
  * summary is supporting proof underneath them, never the headline.
+ *
+ * The `list` state also mounts `WhileYouWereAwayAcknowledge` — a tiny
+ * client-side island that fires the explicit "these were actually
+ * rendered" acknowledgement once the browser paints them, so this
+ * component itself can stay a Server Component (see that file's own doc
+ * comment for why a server read alone must never self-acknowledge).
  */
 export function WhileYouWereAway({ items, monitoringStatus, className }: WhileYouWereAwayProps) {
   const displayState = resolveWhileYouWereAwayDisplayState({
@@ -166,6 +173,7 @@ export function WhileYouWereAway({ items, monitoringStatus, className }: WhileYo
 
       {displayState === "list" && (
         <div className="border-border/40 flex flex-col divide-y divide-[var(--border)]/40 border-t">
+          <WhileYouWereAwayAcknowledge items={items} />
           {items.map((item, index) => (
             <div
               key={item.id}
