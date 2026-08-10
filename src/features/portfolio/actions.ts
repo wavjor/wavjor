@@ -3,6 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { resolveSession } from "@/lib/session";
 import { createClient } from "@/lib/supabase/server";
+import { triggerUserContextBootstrap } from "@/features/background-orchestration/service";
 import {
   createPortfolioSchema,
   removePositionSchema,
@@ -142,6 +143,10 @@ export async function savePosition(
     return { error: error.message };
   }
 
+  // Material portfolio change — request a fresh prepared Signal/Radar
+  // state. Fires only after the write above succeeded.
+  await triggerUserContextBootstrap({ userId: user.id, reasonCode: "holding-saved" });
+
   revalidatePath("/portfolio");
   revalidatePath("/dashboard");
   return { success: true, quantity, purchasePrice };
@@ -230,6 +235,10 @@ export async function createPortfolio(input: unknown): Promise<
   if (error || !created) {
     return { error: error?.message ?? "Couldn't create portfolio." };
   }
+
+  // A brand-new portfolio is a material context change even before any
+  // holding is added — request a fresh prepared state.
+  await triggerUserContextBootstrap({ userId: user.id, reasonCode: "portfolio-created" });
 
   revalidatePath("/portfolio");
   revalidatePath("/dashboard");
@@ -326,6 +335,11 @@ export async function removePosition(
     return { error: error.message };
   }
 
+  // Removing a holding is a material change too — even if the portfolio
+  // becomes empty as a result, that's a valid state bootstrap should
+  // reflect, not a reason to skip scheduling it.
+  await triggerUserContextBootstrap({ userId: user.id, reasonCode: "holding-removed" });
+
   revalidatePath("/portfolio");
   revalidatePath("/dashboard");
   return { success: true };
@@ -392,6 +406,10 @@ export async function sellHolding(input: unknown): Promise<{ error: string } | {
       return { error: error.message };
     }
   }
+
+  // Covers both a partial sell (quantity/cost basis unchanged) and a full
+  // sell (position removed) — either way the portfolio materially changed.
+  await triggerUserContextBootstrap({ userId: user.id, reasonCode: "holding-sold" });
 
   revalidatePath("/portfolio");
   revalidatePath("/dashboard");

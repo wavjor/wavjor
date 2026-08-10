@@ -2,6 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { resolveSession } from "@/lib/session";
+import { triggerUserContextBootstrap } from "@/features/background-orchestration/service";
 import {
   saveInvestmentInterestsSchema,
   savePersonalPreferencesSchema,
@@ -85,6 +86,15 @@ export async function completeOnboarding(): Promise<{ error: string } | { succes
   if (error) {
     return { error: error.message };
   }
+
+  // Background User Pipeline Wiring / Runtime Trigger phase — a new user's
+  // full context (portfolio setup name, watchlist, interests — everything
+  // the earlier onboarding steps wrote) is only complete at this final
+  // step, so this is where the initial prepared Signal/Radar state is
+  // requested. Fires only after the write above genuinely succeeded; a
+  // scheduling failure here can never undo the onboarding completion just
+  // committed.
+  await triggerUserContextBootstrap({ userId: user.id, reasonCode: "onboarding-complete" });
 
   revalidatePath("/dashboard");
   return { success: true };

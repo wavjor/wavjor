@@ -2,6 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { resolveSession } from "@/lib/session";
+import { triggerUserContextBootstrap } from "@/features/background-orchestration/service";
 import { watchlistSymbolSchema } from "@/features/watchlist/schema";
 
 export async function addWatchlistSymbol(
@@ -24,6 +25,8 @@ export async function addWatchlistSymbol(
   if (error) {
     return { error: error.message };
   }
+
+  await triggerUserContextBootstrap({ userId: user.id, reasonCode: "watchlist-added" });
 
   revalidatePath("/watchlist");
   revalidatePath("/dashboard");
@@ -52,6 +55,10 @@ export async function removeWatchlistSymbol(
   if (error) {
     return { error: error.message };
   }
+
+  // Removing the last watchlist symbol is a valid empty state that
+  // bootstrap should still be scheduled to reflect, not skipped.
+  await triggerUserContextBootstrap({ userId: user.id, reasonCode: "watchlist-removed" });
 
   revalidatePath("/watchlist");
   revalidatePath("/dashboard");

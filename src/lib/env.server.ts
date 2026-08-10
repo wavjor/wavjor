@@ -29,6 +29,15 @@ const serverEnvSchema = z.object({
   // `IntelligenceFacts.macroFacts` simply comes back empty rather than
   // failing anything. Never fetched/committed as a real value here.
   FRED_API_KEY: z.string().min(1).optional(),
+  // Runtime Trigger + Bootstrap Hooks phase — the shared secret
+  // `api/internal/orchestration/run/route.ts` checks (constant-time,
+  // hash-compared) before invoking `runDueOrchestration()`. Optional at
+  // parse time (a local dev environment with no background trigger
+  // configured shouldn't fail to boot) but the ROUTE itself fails closed
+  // when this is unset: an absent secret means NO request can ever
+  // authenticate, in every environment including production, never an
+  // accidentally-open trigger.
+  ORCHESTRATION_INTERNAL_SECRET: z.string().min(1).optional(),
 });
 
 export const serverEnv = serverEnvSchema.parse({
@@ -38,4 +47,5 @@ export const serverEnv = serverEnvSchema.parse({
   OPENAI_API_KEY: process.env.OPENAI_API_KEY,
   OPENAI_CHAT_MODEL: process.env.OPENAI_CHAT_MODEL,
   FRED_API_KEY: process.env.FRED_API_KEY,
+  ORCHESTRATION_INTERNAL_SECRET: process.env.ORCHESTRATION_INTERNAL_SECRET,
 });

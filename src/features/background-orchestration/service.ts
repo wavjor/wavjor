@@ -172,6 +172,40 @@ export async function scheduleUserBootstrapEvaluation(params: {
   }
 }
 
+/**
+ * Runtime Trigger + Bootstrap Hooks phase — the one call site every
+ * trusted mutation action (onboarding completion, portfolio creation,
+ * holding add/edit/remove/sell, watchlist add/remove) uses to request a
+ * bootstrap evaluation after their own write succeeds. NEVER throws —
+ * mutation success must never be undone by a scheduling hiccup — and
+ * NEVER blocks meaningfully long (this only enqueues a job row; the heavy
+ * pipeline itself runs later, out of request scope, via the runtime
+ * trigger). `reasonCode` is observability-only (which mutation triggered
+ * this) and never affects job identity/dedup.
+ */
+export async function triggerUserContextBootstrap(params: {
+  userId: string;
+  reasonCode: string;
+}): Promise<void> {
+  try {
+    const result = await scheduleUserBootstrapEvaluation({
+      userId: params.userId,
+      reasonCodes: [`schedule:user-bootstrap:${params.reasonCode}`],
+    });
+    if (!result.scheduled && result.reason !== "duplicate-idempotency-key") {
+      console.error("[background-orchestration/service] bootstrap trigger not scheduled", {
+        reasonCode: params.reasonCode,
+        reason: result.reason,
+      });
+    }
+  } catch (error) {
+    console.error("[background-orchestration/service] bootstrap trigger threw", {
+      reasonCode: params.reasonCode,
+      error,
+    });
+  }
+}
+
 export function createProductionExecutors(options: {
   repository: OrchestrationRepository;
   affinityProvider: AffinityProvider;
