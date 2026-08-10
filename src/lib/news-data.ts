@@ -1,9 +1,9 @@
 import "server-only";
 import { serverEnv } from "@/lib/env.server";
-import { trackFmpCall } from "@/lib/fmp-usage";
 import { formatRelativeTime } from "@/lib/utils";
 import { mockAssets } from "@/lib/mock-assets-data";
-import { FMP_REVALIDATE_SECONDS } from "@/lib/market-data";
+import { fetchFmpJson } from "@/lib/market-data";
+import { logProviderFallback } from "@/lib/provider-diagnostics";
 
 export type NewsItem = {
   id: string;
@@ -69,20 +69,24 @@ function mapFmpEntry(entry: FmpNewsEntry, fallbackSymbols: string[]): NewsItem {
   };
 }
 
-async function fetchFmpNews(url: string): Promise<FmpNewsEntry[] | null> {
+async function fetchFmpNews(url: string, symbol?: string): Promise<FmpNewsEntry[] | null> {
   if (!serverEnv.VITE_FMP_API_KEY) return null;
-  try {
-    const response = await fetch(url, {
-      signal: AbortSignal.timeout(6000),
-      next: { revalidate: FMP_REVALIDATE_SECONDS },
+  const data = await fetchFmpJson<FmpNewsEntry[]>(url, {
+    endpointFamily: "news",
+    symbol,
+    timeoutMs: 6000,
+  });
+  if (!data) return null;
+  if (!Array.isArray(data)) {
+    logProviderFallback({
+      provider: "fmp",
+      endpointFamily: "news",
+      category: "empty-response",
+      symbol,
     });
-    trackFmpCall();
-    if (!response.ok) return null;
-    const data = await response.json();
-    return Array.isArray(data) ? (data as FmpNewsEntry[]) : null;
-  } catch {
     return null;
   }
+  return data;
 }
 
 /**
@@ -146,7 +150,7 @@ export async function getNewsForSymbol(symbol: string, limit = 6): Promise<NewsI
   }
 
   const url = `https://financialmodelingprep.com/stable/news/stock-latest?symbols=${encodeURIComponent(normalized)}&limit=${limit}&apikey=${serverEnv.VITE_FMP_API_KEY}`;
-  const entries = await fetchFmpNews(url);
+  const entries = await fetchFmpNews(url, normalized);
   const data = entries
     ? entries.map((entry) => mapFmpEntry(entry, [normalized]))
     : getMockNewsForSymbol(normalized, limit);

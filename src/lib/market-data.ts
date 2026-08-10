@@ -2,6 +2,11 @@ import "server-only";
 import { mockAssets, type AssetCategory } from "@/lib/mock-assets-data";
 import { serverEnv } from "@/lib/env.server";
 import { trackFmpCall } from "@/lib/fmp-usage";
+import {
+  classifyProviderFetchError,
+  classifyProviderResponseStatus,
+  logProviderFallback,
+} from "@/lib/provider-diagnostics";
 
 /**
  * Applied to every real FMP `fetch()` call in this file via Next's `next.
@@ -168,6 +173,60 @@ type FmpQuoteResponse = {
 }[];
 
 /**
+ * The one place every FMP `fetch()` in this file (and, via the export
+ * below, `lib/news-data.ts`) actually happens — timeout, revalidate,
+ * `trackFmpCall()`, and status/parse-failure diagnostics are handled here
+ * exactly once so every call site can't drift out of sync. Returns `null`
+ * on ANY failure (missing-key callers should short-circuit before calling
+ * this; a non-2xx status, a network/timeout error, or malformed JSON are
+ * all indistinguishable to the caller — same fallback contract as before
+ * this diagnostics pass, just now with the failure reason logged
+ * server-side instead of silently discarded). Never throws.
+ */
+export async function fetchFmpJson<T>(
+  url: string,
+  options: { endpointFamily: string; symbol?: string; timeoutMs: number },
+): Promise<T | null> {
+  let response: Response;
+  try {
+    response = await fetch(url, {
+      signal: AbortSignal.timeout(options.timeoutMs),
+      next: { revalidate: FMP_REVALIDATE_SECONDS },
+    });
+  } catch (error) {
+    logProviderFallback({
+      provider: "fmp",
+      endpointFamily: options.endpointFamily,
+      category: classifyProviderFetchError(error),
+      symbol: options.symbol,
+    });
+    return null;
+  }
+  trackFmpCall();
+  if (!response.ok) {
+    logProviderFallback({
+      provider: "fmp",
+      endpointFamily: options.endpointFamily,
+      category: classifyProviderResponseStatus(response.status),
+      status: response.status,
+      symbol: options.symbol,
+    });
+    return null;
+  }
+  try {
+    return (await response.json()) as T;
+  } catch {
+    logProviderFallback({
+      provider: "fmp",
+      endpointFamily: options.endpointFamily,
+      category: "malformed-response",
+      symbol: options.symbol,
+    });
+    return null;
+  }
+}
+
+/**
  * One request per symbol — FMP's current "stable" API rejects both
  * comma-separated multi-symbol quotes and the old batch-quote endpoint
  * with 402 Premium Query Parameter under a free-tier key (confirmed
@@ -187,16 +246,23 @@ async function fetchFmpQuotes(symbols: string[]): Promise<Map<string, MarketQuot
       const category = resolveCategory(symbol);
       const fmpSymbol = toFmpSymbol(symbol, category);
       const url = `https://financialmodelingprep.com/stable/quote?symbol=${encodeURIComponent(fmpSymbol)}&apikey=${serverEnv.VITE_FMP_API_KEY}`;
-      const response = await fetch(url, {
-        signal: AbortSignal.timeout(5000),
-        next: { revalidate: FMP_REVALIDATE_SECONDS },
+      const data = await fetchFmpJson<FmpQuoteResponse>(url, {
+        endpointFamily: "quote",
+        symbol,
+        timeoutMs: 5000,
       });
-      trackFmpCall();
-      if (!response.ok) return null;
+      if (!data) return null;
 
-      const data = (await response.json()) as FmpQuoteResponse;
       const entry = Array.isArray(data) ? data[0] : null;
-      if (!entry || typeof entry.price !== "number") return null;
+      if (!entry || typeof entry.price !== "number") {
+        logProviderFallback({
+          provider: "fmp",
+          endpointFamily: "quote",
+          category: "empty-response",
+          symbol,
+        });
+        return null;
+      }
 
       const changePercent = Number(entry.changePercentage) || 0;
       return {
@@ -388,35 +454,31 @@ export async function searchSymbols(query: string): Promise<AssetSearchResult[]>
     return seeded;
   }
 
-  try {
-    const url = `https://financialmodelingprep.com/stable/search-symbol?query=${encodeURIComponent(trimmed)}&limit=10&apikey=${serverEnv.VITE_FMP_API_KEY}`;
-    const response = await fetch(url, {
-      signal: AbortSignal.timeout(5000),
-      next: { revalidate: FMP_REVALIDATE_SECONDS },
-    });
-    trackFmpCall();
-    if (!response.ok) return seeded;
-
-    const data = (await response.json()) as FmpSearchResponse;
-    if (!Array.isArray(data)) return seeded;
-
-    const seen = new Set(seeded.map((match) => match.symbol));
-    const merged = [...seeded];
-    for (const entry of data) {
-      if (entry.currency !== "USD" && entry.currency !== "TRY") continue;
-      if (seen.has(entry.symbol)) continue;
-      seen.add(entry.symbol);
-      merged.push({
-        symbol: entry.symbol,
-        name: entry.name,
-        currency: entry.currency,
-        category: entry.exchange === "CRYPTO" ? "crypto" : "us-stock",
-      });
-    }
-    return merged.slice(0, 10);
-  } catch {
+  const url = `https://financialmodelingprep.com/stable/search-symbol?query=${encodeURIComponent(trimmed)}&limit=10&apikey=${serverEnv.VITE_FMP_API_KEY}`;
+  const data = await fetchFmpJson<FmpSearchResponse>(url, {
+    endpointFamily: "search",
+    timeoutMs: 5000,
+  });
+  if (!data) return seeded;
+  if (!Array.isArray(data)) {
+    logProviderFallback({ provider: "fmp", endpointFamily: "search", category: "empty-response" });
     return seeded;
   }
+
+  const seen = new Set(seeded.map((match) => match.symbol));
+  const merged = [...seeded];
+  for (const entry of data) {
+    if (entry.currency !== "USD" && entry.currency !== "TRY") continue;
+    if (seen.has(entry.symbol)) continue;
+    seen.add(entry.symbol);
+    merged.push({
+      symbol: entry.symbol,
+      name: entry.name,
+      currency: entry.currency,
+      category: entry.exchange === "CRYPTO" ? "crypto" : "us-stock",
+    });
+  }
+  return merged.slice(0, 10);
 }
 
 export type LiveAssetSummary = {
@@ -544,85 +606,82 @@ async function fetchFullQuote(fmpSymbol: string): Promise<{
   volume: number;
 } | null> {
   if (!serverEnv.VITE_FMP_API_KEY) return null;
-  try {
-    const url = `https://financialmodelingprep.com/stable/quote?symbol=${encodeURIComponent(fmpSymbol)}&apikey=${serverEnv.VITE_FMP_API_KEY}`;
-    const response = await fetch(url, {
-      signal: AbortSignal.timeout(5000),
-      next: { revalidate: FMP_REVALIDATE_SECONDS },
+  const url = `https://financialmodelingprep.com/stable/quote?symbol=${encodeURIComponent(fmpSymbol)}&apikey=${serverEnv.VITE_FMP_API_KEY}`;
+  const data = await fetchFmpJson<FmpFullQuote[]>(url, {
+    endpointFamily: "quote",
+    symbol: fmpSymbol,
+    timeoutMs: 5000,
+  });
+  if (!data) return null;
+
+  const entry = Array.isArray(data) ? data[0] : null;
+  if (!entry || typeof entry.price !== "number") {
+    logProviderFallback({
+      provider: "fmp",
+      endpointFamily: "quote",
+      category: "empty-response",
+      symbol: fmpSymbol,
     });
-    trackFmpCall();
-    if (!response.ok) return null;
-
-    const data = (await response.json()) as FmpFullQuote[];
-    const entry = Array.isArray(data) ? data[0] : null;
-    if (!entry || typeof entry.price !== "number") return null;
-
-    return {
-      name: entry.name ?? fmpSymbol,
-      price: entry.price,
-      changePercent: Number(entry.changePercentage) || 0,
-      marketCap: Number(entry.marketCap) || 0,
-      volume: Number(entry.volume) || 0,
-    };
-  } catch {
     return null;
   }
+
+  return {
+    name: entry.name ?? fmpSymbol,
+    price: entry.price,
+    changePercent: Number(entry.changePercentage) || 0,
+    marketCap: Number(entry.marketCap) || 0,
+    volume: Number(entry.volume) || 0,
+  };
 }
 
 async function getMostActiveAssets(): Promise<LiveAssetSummary[]> {
   if (!serverEnv.VITE_FMP_API_KEY) return [];
 
-  try {
-    const url = `https://financialmodelingprep.com/stable/most-actives?apikey=${serverEnv.VITE_FMP_API_KEY}`;
-    const response = await fetch(url, {
-      signal: AbortSignal.timeout(8000),
-      next: { revalidate: FMP_REVALIDATE_SECONDS },
+  const url = `https://financialmodelingprep.com/stable/most-actives?apikey=${serverEnv.VITE_FMP_API_KEY}`;
+  const data = await fetchFmpJson<
+    { symbol: string; name: string; price: number; changesPercentage: number }[]
+  >(url, { endpointFamily: "most-actives", timeoutMs: 8000 });
+  if (!data) return [];
+  if (!Array.isArray(data)) {
+    logProviderFallback({
+      provider: "fmp",
+      endpointFamily: "most-actives",
+      category: "empty-response",
     });
-    trackFmpCall();
-    if (!response.ok) return [];
-
-    const data = (await response.json()) as {
-      symbol: string;
-      name: string;
-      price: number;
-      changesPercentage: number;
-    }[];
-    if (!Array.isArray(data)) return [];
-
-    const candidates = data.slice(0, 15);
-
-    // most-actives already carries symbol/name/price/change — enough to
-    // render a row on its own. marketCap/volume aren't in that response, so
-    // a best-effort per-symbol quote enriches them where possible; most of
-    // these tickers 402 on a follow-up /quote call on this plan (confirmed
-    // live — even most-actives' own obscure/penny-stock names fall outside
-    // the allowed quote set here), so a failed enrichment just means
-    // marketCap/volume stay 0 for that row, not that the row disappears.
-    const settled = await Promise.allSettled(
-      candidates.map((candidate) => fetchFullQuote(candidate.symbol)),
-    );
-
-    return candidates.map((candidate, index): LiveAssetSummary => {
-      const outcome = settled[index];
-      const full = outcome.status === "fulfilled" ? outcome.value : null;
-      const changePercent = full?.changePercent ?? (Number(candidate.changesPercentage) || 0);
-
-      return {
-        symbol: candidate.symbol,
-        name: full?.name || candidate.name,
-        price: full?.price ?? candidate.price,
-        changePercent,
-        marketCap: full?.marketCap ?? 0,
-        volume: full?.volume ?? 0,
-        currency: "USD",
-        category: "us-stock",
-        sentiment: deriveSentiment(changePercent),
-        aiSentimentScore: deriveAiScore(changePercent, full?.volume ?? 0),
-      };
-    });
-  } catch {
     return [];
   }
+
+  const candidates = data.slice(0, 15);
+
+  // most-actives already carries symbol/name/price/change — enough to
+  // render a row on its own. marketCap/volume aren't in that response, so
+  // a best-effort per-symbol quote enriches them where possible; most of
+  // these tickers 402 on a follow-up /quote call on this plan (confirmed
+  // live — even most-actives' own obscure/penny-stock names fall outside
+  // the allowed quote set here), so a failed enrichment just means
+  // marketCap/volume stay 0 for that row, not that the row disappears.
+  const settled = await Promise.allSettled(
+    candidates.map((candidate) => fetchFullQuote(candidate.symbol)),
+  );
+
+  return candidates.map((candidate, index): LiveAssetSummary => {
+    const outcome = settled[index];
+    const full = outcome.status === "fulfilled" ? outcome.value : null;
+    const changePercent = full?.changePercent ?? (Number(candidate.changesPercentage) || 0);
+
+    return {
+      symbol: candidate.symbol,
+      name: full?.name || candidate.name,
+      price: full?.price ?? candidate.price,
+      changePercent,
+      marketCap: full?.marketCap ?? 0,
+      volume: full?.volume ?? 0,
+      currency: "USD",
+      category: "us-stock",
+      sentiment: deriveSentiment(changePercent),
+      aiSentimentScore: deriveAiScore(changePercent, full?.volume ?? 0),
+    };
+  });
 }
 
 async function getCuratedCategoryAssets(category: AssetCategory): Promise<LiveAssetSummary[]> {
@@ -965,71 +1024,74 @@ const EMPTY_PROFILE_FIELDS = {
 async function getAssetCore(fmpSymbol: string, category: AssetCategory): Promise<AssetCore | null> {
   if (!serverEnv.VITE_FMP_API_KEY) return null;
 
-  try {
-    const profileUrl = `https://financialmodelingprep.com/stable/profile?symbol=${encodeURIComponent(fmpSymbol)}&apikey=${serverEnv.VITE_FMP_API_KEY}`;
-    const profileRes = await fetch(profileUrl, {
-      signal: AbortSignal.timeout(5000),
-      next: { revalidate: FMP_REVALIDATE_SECONDS },
-    });
-    trackFmpCall();
-    if (profileRes.ok) {
-      const data = (await profileRes.json()) as FmpProfileEntry[];
-      const entry = Array.isArray(data) ? data[0] : null;
-      if (entry && typeof entry.price === "number") {
-        const [low, high] = entry.range?.split("-").map(Number) ?? [];
-        const employees =
-          typeof entry.fullTimeEmployees === "string"
-            ? Number(entry.fullTimeEmployees)
-            : (entry.fullTimeEmployees ?? null);
-        return {
-          name: entry.companyName || fmpSymbol,
-          price: entry.price,
-          changePercent: Number(entry.changePercentage) || 0,
-          marketCap: Number(entry.marketCap) || 0,
-          currency: entry.currency === "TRY" ? "TRY" : "USD",
-          yearLow: Number.isFinite(low) ? low : null,
-          yearHigh: Number.isFinite(high) ? high : null,
-          volume: typeof entry.volume === "number" ? entry.volume : null,
-          description: entry.description || null,
-          sector: entry.sector || null,
-          industry: entry.industry || null,
-          country: entry.country || null,
-          exchange: entry.exchange || null,
-          website: entry.website || null,
-          employees: typeof employees === "number" && Number.isFinite(employees) ? employees : null,
-        };
-      }
+  const profileUrl = `https://financialmodelingprep.com/stable/profile?symbol=${encodeURIComponent(fmpSymbol)}&apikey=${serverEnv.VITE_FMP_API_KEY}`;
+  const profileData = await fetchFmpJson<FmpProfileEntry[]>(profileUrl, {
+    endpointFamily: "profile",
+    symbol: fmpSymbol,
+    timeoutMs: 5000,
+  });
+  if (profileData) {
+    const entry = Array.isArray(profileData) ? profileData[0] : null;
+    // No entry (e.g. crypto — confirmed live: profile returns `[]`, 200
+    // status, not an error) is an EXPECTED fallthrough to the quote
+    // endpoint below, not a failure worth logging on its own — the
+    // fetchFmpJson call above already logged any genuine status/network/
+    // parse failure.
+    if (entry && typeof entry.price === "number") {
+      const [low, high] = entry.range?.split("-").map(Number) ?? [];
+      const employees =
+        typeof entry.fullTimeEmployees === "string"
+          ? Number(entry.fullTimeEmployees)
+          : (entry.fullTimeEmployees ?? null);
+      return {
+        name: entry.companyName || fmpSymbol,
+        price: entry.price,
+        changePercent: Number(entry.changePercentage) || 0,
+        marketCap: Number(entry.marketCap) || 0,
+        currency: entry.currency === "TRY" ? "TRY" : "USD",
+        yearLow: Number.isFinite(low) ? low : null,
+        yearHigh: Number.isFinite(high) ? high : null,
+        volume: typeof entry.volume === "number" ? entry.volume : null,
+        description: entry.description || null,
+        sector: entry.sector || null,
+        industry: entry.industry || null,
+        country: entry.country || null,
+        exchange: entry.exchange || null,
+        website: entry.website || null,
+        employees: typeof employees === "number" && Number.isFinite(employees) ? employees : null,
+      };
     }
-  } catch {
-    // Falls through to the quote endpoint below.
   }
 
-  try {
-    const quoteUrl = `https://financialmodelingprep.com/stable/quote?symbol=${encodeURIComponent(fmpSymbol)}&apikey=${serverEnv.VITE_FMP_API_KEY}`;
-    const quoteRes = await fetch(quoteUrl, {
-      signal: AbortSignal.timeout(5000),
-      next: { revalidate: FMP_REVALIDATE_SECONDS },
+  const quoteUrl = `https://financialmodelingprep.com/stable/quote?symbol=${encodeURIComponent(fmpSymbol)}&apikey=${serverEnv.VITE_FMP_API_KEY}`;
+  const quoteData = await fetchFmpJson<FmpDetailQuoteEntry[]>(quoteUrl, {
+    endpointFamily: "quote",
+    symbol: fmpSymbol,
+    timeoutMs: 5000,
+  });
+  if (!quoteData) return null;
+  const entry = Array.isArray(quoteData) ? quoteData[0] : null;
+  if (!entry || typeof entry.price !== "number") {
+    logProviderFallback({
+      provider: "fmp",
+      endpointFamily: "quote",
+      category: "empty-response",
+      symbol: fmpSymbol,
     });
-    trackFmpCall();
-    if (!quoteRes.ok) return null;
-    const data = (await quoteRes.json()) as FmpDetailQuoteEntry[];
-    const entry = Array.isArray(data) ? data[0] : null;
-    if (!entry || typeof entry.price !== "number") return null;
-
-    return {
-      name: entry.name || fmpSymbol,
-      price: entry.price,
-      changePercent: Number(entry.changePercentage) || 0,
-      marketCap: Number(entry.marketCap) || 0,
-      currency: currencyForCategory(category),
-      yearLow: typeof entry.yearLow === "number" ? entry.yearLow : null,
-      yearHigh: typeof entry.yearHigh === "number" ? entry.yearHigh : null,
-      ...EMPTY_PROFILE_FIELDS,
-      volume: typeof entry.volume === "number" ? entry.volume : null,
-    };
-  } catch {
     return null;
   }
+
+  return {
+    name: entry.name || fmpSymbol,
+    price: entry.price,
+    changePercent: Number(entry.changePercentage) || 0,
+    marketCap: Number(entry.marketCap) || 0,
+    currency: currencyForCategory(category),
+    yearLow: typeof entry.yearLow === "number" ? entry.yearLow : null,
+    yearHigh: typeof entry.yearHigh === "number" ? entry.yearHigh : null,
+    ...EMPTY_PROFILE_FIELDS,
+    volume: typeof entry.volume === "number" ? entry.volume : null,
+  };
 }
 
 type AssetRatios = {
@@ -1073,20 +1135,14 @@ async function getAssetRatios(fmpSymbol: string): Promise<AssetRatios> {
   if (!serverEnv.VITE_FMP_API_KEY) return EMPTY_RATIOS;
 
   const [ratiosResult, growthResult] = await Promise.allSettled([
-    fetch(
+    fetchFmpJson<Record<string, unknown>>(
       `https://financialmodelingprep.com/stable/ratios-ttm?symbol=${encodeURIComponent(fmpSymbol)}&apikey=${serverEnv.VITE_FMP_API_KEY}`,
-      { signal: AbortSignal.timeout(5000), next: { revalidate: FMP_REVALIDATE_SECONDS } },
-    ).then((response) => {
-      trackFmpCall();
-      return response.ok ? response.json() : null;
-    }),
-    fetch(
+      { endpointFamily: "ratios", symbol: fmpSymbol, timeoutMs: 5000 },
+    ),
+    fetchFmpJson<Record<string, unknown>[]>(
       `https://financialmodelingprep.com/stable/financial-growth?symbol=${encodeURIComponent(fmpSymbol)}&limit=1&apikey=${serverEnv.VITE_FMP_API_KEY}`,
-      { signal: AbortSignal.timeout(5000), next: { revalidate: FMP_REVALIDATE_SECONDS } },
-    ).then((response) => {
-      trackFmpCall();
-      return response.ok ? response.json() : null;
-    }),
+      { endpointFamily: "growth", symbol: fmpSymbol, timeoutMs: 5000 },
+    ),
   ]);
 
   const ratios =
@@ -1159,20 +1215,14 @@ async function getAssetFinancials(fmpSymbol: string): Promise<AssetFinancials> {
   if (!serverEnv.VITE_FMP_API_KEY) return EMPTY_FINANCIALS;
 
   const [incomeResult, cashFlowResult] = await Promise.allSettled([
-    fetch(
+    fetchFmpJson<AssetFinancialsResponse[]>(
       `https://financialmodelingprep.com/stable/income-statement?symbol=${encodeURIComponent(fmpSymbol)}&limit=1&apikey=${serverEnv.VITE_FMP_API_KEY}`,
-      { signal: AbortSignal.timeout(5000), next: { revalidate: FMP_REVALIDATE_SECONDS } },
-    ).then((response) => {
-      trackFmpCall();
-      return response.ok ? response.json() : null;
-    }),
-    fetch(
+      { endpointFamily: "income-statement", symbol: fmpSymbol, timeoutMs: 5000 },
+    ),
+    fetchFmpJson<AssetCashFlowResponse[]>(
       `https://financialmodelingprep.com/stable/cash-flow-statement?symbol=${encodeURIComponent(fmpSymbol)}&limit=1&apikey=${serverEnv.VITE_FMP_API_KEY}`,
-      { signal: AbortSignal.timeout(5000), next: { revalidate: FMP_REVALIDATE_SECONDS } },
-    ).then((response) => {
-      trackFmpCall();
-      return response.ok ? response.json() : null;
-    }),
+      { endpointFamily: "cash-flow", symbol: fmpSymbol, timeoutMs: 5000 },
+    ),
   ]);
 
   const incomeData = incomeResult.status === "fulfilled" ? incomeResult.value : null;
@@ -1202,31 +1252,34 @@ async function getAssetFinancials(fmpSymbol: string): Promise<AssetFinancials> {
  */
 async function getHistoricalPrices(fmpSymbol: string): Promise<AssetChartPoint[]> {
   if (!serverEnv.VITE_FMP_API_KEY) return [];
-  try {
-    const url = `https://financialmodelingprep.com/stable/historical-price-eod/light?symbol=${encodeURIComponent(fmpSymbol)}&apikey=${serverEnv.VITE_FMP_API_KEY}`;
-    const response = await fetch(url, {
-      signal: AbortSignal.timeout(6000),
-      next: { revalidate: FMP_REVALIDATE_SECONDS },
+  const url = `https://financialmodelingprep.com/stable/historical-price-eod/light?symbol=${encodeURIComponent(fmpSymbol)}&apikey=${serverEnv.VITE_FMP_API_KEY}`;
+  const data = await fetchFmpJson<{ date: string; price: number }[]>(url, {
+    endpointFamily: "historical-price",
+    symbol: fmpSymbol,
+    timeoutMs: 6000,
+  });
+  if (!data) return [];
+  if (!Array.isArray(data)) {
+    logProviderFallback({
+      provider: "fmp",
+      endpointFamily: "historical-price",
+      category: "empty-response",
+      symbol: fmpSymbol,
     });
-    trackFmpCall();
-    if (!response.ok) return [];
-    const data = (await response.json()) as { date: string; price: number }[];
-    if (!Array.isArray(data)) return [];
-    // FMP returns the full history (years of daily bars), newest-first.
-    // ~5 years of trading days — the same single call already returns this
-    // much history, so keeping more of it (was 180) costs zero extra FMP
-    // requests; the client-side timeframe selector (1W/1M/.../5Y) just
-    // slices this one array, never re-fetches. Oldest-first for the chart
-    // (left-to-right).
-    const CHART_WINDOW_DAYS = 1300;
-    return data
-      .filter((entry) => typeof entry.price === "number" && typeof entry.date === "string")
-      .slice(0, CHART_WINDOW_DAYS)
-      .map((entry) => ({ date: entry.date, price: entry.price }))
-      .reverse();
-  } catch {
     return [];
   }
+  // FMP returns the full history (years of daily bars), newest-first.
+  // ~5 years of trading days — the same single call already returns this
+  // much history, so keeping more of it (was 180) costs zero extra FMP
+  // requests; the client-side timeframe selector (1W/1M/.../5Y) just
+  // slices this one array, never re-fetches. Oldest-first for the chart
+  // (left-to-right).
+  const CHART_WINDOW_DAYS = 1300;
+  return data
+    .filter((entry) => typeof entry.price === "number" && typeof entry.date === "string")
+    .slice(0, CHART_WINDOW_DAYS)
+    .map((entry) => ({ date: entry.date, price: entry.price }))
+    .reverse();
 }
 
 /**
