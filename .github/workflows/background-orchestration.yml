@@ -1,27 +1,36 @@
 name: Background Orchestration Trigger
 
-# Wakes the production background orchestration pipeline on a schedule by
-# calling POST /api/internal/orchestration/run — a bounded, idempotent,
+# Wakes the production background orchestration pipeline by calling
+# POST /api/internal/orchestration/run — a bounded, idempotent,
 # secret-authenticated endpoint (src/features/background-orchestration/
 # trigger.ts) that processes whatever is already due in orchestration_jobs.
 # This workflow owns WHEN to wake the endpoint; it contains zero business
 # logic, no repository checkout, and no user/job targeting of any kind —
 # the endpoint itself accepts no body/query parameters.
+#
+# The `on.schedule` trigger that used to live here (`*/5 * * * *`, then
+# `3-58/5 * * * *`) is REMOVED as of migration
+# supabase/migrations/20260810020000_orchestration_pg_cron_scheduler.sql:
+# across two different cron expressions and many hours, GitHub Actions
+# never once produced an automatic schedule-triggered run in this
+# repository, even though every checkable piece of config (YAML structure,
+# secret, permissions, default branch, Actions enablement) was confirmed
+# correct and GitHub's own status page showed Actions fully operational —
+# manual `workflow_dispatch` runs always passed, scheduled runs never
+# fired. Rather than keep tweaking cron syntax against an unreachable root
+# cause, the recurring trigger now lives in pg_cron on the already-linked
+# Supabase project (same POST + x-orchestration-secret contract, called via
+# pg_net — see the migration for the full rationale). This workflow is kept
+# ONLY for manual/emergency invocation now.
+#
+# IMPORTANT: do not re-add a `schedule:` trigger here while the pg_cron job
+# ('orchestration-trigger') is active — running both at once would double
+# the trigger rate. If pg_cron is ever disabled, restoring `schedule:` here
+# is the documented fallback (see the activation plan in that migration's
+# accompanying phase report).
 
 on:
-  schedule:
-    # Every 5 minutes, offset 3 minutes past each boundary (:03, :08, :13,
-    # ... :58) rather than the exact round-number boundary (:00, :05,
-    # :10, ...). GitHub's own docs note scheduled-workflow delay risk is
-    # highest at exact round-number timestamps, since that's when trigger
-    # volume peaks across every repository on the platform simultaneously.
-    # Same effective 5-minute cadence — matches GitHub Actions' own
-    # reliability floor for scheduled workflows, comfortably exceeds the
-    # app's 2-minute lease duration, and aligns with the retry backoff's
-    # 5-minute base delay. Operational tuning, not a locked constant —
-    # adjust freely.
-    - cron: "3-58/5 * * * *"
-  # Manual/emergency invocation — deliberately zero inputs, so this can
+  # Manual/emergency invocation only — deliberately zero inputs, so this can
   # never be used to target a specific user or pass an arbitrary payload;
   # it always means exactly what a scheduled tick means.
   workflow_dispatch: {}
