@@ -157,3 +157,26 @@ export async function getBackgroundIntelligenceForUser(
     return UNAVAILABLE_BACKGROUND_INTELLIGENCE;
   }
 }
+
+/**
+ * Whether `actions.ts` should advance the "since last visit" watermark
+ * after this read. Only a genuinely calm result (read succeeded AND zero
+ * While-You-Were-Away items) is safe to acknowledge.
+ *
+ * Root cause this closes: the watermark previously advanced on EVERY
+ * successful read, including ones that DID surface findings. Since nothing
+ * confirms a given server response was actually the one a user's screen
+ * rendered (a duplicate request, a prefetch, a lost network response, or
+ * simply a second near-simultaneous read all advance the same column), a
+ * read that surfaced real findings could have its own findings permanently
+ * hidden by advancing past them before the user ever saw them — a later,
+ * genuinely calm read (nothing left to show) is what finally consumes them.
+ * This also makes repeated reads over unchanged data idempotent: a
+ * non-empty result never mutates state, so an identical follow-up read
+ * reproduces the exact same items rather than silently losing them.
+ * Matches the existing `!result.unavailable` rule exactly when
+ * `whileYouWereAway` is empty; strictly more conservative otherwise.
+ */
+export function shouldAdvanceWatermark(result: BackgroundIntelligenceForDashboard): boolean {
+  return !result.unavailable && result.whileYouWereAway.length === 0;
+}

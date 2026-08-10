@@ -1,7 +1,10 @@
 "use server";
 
 import { resolveSession } from "@/lib/session";
-import { getBackgroundIntelligenceForUser } from "@/features/background-intelligence/service";
+import {
+  getBackgroundIntelligenceForUser,
+  shouldAdvanceWatermark,
+} from "@/features/background-intelligence/service";
 import {
   EMPTY_BACKGROUND_INTELLIGENCE,
   type BackgroundIntelligenceForDashboard,
@@ -16,12 +19,14 @@ import {
  *
  * Also owns the "since last visit" watermark
  * (`user_settings.background_intelligence_last_seen_at`): read BEFORE the
- * fetch (so `service.ts` can compare against it), advanced to "now" AFTER
- * a successful, non-`unavailable` fetch — never before, and never on a
- * failed/unavailable read, so a transient outage can't silently mark real
- * content as already-seen. Dev-preview has no durable per-user row to
- * write to, so it always reads/writes a null watermark (harmless — preview
- * data is never real background history anyway).
+ * fetch (so `service.ts` can compare against it), advanced to "now" only
+ * when `shouldAdvanceWatermark()` says this read was genuinely calm (see
+ * its doc comment — a read that surfaced findings never self-acknowledges,
+ * since nothing confirms its response actually reached the user's screen).
+ * Never advances on a failed/unavailable read, so a transient outage can't
+ * silently mark real content as already-seen. Dev-preview has no durable
+ * per-user row to write to, so it always reads/writes a null watermark
+ * (harmless — preview data is never real background history anyway).
  */
 export async function getBackgroundIntelligenceAction(): Promise<BackgroundIntelligenceForDashboard> {
   const { user, isPreview, supabase } = await resolveSession();
@@ -37,7 +42,7 @@ export async function getBackgroundIntelligenceAction(): Promise<BackgroundIntel
 
   const result = await getBackgroundIntelligenceForUser(user.id, lastSeenWatermark);
 
-  if (!result.unavailable) {
+  if (shouldAdvanceWatermark(result)) {
     await supabase
       .from("user_settings")
       .upsert(

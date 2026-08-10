@@ -1,8 +1,14 @@
 import { describe, expect, it, vi } from "vitest";
 import { createInMemorySignalRepository } from "@/features/signal-engine/in-memory-repository";
 import { createInMemoryRadarRepository } from "@/features/radar-engine/in-memory-repository";
-import { getBackgroundIntelligenceForUser } from "@/features/background-intelligence/service";
-import { EMPTY_BACKGROUND_INTELLIGENCE } from "@/features/background-intelligence/types";
+import {
+  getBackgroundIntelligenceForUser,
+  shouldAdvanceWatermark,
+} from "@/features/background-intelligence/service";
+import {
+  EMPTY_BACKGROUND_INTELLIGENCE,
+  UNAVAILABLE_BACKGROUND_INTELLIGENCE,
+} from "@/features/background-intelligence/types";
 import {
   buildRadarSituationRecordFixture,
   buildSignalRecordFixture,
@@ -381,5 +387,82 @@ describe("getBackgroundIntelligenceForUser — monitoringStatus wiring", () => {
 
     expect(result.whileYouWereAway).toEqual([]);
     expect(result.monitoringStatus.hasReliableFindings).toBe(false);
+  });
+});
+
+/**
+ * Root cause fix (production controlled-user verification): the watermark
+ * previously advanced on EVERY successful read, including ones that DID
+ * surface findings — so a read whose response never actually reached the
+ * user's screen (duplicate request, prefetch, lost network response) could
+ * permanently hide real findings from every later visit. Only a genuinely
+ * calm read (nothing left to show) is safe to acknowledge.
+ */
+describe("shouldAdvanceWatermark", () => {
+  it("(#3) a genuinely calm, available read is safe to advance", () => {
+    expect(shouldAdvanceWatermark(EMPTY_BACKGROUND_INTELLIGENCE)).toBe(true);
+  });
+
+  it("(#3) a read that surfaced whileYouWereAway findings must NOT self-acknowledge", async () => {
+    const critical = buildSignalRecordFixture({
+      relevance: {
+        tier: "HOLDING",
+        positionWeightPercent: 30,
+        portfolioConcentrationFlag: true,
+        assetConcentrationFlag: true,
+        reasons: [],
+      },
+    });
+    const { signalRepository, radarRepository } = await seedRepos({ signals: [critical] });
+    const result = await getBackgroundIntelligenceForUser(USER_A, null, {
+      signalRepository,
+      radarRepository,
+    });
+    expect(result.whileYouWereAway).toHaveLength(1);
+    expect(shouldAdvanceWatermark(result)).toBe(false);
+  });
+
+  it("never advances on an unavailable read, regardless of content", () => {
+    expect(shouldAdvanceWatermark(UNAVAILABLE_BACKGROUND_INTELLIGENCE)).toBe(false);
+  });
+
+  it("(#4) filtered/background-only items alone (nothing reaches whileYouWereAway) still allow the watermark to advance", async () => {
+    const resolved = buildRadarSituationRecordFixture({ lifecycle: "RESOLVED" });
+    const { signalRepository, radarRepository } = await seedRepos({ situations: [resolved] });
+    const result = await getBackgroundIntelligenceForUser(USER_A, null, {
+      signalRepository,
+      radarRepository,
+    });
+    expect(result.whileYouWereAway).toEqual([]);
+    expect(shouldAdvanceWatermark(result)).toBe(true);
+  });
+
+  it("(#5) idempotency: since a non-empty read never mutates the watermark, an identical follow-up read reproduces the same item instead of losing it", async () => {
+    const critical = buildSignalRecordFixture({
+      relevance: {
+        tier: "HOLDING",
+        positionWeightPercent: 30,
+        portfolioConcentrationFlag: true,
+        assetConcentrationFlag: true,
+        reasons: [],
+      },
+    });
+    const { signalRepository, radarRepository } = await seedRepos({ signals: [critical] });
+
+    const firstRead = await getBackgroundIntelligenceForUser(USER_A, "2026-08-10T11:00:00.000Z", {
+      signalRepository,
+      radarRepository,
+    });
+    expect(firstRead.whileYouWereAway).toHaveLength(1);
+    expect(shouldAdvanceWatermark(firstRead)).toBe(false);
+
+    // Simulates a duplicate/retried read arriving with the SAME
+    // (correctly un-advanced) watermark — the finding must still be there.
+    const secondRead = await getBackgroundIntelligenceForUser(USER_A, "2026-08-10T11:00:00.000Z", {
+      signalRepository,
+      radarRepository,
+    });
+    expect(secondRead.whileYouWereAway).toHaveLength(1);
+    expect(secondRead.whileYouWereAway[0].id).toBe(firstRead.whileYouWereAway[0].id);
   });
 });
