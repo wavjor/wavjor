@@ -2,7 +2,7 @@ import "server-only";
 import { serverEnv } from "@/lib/env.server";
 import { formatRelativeTime } from "@/lib/utils";
 import { mockAssets } from "@/lib/mock-assets-data";
-import { fetchFmpJson } from "@/lib/market-data";
+import { fetchFmpJson, resolveCategory, toFmpSymbol } from "@/lib/market-data";
 import { logProviderFallback } from "@/lib/provider-diagnostics";
 
 export type NewsItem = {
@@ -28,23 +28,37 @@ export type NewsItem = {
 };
 
 /**
- * CONFIRMED LIVE (2026-07-31, against this project's actual FMP key): every
- * news endpoint on FMP's current "stable" API — `news/stock-latest`,
- * `news/general-latest`, `news/crypto-latest` — returns 402 "Restricted
- * Endpoint... not available under your current subscription"; the legacy
- * `/v3/stock_news` returns 403 "Legacy Endpoint... no longer supported".
- * Unlike the *partial* 402s documented in `market-data.ts` (some ETFs, BIST,
- * USDTRY), this is a full category block — every real fetch below will fail
- * and fall through to the mock pool until the FMP plan is upgraded. Kept as
- * real integration code anyway (same tradeoff as this file's sibling) so it
- * activates with zero code changes the moment access is granted.
+ * News access was plan-restricted (402) on every endpoint prior to the FMP
+ * Starter upgrade. Production's `general-latest`/`stock-latest` feeds were
+ * separately confirmed live post-upgrade (2026-08-11) — but also confirmed,
+ * in that same check, to NOT filter by symbol despite accepting a `symbols`
+ * param (AAPL/MSFT/BTC/GOOGL all returned the identical unrelated article
+ * set from `stock-latest`). That is the bug this routing fixes.
+ *
+ * ROUTING FIX (2026-08-11): per FMP's own docs, the correctly-targeted
+ * search endpoints are `news/stock`, `news/crypto`, `news/forex` (see
+ * `symbolTargetedNewsUrl`) — `-latest` variants stay reserved for
+ * `getLatestNews()`'s genuinely general, non-symbol-attributed feed only.
+ * UNCONFIRMED against production at implementation time: whether the
+ * current Starter tier actually includes these targeted search endpoints —
+ * the local dev key (`.env.local`, a separate, lower/unverified tier from
+ * production's Vercel-configured key) 402s on ALL news endpoints including
+ * the already-production-confirmed `general-latest`, so it could not be
+ * used to validate this locally; production itself was not queried with
+ * this change (no push performed this phase). If the targeted endpoints
+ * also 402 on production's actual tier, this code fails closed to the mock
+ * pool exactly as before — never silently reverts to the unfiltered,
+ * cross-symbol-contaminated `-latest` behavior. Even when a targeted
+ * endpoint IS reachable, `filterRelevantEntries` still independently
+ * verifies every article before it's treated as symbol-specific evidence —
+ * never trust a targeted endpoint's own filtering blindly.
  *
  * The request/response field names below (`title`/`site`/`text`/`url`/
- * `image`/`publishedDate`/`symbol`) are FMP's documented news schema, but
- * — unlike every other shape in `market-data.ts` — could NOT be confirmed
- * against a live 200 response (the endpoint is blocked). Treat as
- * best-effort, not verified, until this plan gains access and the actual
- * response shape can be checked.
+ * `image`/`publishedDate`/`symbol`) are FMP's documented, shared news
+ * article schema, confirmed live for the `-latest` family; `news/stock`/
+ * `news/crypto`/`news/forex` are assumed to share the same schema (FMP's
+ * own convention across its news product family) but have not been
+ * confirmed against a live response of their own.
  */
 type FmpNewsEntry = {
   symbol?: string;
@@ -69,10 +83,29 @@ function mapFmpEntry(entry: FmpNewsEntry, fallbackSymbols: string[]): NewsItem {
   };
 }
 
-async function fetchFmpNews(url: string, symbol?: string): Promise<FmpNewsEntry[] | null> {
+/**
+ * The relevance guard (Trust & Activity UX follow-up): even from a
+ * symbol-targeted endpoint, only accept articles FMP itself attributes to
+ * the exact requested symbol — never presented as symbol-specific evidence
+ * otherwise. `expectedSymbol` is the FMP-formatted identifier the request
+ * was made with (e.g. `"AAPL"`, `"BTCUSD"`), matched case-insensitively
+ * against the article's own `symbol` field. An article with no `symbol` at
+ * all (can legitimately happen on a targeted endpoint too) is rejected,
+ * never assumed relevant.
+ */
+function filterRelevantEntries(entries: FmpNewsEntry[], expectedSymbol: string): FmpNewsEntry[] {
+  const expected = expectedSymbol.toUpperCase();
+  return entries.filter((entry) => entry.symbol?.toUpperCase() === expected);
+}
+
+async function fetchFmpNews(
+  url: string,
+  symbol?: string,
+  endpointFamily = "news",
+): Promise<FmpNewsEntry[] | null> {
   if (!serverEnv.VITE_FMP_API_KEY) return null;
   const data = await fetchFmpJson<FmpNewsEntry[]>(url, {
-    endpointFamily: "news",
+    endpointFamily,
     symbol,
     timeoutMs: 6000,
   });
@@ -80,7 +113,7 @@ async function fetchFmpNews(url: string, symbol?: string): Promise<FmpNewsEntry[
   if (!Array.isArray(data)) {
     logProviderFallback({
       provider: "fmp",
-      endpointFamily: "news",
+      endpointFamily,
       category: "empty-response",
       symbol,
     });
@@ -138,7 +171,33 @@ export async function getLatestNews(limit = 10): Promise<NewsItem[]> {
 const SYMBOL_CACHE_TTL_MS = 300_000;
 const symbolCache = new Map<string, { data: NewsItem[]; expiresAt: number }>();
 
-/** Powers Asset Detail's "Related news" panel. */
+/**
+ * The one place a symbol-targeted news URL is built — routes to FMP's
+ * actually-targeted search endpoints (`news/stock`, `news/crypto`), never
+ * the `-latest` feeds (see `FmpNewsEntry`'s doc comment for why). Reuses
+ * `resolveCategory`/`toFmpSymbol` verbatim — the exact same asset-class
+ * determination and symbol normalization `lib/market-data.ts` already uses
+ * for quotes/historical prices, never a second classification.
+ */
+function symbolTargetedNewsUrl(
+  fmpSymbol: string,
+  category: ReturnType<typeof resolveCategory>,
+  limit: number,
+): { url: string; endpointFamily: string } {
+  const path = category === "crypto" ? "crypto" : "stock";
+  return {
+    url: `https://financialmodelingprep.com/stable/news/${path}?symbols=${encodeURIComponent(fmpSymbol)}&limit=${limit}&apikey=${serverEnv.VITE_FMP_API_KEY}`,
+    endpointFamily: `news-${path}`,
+  };
+}
+
+/**
+ * Powers Asset Detail's "Related news" panel. Mock fallback only ever
+ * fires on a genuine provider failure (`entries === null`) — a successful
+ * fetch that simply has no article FMP attributes to this symbol returns
+ * an honest empty list, never mock and never an unrelated article
+ * relabeled as relevant.
+ */
 export async function getNewsForSymbol(symbol: string, limit = 6): Promise<NewsItem[]> {
   const normalized = symbol.trim().toUpperCase();
   if (!normalized) return [];
@@ -149,14 +208,44 @@ export async function getNewsForSymbol(symbol: string, limit = 6): Promise<NewsI
     return cached.data.slice(0, limit);
   }
 
-  const url = `https://financialmodelingprep.com/stable/news/stock-latest?symbols=${encodeURIComponent(normalized)}&limit=${limit}&apikey=${serverEnv.VITE_FMP_API_KEY}`;
-  const entries = await fetchFmpNews(url, normalized);
-  const data = entries
-    ? entries.map((entry) => mapFmpEntry(entry, [normalized]))
-    : getMockNewsForSymbol(normalized, limit);
+  const category = resolveCategory(normalized);
+  const fmpSymbol = toFmpSymbol(normalized, category);
+  const { url, endpointFamily } = symbolTargetedNewsUrl(fmpSymbol, category, limit);
+  const entries = await fetchFmpNews(url, normalized, endpointFamily);
+
+  const data =
+    entries === null
+      ? getMockNewsForSymbol(normalized, limit)
+      : filterRelevantEntries(entries, fmpSymbol).map((entry) => mapFmpEntry(entry, [normalized]));
 
   symbolCache.set(normalized, { data, expiresAt: now + SYMBOL_CACHE_TTL_MS });
   return data;
+}
+
+/**
+ * Standalone — deliberately NOT wired into `getNewsForSymbol`'s dispatch.
+ * Wavjor has no internal forex asset representation today (no
+ * `AssetCategory` value, no portfolio/watchlist forex holdings — see
+ * `toFmpSymbol`'s own doc comment), so there is no existing internal
+ * symbol to normalize FROM the way `resolveCategory`/`toFmpSymbol` do for
+ * every other asset class. `pair` must already be in FMP's own format
+ * (e.g. `"EURUSD"`). Exists so the endpoint is real, tested, and ready the
+ * moment a future phase adds real forex asset tracking — not speculative
+ * dead code, just not yet a caller. No mock pool exists for forex
+ * (`mockAssets` doesn't model it), so a provider failure here returns an
+ * honest empty list rather than fabricating a fallback pool that was
+ * never built.
+ */
+export async function getForexNews(pair: string, limit = 6): Promise<NewsItem[]> {
+  const normalized = pair.trim().toUpperCase();
+  if (!normalized) return [];
+
+  const url = `https://financialmodelingprep.com/stable/news/forex?symbols=${encodeURIComponent(normalized)}&limit=${limit}&apikey=${serverEnv.VITE_FMP_API_KEY}`;
+  const entries = await fetchFmpNews(url, normalized, "news-forex");
+  if (entries === null) return [];
+  return filterRelevantEntries(entries, normalized).map((entry) =>
+    mapFmpEntry(entry, [normalized]),
+  );
 }
 
 const SEARCH_CACHE_TTL_MS = 60_000;

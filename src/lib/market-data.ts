@@ -84,7 +84,8 @@ const KNOWN_CRYPTO_NAMES: Record<string, string> = {
 };
 const KNOWN_CRYPTO_SYMBOLS = new Set(Object.keys(KNOWN_CRYPTO_NAMES));
 
-function resolveCategory(symbol: string): AssetCategory {
+/** Exported so other server-only modules (e.g. `news-data.ts`'s symbol-specific news routing) reuse the SAME asset-class determination — never a second, parallel classification. */
+export function resolveCategory(symbol: string): AssetCategory {
   const known = ASSET_INDEX.get(symbol)?.category;
   if (known) return known;
   if (KNOWN_CRYPTO_SYMBOLS.has(symbol.toUpperCase())) return "crypto";
@@ -151,7 +152,8 @@ const cache = new Map<string, { quote: MarketQuote; expiresAt: number }>();
  * (e.g. "USDTRY") aren't in `ASSET_INDEX`, so they fall through to the
  * default case and pass through unchanged — already FMP's own convention.
  */
-function toFmpSymbol(symbol: string, category: AssetCategory): string {
+/** Exported so other server-only modules (e.g. `news-data.ts`'s symbol-specific news routing) reuse the SAME symbol normalization — never a one-off re-derivation (this is exactly where the existing crypto `${symbol}USD` normalization already lives). */
+export function toFmpSymbol(symbol: string, category: AssetCategory): string {
   switch (category) {
     case "crypto":
       return `${symbol}USD`;

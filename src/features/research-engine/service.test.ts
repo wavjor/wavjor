@@ -55,7 +55,7 @@ describe("runRealResearch (Phase 2B end-to-end)", () => {
           ],
         } as Response;
       }
-      if (href.includes("/stable/news/stock-latest")) {
+      if (href.includes("/stable/news/stock") && !href.includes("stock-latest")) {
         return {
           ok: true,
           json: async () => [

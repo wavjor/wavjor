@@ -3,12 +3,17 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 /**
  * `news-data.ts` reuses `market-data.ts`'s `fetchFmpJson()` (already
  * exhaustively tested in `market-data.test.ts` for every failure category)
- * — this file only needs to confirm the wiring is correct: the right
- * `endpointFamily`/`symbol` reach the shared diagnostic, and the existing
- * mock-news fallback behavior (the confirmed real production case — FMP's
- * news endpoints 402 on this plan) is unchanged.
+ * — this file confirms (1) the wiring to that shared fetch/diagnostic layer
+ * is correct, and (2) the symbol-specific news routing fix: targeted
+ * requests hit the correct per-asset-class FMP endpoint
+ * (`news/stock`/`news/crypto`/`news/forex`, never the unfiltered `-latest`
+ * feeds), normalize the symbol the same way `market-data.ts` does for
+ * quotes, and reject any returned article FMP itself doesn't attribute to
+ * the requested symbol — so two different symbols can never surface the
+ * same unrelated article set, and a provider failure still fails closed to
+ * the honest mock pool while a real-but-empty result stays honestly empty.
  */
-describe("news-data.ts provider fallback observability", () => {
+describe("news-data.ts", () => {
   const originalEnv = { ...process.env };
   let consoleErrorSpy: ReturnType<typeof vi.spyOn>;
 
@@ -30,73 +35,263 @@ describe("news-data.ts provider fallback observability", () => {
       .map((call: unknown[]) => call[1]);
   }
 
-  it("402 (the confirmed real production case for FMP news) logs plan-restricted with the requested symbol and still returns the mock news fallback unchanged", async () => {
-    global.fetch = vi.fn(async () => ({ ok: false, status: 402 })) as unknown as typeof fetch;
-    const { getNewsForSymbol } = await import("@/lib/news-data");
+  function fmpArticle(overrides: Partial<Record<string, unknown>> = {}) {
+    return {
+      symbol: "AAPL",
+      publishedDate: "2026-08-10T12:00:00.000Z",
+      title: "Real headline",
+      site: "Reuters",
+      url: "https://example.com/real-article",
+      ...overrides,
+    };
+  }
 
-    const items = await getNewsForSymbol("AAPL", 5);
+  describe("provider fallback observability", () => {
+    it("402 (plan-restricted) on the targeted stock endpoint logs plan-restricted with the requested symbol and still returns the mock news fallback unchanged", async () => {
+      global.fetch = vi.fn(async () => ({ ok: false, status: 402 })) as unknown as typeof fetch;
+      const { getNewsForSymbol } = await import("@/lib/news-data");
 
-    expect(fallbackLogEntries()).toEqual([
-      expect.objectContaining({
-        provider: "fmp",
-        endpointFamily: "news",
-        category: "plan-restricted",
-        status: 402,
-        symbol: "AAPL",
-      }),
-    ]);
-    expect(items.every((item) => item.isMock)).toBe(true);
+      const items = await getNewsForSymbol("AAPL", 5);
+
+      expect(fallbackLogEntries()).toEqual([
+        expect.objectContaining({
+          provider: "fmp",
+          endpointFamily: "news-stock",
+          category: "plan-restricted",
+          status: 402,
+          symbol: "AAPL",
+        }),
+      ]);
+      expect(items.every((item) => item.isMock)).toBe(true);
+    });
+
+    it("401 classifies as auth for the targeted news path too", async () => {
+      global.fetch = vi.fn(async () => ({ ok: false, status: 401 })) as unknown as typeof fetch;
+      const { getNewsForSymbol } = await import("@/lib/news-data");
+
+      await getNewsForSymbol("MSFT", 5);
+
+      expect(fallbackLogEntries()).toEqual([
+        expect.objectContaining({
+          category: "auth",
+          status: 401,
+          symbol: "MSFT",
+          endpointFamily: "news-stock",
+        }),
+      ]);
+    });
+
+    it("a timeout on the general-latest (no-symbol) news fetch logs with a null symbol, never a fabricated one", async () => {
+      global.fetch = vi.fn(async () => {
+        throw new DOMException("The operation timed out.", "TimeoutError");
+      }) as unknown as typeof fetch;
+      const { getLatestNews } = await import("@/lib/news-data");
+
+      const items = await getLatestNews(5);
+
+      expect(fallbackLogEntries()).toEqual([
+        expect.objectContaining({ category: "timeout", symbol: null, endpointFamily: "news" }),
+      ]);
+      expect(items.every((item) => item.isMock)).toBe(true);
+    });
+
+    it("the API key is never present in any logged diagnostic", async () => {
+      global.fetch = vi.fn(async () => ({ ok: false, status: 402 })) as unknown as typeof fetch;
+      const { getNewsForSymbol } = await import("@/lib/news-data");
+
+      await getNewsForSymbol("AAPL", 5);
+
+      const serialized = JSON.stringify(consoleErrorSpy.mock.calls);
+      expect(serialized).not.toContain("test-fmp-key-should-never-be-logged");
+      expect(serialized).not.toMatch(/apikey/i);
+    });
   });
 
-  it("401 classifies as auth for the news path too", async () => {
-    global.fetch = vi.fn(async () => ({ ok: false, status: 401 })) as unknown as typeof fetch;
-    const { getNewsForSymbol } = await import("@/lib/news-data");
+  describe("endpoint routing", () => {
+    it("(1) an equity symbol (AAPL) is routed to the stock-targeted endpoint, never the unfiltered -latest feed", async () => {
+      const fetchMock = vi.fn(async (_url: string) => ({
+        ok: true,
+        status: 200,
+        json: async () => [fmpArticle({ symbol: "AAPL" })],
+      }));
+      global.fetch = fetchMock as unknown as typeof fetch;
+      const { getNewsForSymbol } = await import("@/lib/news-data");
 
-    await getNewsForSymbol("MSFT", 5);
+      await getNewsForSymbol("AAPL", 5);
 
-    expect(fallbackLogEntries()).toEqual([
-      expect.objectContaining({ category: "auth", status: 401, symbol: "MSFT" }),
-    ]);
+      const requestedUrl = fetchMock.mock.calls[0][0] as string;
+      expect(requestedUrl).toContain("/stable/news/stock?");
+      expect(requestedUrl).toContain("symbols=AAPL");
+      expect(requestedUrl).not.toContain("stock-latest");
+    });
+
+    it("(2) a crypto symbol (BTC) is routed to the crypto-targeted endpoint, never the stock endpoint", async () => {
+      const fetchMock = vi.fn(async (_url: string) => ({
+        ok: true,
+        status: 200,
+        json: async () => [fmpArticle({ symbol: "BTCUSD" })],
+      }));
+      global.fetch = fetchMock as unknown as typeof fetch;
+      const { getNewsForSymbol } = await import("@/lib/news-data");
+
+      await getNewsForSymbol("BTC", 5);
+
+      const requestedUrl = fetchMock.mock.calls[0][0] as string;
+      expect(requestedUrl).toContain("/stable/news/crypto?");
+      expect(requestedUrl).not.toContain("/stable/news/stock?");
+    });
+
+    it("(3) getForexNews routes to the forex-targeted endpoint", async () => {
+      const fetchMock = vi.fn(async (_url: string) => ({
+        ok: true,
+        status: 200,
+        json: async () => [fmpArticle({ symbol: "EURUSD" })],
+      }));
+      global.fetch = fetchMock as unknown as typeof fetch;
+      const { getForexNews } = await import("@/lib/news-data");
+
+      await getForexNews("EURUSD", 5);
+
+      const requestedUrl = fetchMock.mock.calls[0][0] as string;
+      expect(requestedUrl).toContain("/stable/news/forex?");
+      expect(requestedUrl).toContain("symbols=EURUSD");
+    });
+
+    it("(4) symbol normalization: BTC is normalized to BTCUSD in the outgoing request, reusing market-data.ts's own toFmpSymbol — no one-off BTC special case", async () => {
+      const fetchMock = vi.fn(async (_url: string) => ({
+        ok: true,
+        status: 200,
+        json: async () => [],
+      }));
+      global.fetch = fetchMock as unknown as typeof fetch;
+      const { getNewsForSymbol } = await import("@/lib/news-data");
+
+      await getNewsForSymbol("btc", 5);
+
+      const requestedUrl = fetchMock.mock.calls[0][0] as string;
+      expect(requestedUrl).toContain("symbols=BTCUSD");
+    });
   });
 
-  it("a timeout on the general-latest (no-symbol) news fetch logs with a null symbol, never a fabricated one", async () => {
-    global.fetch = vi.fn(async () => {
-      throw new DOMException("The operation timed out.", "TimeoutError");
-    }) as unknown as typeof fetch;
-    const { getLatestNews } = await import("@/lib/news-data");
+  describe("relevance guard", () => {
+    it("(5) an article the targeted endpoint returns for a DIFFERENT symbol is rejected, never relabeled as relevant", async () => {
+      global.fetch = vi.fn(async () => ({
+        ok: true,
+        status: 200,
+        json: async () => [fmpArticle({ symbol: "MSFT", url: "https://example.com/msft-1" })],
+      })) as unknown as typeof fetch;
+      const { getNewsForSymbol } = await import("@/lib/news-data");
 
-    const items = await getLatestNews(5);
+      const items = await getNewsForSymbol("AAPL", 5);
 
-    expect(fallbackLogEntries()).toEqual([
-      expect.objectContaining({ category: "timeout", symbol: null, endpointFamily: "news" }),
-    ]);
-    expect(items.every((item) => item.isMock)).toBe(true);
-  });
+      expect(items).toEqual([]);
+    });
 
-  it("the API key is never present in any logged diagnostic", async () => {
-    global.fetch = vi.fn(async () => ({ ok: false, status: 402 })) as unknown as typeof fetch;
-    const { getNewsForSymbol } = await import("@/lib/news-data");
+    it("(6) an article FMP attributes to the exact requested symbol is accepted as real, non-mock evidence", async () => {
+      global.fetch = vi.fn(async () => ({
+        ok: true,
+        status: 200,
+        json: async () => [fmpArticle({ symbol: "AAPL", title: "Apple beats estimates" })],
+      })) as unknown as typeof fetch;
+      const { getNewsForSymbol } = await import("@/lib/news-data");
 
-    await getNewsForSymbol("AAPL", 5);
+      const items = await getNewsForSymbol("AAPL", 5);
 
-    const serialized = JSON.stringify(consoleErrorSpy.mock.calls);
-    expect(serialized).not.toContain("test-fmp-key-should-never-be-logged");
-    expect(serialized).not.toMatch(/apikey/i);
+      expect(items).toEqual([
+        expect.objectContaining({
+          headline: "Apple beats estimates",
+          isMock: false,
+          symbols: ["AAPL"],
+        }),
+      ]);
+    });
+
+    it("an article with no symbol field at all is rejected, never assumed relevant", async () => {
+      global.fetch = vi.fn(async () => ({
+        ok: true,
+        status: 200,
+        json: async () => [fmpArticle({ symbol: undefined })],
+      })) as unknown as typeof fetch;
+      const { getNewsForSymbol } = await import("@/lib/news-data");
+
+      const items = await getNewsForSymbol("AAPL", 5);
+
+      expect(items).toEqual([]);
+    });
+
+    it("(7) a successful fetch with zero relevant matches returns an honest empty result, NOT the mock fallback", async () => {
+      global.fetch = vi.fn(async () => ({
+        ok: true,
+        status: 200,
+        json: async () => [fmpArticle({ symbol: "TSLA" })],
+      })) as unknown as typeof fetch;
+      const { getNewsForSymbol } = await import("@/lib/news-data");
+
+      const items = await getNewsForSymbol("GOOGL", 5);
+
+      expect(items).toEqual([]);
+      expect(fallbackLogEntries()).toEqual([]);
+    });
+
+    it("(8) a genuine provider failure (network error) still fails closed to the mock pool, distinct from an honest empty result", async () => {
+      global.fetch = vi.fn(async () => {
+        throw new TypeError("fetch failed");
+      }) as unknown as typeof fetch;
+      const { getNewsForSymbol } = await import("@/lib/news-data");
+
+      const items = await getNewsForSymbol("AAPL", 5);
+
+      expect(items.length).toBeGreaterThan(0);
+      expect(items.every((item) => item.isMock)).toBe(true);
+    });
+
+    it("(9) mock-fallback items are always isMock:true and never carry a real article URL, so they can never be mistaken for live evidence downstream", async () => {
+      global.fetch = vi.fn(async () => ({ ok: false, status: 402 })) as unknown as typeof fetch;
+      const { getNewsForSymbol } = await import("@/lib/news-data");
+
+      const items = await getNewsForSymbol("AAPL", 5);
+
+      expect(items.length).toBeGreaterThan(0);
+      for (const item of items) {
+        expect(item.isMock).toBe(true);
+        expect(item.url).toBe("#");
+      }
+    });
+
+    it("(10) AAPL and MSFT each only ever receive articles attributed to themselves, even when the underlying feed returns the SAME overlapping raw batch regardless of request — reproduces and closes the original identical-feed bug", async () => {
+      // Deliberately returns the identical raw batch for every request,
+      // simulating the exact production bug this phase fixes (the -latest
+      // feed didn't filter server-side at all). filterRelevantEntries is
+      // what must now do the isolating, client-side, per request.
+      const sharedRawBatch = [
+        fmpArticle({ symbol: "AAPL", url: "https://example.com/aapl-1" }),
+        fmpArticle({ symbol: "MSFT", url: "https://example.com/msft-1" }),
+      ];
+      const fetchMock = vi.fn(async () => ({
+        ok: true,
+        status: 200,
+        json: async () => sharedRawBatch,
+      }));
+      global.fetch = fetchMock as unknown as typeof fetch;
+      const { getNewsForSymbol } = await import("@/lib/news-data");
+
+      const aaplItems = await getNewsForSymbol("AAPL", 5);
+      const msftItems = await getNewsForSymbol("MSFT", 5);
+
+      expect(aaplItems).toEqual([
+        expect.objectContaining({ url: "https://example.com/aapl-1", symbols: ["AAPL"] }),
+      ]);
+      expect(msftItems).toEqual([
+        expect.objectContaining({ url: "https://example.com/msft-1", symbols: ["MSFT"] }),
+      ]);
+    });
   });
 
   it("a real, live 200 response is never logged as a fallback", async () => {
     global.fetch = vi.fn(async () => ({
       ok: true,
       status: 200,
-      json: async () => [
-        {
-          symbol: "AAPL",
-          publishedDate: "2026-08-10T12:00:00.000Z",
-          title: "Real headline",
-          site: "Reuters",
-          url: "https://example.com/real-article",
-        },
-      ],
+      json: async () => [fmpArticle()],
     })) as unknown as typeof fetch;
     const { getNewsForSymbol } = await import("@/lib/news-data");
 
