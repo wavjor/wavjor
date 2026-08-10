@@ -1,0 +1,47 @@
+name: Background Orchestration Trigger
+
+# Wakes the production background orchestration pipeline on a schedule by
+# calling POST /api/internal/orchestration/run — a bounded, idempotent,
+# secret-authenticated endpoint (src/features/background-orchestration/
+# trigger.ts) that processes whatever is already due in orchestration_jobs.
+# This workflow owns WHEN to wake the endpoint; it contains zero business
+# logic, no repository checkout, and no user/job targeting of any kind —
+# the endpoint itself accepts no body/query parameters.
+
+on:
+  schedule:
+    # Every 5 minutes. Matches GitHub Actions' own reliability floor for
+    # scheduled workflows, comfortably exceeds the app's 2-minute lease
+    # duration, and aligns with the retry backoff's 5-minute base delay.
+    # Operational tuning, not a locked constant — adjust freely.
+    - cron: "*/5 * * * *"
+  # Manual/emergency invocation — deliberately zero inputs, so this can
+  # never be used to target a specific user or pass an arbitrary payload;
+  # it always means exactly what a scheduled tick means.
+  workflow_dispatch: {}
+
+# One execution at a time: if a run is still in flight when the next tick
+# (or a manual dispatch) fires, the new one waits rather than running in
+# parallel. Belt-and-suspenders on top of the endpoint's own atomic
+# claim/lease, which already makes a hypothetical overlap harmless.
+concurrency:
+  group: background-orchestration-trigger
+  cancel-in-progress: false
+
+# No GitHub API access needed — this workflow never checks out the repo
+# and never calls the GitHub API, only an external HTTPS endpoint.
+permissions: {}
+
+jobs:
+  trigger:
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Invoke production orchestration trigger
+        env:
+          ORCHESTRATION_INTERNAL_SECRET: ${{ secrets.ORCHESTRATION_INTERNAL_SECRET }}
+        run: |
+          curl -sS -f --max-time 60 \
+            -X POST \
+            -H "x-orchestration-secret: ${ORCHESTRATION_INTERNAL_SECRET}" \
+            https://www.wavjor.com/api/internal/orchestration/run
