@@ -65,8 +65,19 @@ export function planStages(params: {
   changeClass: ChangeClass;
   /** True for fanout-spawned user jobs whose meaningful change is already established by the shared watch. */
   sharedChangeSettled: boolean;
+  /**
+   * True for BOOTSTRAP user jobs (Background User Pipeline Wiring): the
+   * user's own context changed, so heavy work is warranted regardless of
+   * market movement. Cheap watch still runs honestly (it establishes the
+   * user-scope baseline snapshot) — bootstrap only bypasses the GATE, it
+   * never fabricates a change classification.
+   */
+  bootstrap?: boolean;
 }): PlannedStage[] {
-  const heavyWarranted = params.sharedChangeSettled || isHeavyWorkWarranted(params.changeClass);
+  const heavyWarranted =
+    params.sharedChangeSettled ||
+    params.bootstrap === true ||
+    isHeavyWorkWarranted(params.changeClass);
   return STAGE_ORDER_BY_JOB_TYPE[params.jobType].map((stage) => {
     if (stage === "CHEAP_WATCH" && params.sharedChangeSettled) {
       return {
@@ -78,8 +89,12 @@ export function planStages(params: {
     if (!GATED_STAGES.has(stage)) {
       return { stage, planned: true, reasonCode: "planned:always" };
     }
-    return heavyWarranted
-      ? { stage, planned: true, reasonCode: "planned:meaningful-change" }
-      : { stage, planned: false, reasonCode: `skip:change-class-${params.changeClass}` };
+    if (!heavyWarranted) {
+      return { stage, planned: false, reasonCode: `skip:change-class-${params.changeClass}` };
+    }
+    if (params.sharedChangeSettled || isHeavyWorkWarranted(params.changeClass)) {
+      return { stage, planned: true, reasonCode: "planned:meaningful-change" };
+    }
+    return { stage, planned: true, reasonCode: "planned:bootstrap-user-context" };
   });
 }

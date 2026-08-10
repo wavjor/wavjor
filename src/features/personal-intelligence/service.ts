@@ -11,7 +11,11 @@ import { formatCurrency, formatPercent, formatRelativeTime } from "@/lib/utils";
 import { searchNews } from "@/lib/news-data";
 import { mockAssets } from "@/lib/mock-assets-data";
 import { buildPersonalIntelligenceContext } from "@/features/personal-intelligence/context-builder";
-import { buildHolding, mockHoldings, type PortfolioHolding } from "@/lib/mock-portfolio-data";
+import {
+  loadPersonalSummaryInputForUser,
+  type TrustedSupabaseClient,
+} from "@/features/personal-intelligence/sessionless";
+import { mockHoldings, type PortfolioHolding } from "@/lib/mock-portfolio-data";
 import type { PersonalIntelligenceContext } from "@/features/ai-analysis/types";
 import type {
   ConcentrationInsight,
@@ -205,9 +209,9 @@ function buildWatchlistMovers(quotes: Map<string, MarketQuote>): {
   return { positiveMovers, negativeMovers };
 }
 
-/** Real `watchlist_items.created_at` only — never called for dev-preview (see `getWatchlistIntelligence`), which has no real per-symbol rows to read a timestamp from. */
+/** Real `watchlist_items.created_at` only — never called for dev-preview (see `getWatchlistIntelligence`), which has no real per-symbol rows to read a timestamp from. Accepts any trusted server client (request RLS client or, on the background path, the service-role client) — the query is explicitly userId-scoped either way. */
 async function computeRecentChanges(
-  supabase: SupabaseServerClient,
+  supabase: SupabaseServerClient | TrustedSupabaseClient,
   userId: string,
   symbols: string[],
 ): Promise<WatchlistChange[]> {
@@ -247,6 +251,22 @@ export async function getWatchlistIntelligence(
 
   if (input.symbols.length === 0) {
     return { positiveMovers: [], negativeMovers: [], recentChanges: [], generatedAt };
+  }
+
+  // Background User Pipeline Wiring — trusted sessionless path: an explicit
+  // `{ userId, client }` handed in by a trusted server-side caller replaces
+  // session resolution entirely (there are no cookies in a background
+  // worker). Identical computation, identical `computeRecentChanges` query,
+  // just explicitly scoped instead of session-scoped.
+  if (input.trusted) {
+    const trustedQuotes = await getQuotes(input.symbols);
+    const trustedMovers = buildWatchlistMovers(trustedQuotes);
+    const recentChanges = await computeRecentChanges(
+      input.trusted.client,
+      input.trusted.userId,
+      input.symbols,
+    );
+    return { ...trustedMovers, recentChanges, generatedAt };
   }
 
   const { user, supabase } = await resolveSession();
@@ -797,8 +817,6 @@ export async function getForwardConsiderations(
 
 /** Matches `(app)/layout.tsx`'s own dev-preview watchlist constant — duplicated here (not extracted to a shared file) rather than imported, since it's a single three-item literal used for the same "no real Supabase project to read from in preview" reason in exactly two places. */
 const DEV_PREVIEW_WATCHLIST = ["NVDA", "BTC", "AAPL"];
-/** Matches `hooks/use-live-portfolio.ts`'s/`features/ai-chat/actions.ts`'s own USDTRY fallback baseline. */
-const FALLBACK_USDTRY = 34.5;
 
 /**
  * Phase 6 security fix, shared helper: builds `PersonalSummaryInput`
@@ -835,70 +853,12 @@ export async function getServerPersonalSummaryInput(): Promise<PersonalSummaryIn
     };
   }
 
-  const [{ data: portfolioRows }, { data: watchlistRows }] = await Promise.all([
-    supabase
-      .from("portfolios")
-      .select("id, cash_balance")
-      .eq("user_id", user.id)
-      .order("created_at", { ascending: true })
-      .limit(1),
-    supabase.from("watchlist_items").select("symbol").eq("user_id", user.id),
-  ]);
-
-  const activePortfolio = portfolioRows?.[0] ?? null;
-  const watchlistSymbols = (watchlistRows ?? []).map((row) => row.symbol);
-
-  let storedHoldings: PortfolioHolding[] = [];
-  let cashBalance = 0;
-
-  if (activePortfolio) {
-    cashBalance = Number(activePortfolio.cash_balance);
-    const { data: holdingRows } = await supabase
-      .from("portfolio_holdings")
-      .select("*")
-      .eq("portfolio_id", activePortfolio.id);
-
-    storedHoldings = (holdingRows ?? []).map((row) =>
-      buildHolding({
-        symbol: row.symbol,
-        name: row.name,
-        shares: Number(row.quantity),
-        avgPrice: Number(row.purchase_price),
-        currentPrice: Number(row.current_price),
-        currency: row.currency,
-        assetType: row.asset_type,
-      }),
-    );
-  }
-
-  const needsUsdTry = storedHoldings.some((holding) => holding.currency === "TRY");
-  const quoteSymbols = Array.from(
-    new Set([
-      ...storedHoldings.map((holding) => holding.symbol),
-      ...(needsUsdTry ? ["USDTRY"] : []),
-    ]),
-  );
-  const quotes =
-    quoteSymbols.length > 0 ? await getQuotes(quoteSymbols) : new Map<string, MarketQuote>();
-
-  const holdings = storedHoldings.map((holding) =>
-    buildHolding({
-      symbol: holding.symbol,
-      name: holding.name,
-      shares: holding.shares,
-      avgPrice: holding.avgPrice,
-      currentPrice: quotes.get(holding.symbol)?.price ?? holding.currentPrice,
-      currency: holding.currency,
-      assetType: holding.assetType,
-    }),
-  );
-
-  return {
-    holdings,
-    cashBalance,
-    exchangeRates: { TRY: quotes.get("USDTRY")?.price ?? FALLBACK_USDTRY },
-    watchlistSymbols,
-  };
+  // Background User Pipeline Wiring — the real-user branch is now the
+  // shared sessionless core (`sessionless.ts`), so the web flow and the
+  // background pipeline can never drift apart. The RLS-scoped session
+  // client is passed through; the core additionally scopes every query by
+  // this user's id explicitly.
+  return loadPersonalSummaryInputForUser(user.id, supabase);
 }
 
 /**

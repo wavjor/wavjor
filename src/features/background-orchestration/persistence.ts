@@ -1,11 +1,22 @@
 import "server-only";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { buildWavjorIntelligenceContext } from "@/features/intelligence-engine/service";
+import { runSignalEngine } from "@/features/signal-engine/service";
+import { createSupabaseSignalRepository } from "@/features/signal-engine/repository";
+import { runRadarEngine } from "@/features/radar-engine/service";
+import { createSupabaseRadarRepository } from "@/features/radar-engine/repository";
 import type { OrchestrationRepository } from "@/features/background-orchestration/in-memory-repository";
 import type { AffinityProvider } from "@/features/background-orchestration/fanout";
 import {
   createSupabaseAffinityProvider,
   createSupabaseOrchestrationRepository,
 } from "@/features/background-orchestration/repository";
+import { createUserPipelineExecutor } from "@/features/background-orchestration/user-pipeline";
+import {
+  loadBackgroundUserContext,
+  resolveBootstrapSymbols,
+  type BootstrapSymbolResolution,
+} from "@/features/background-orchestration/user-context";
 
 /**
  * Server-only production wiring — mirrors the signal/radar `persistence.ts`
@@ -26,4 +37,42 @@ export async function getOrchestrationRepository(): Promise<OrchestrationReposit
 export async function getAffinityProvider(): Promise<AffinityProvider> {
   const adminClient = createAdminClient();
   return createSupabaseAffinityProvider({ adminClient });
+}
+
+/**
+ * Background User Pipeline Wiring — the production `USER_EVALUATION`
+ * executor, fully sessionless: user context loads through the service-role
+ * client (every query explicitly scoped by the job's target userId), and
+ * the Signal/Radar repositories are constructed with the service-role
+ * client for BOTH reads and writes (there is no request-bound RLS client
+ * in a background worker; isolation comes from the explicit userId scoping
+ * every repository query already applies).
+ */
+export async function getBackgroundUserPipeline(
+  now: string,
+): Promise<ReturnType<typeof createUserPipelineExecutor>> {
+  const adminClient = createAdminClient();
+  const signalRepository = createSupabaseSignalRepository({
+    client: adminClient,
+    adminClient,
+  });
+  const radarRepository = createSupabaseRadarRepository({
+    client: adminClient,
+    adminClient,
+  });
+  return createUserPipelineExecutor({
+    now,
+    loadUserContext: (userId) => loadBackgroundUserContext(userId, adminClient),
+    buildContext: (input) => buildWavjorIntelligenceContext(input),
+    runSignal: (params) => runSignalEngine({ ...params, repository: signalRepository }),
+    runRadar: (params) => runRadarEngine({ ...params, repository: radarRepository }),
+  });
+}
+
+/** Bootstrap scheduling's production symbol resolution — service-role, symbols-only (no quotes at schedule time). */
+export async function resolveBootstrapSymbolsForUser(
+  userId: string,
+): Promise<BootstrapSymbolResolution> {
+  const adminClient = createAdminClient();
+  return resolveBootstrapSymbols(userId, adminClient);
 }

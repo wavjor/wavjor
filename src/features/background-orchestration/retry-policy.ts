@@ -24,6 +24,10 @@ const CLASSIFICATION_BY_PREFIX: [string, OrchestrationFailureClassification][] =
   ["provider-unavailable", "RETRYABLE"],
   ["network", "RETRYABLE"],
   ["upstream-unavailable", "RETRYABLE"],
+  // Signal/Radar state store unreadable or unwritable — transient by
+  // nature (the store either recovers or the bounded attempts run out);
+  // a required persistence failure is NEVER converted into success.
+  ["storage-unavailable", "RETRYABLE"],
   ["unsupported-entity", "NON_RETRYABLE"],
   ["invalid-input", "NON_RETRYABLE"],
   ["validation-failed", "NON_RETRYABLE"],

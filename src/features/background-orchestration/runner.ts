@@ -60,7 +60,20 @@ export type UserPipelineResult =
       stageCounts: Partial<Record<HeavyStage, Record<string, number>>>;
       reusedUpstreamResult: boolean;
     }
-  | { ok: false; failure: OrchestrationFailure };
+  | {
+      ok: false;
+      failure: OrchestrationFailure;
+      /**
+       * Background User Pipeline Wiring — which heavy stage actually
+       * failed, so the run record reflects real execution (a Radar
+       * persistence failure must not read as an Intelligence/Fusion
+       * failure). Absent → the historical default: the failure is
+       * attributed to the first heavy stage.
+       */
+      failedStage?: HeavyStage;
+      /** Counts for the heavy stages that genuinely COMPLETED before the failure — recorded as RAN in the run record. */
+      completedStageCounts?: Partial<Record<HeavyStage, Record<string, number>>>;
+    };
 
 /**
  * The injected execution surface. Production wiring lives in `service.ts`;
@@ -272,6 +285,7 @@ export async function executeOrchestrationJob(params: {
     jobType: job.jobType,
     changeClass: outcome?.overallClass ?? "NO_CHANGE",
     sharedChangeSettled,
+    bootstrap: job.jobType === "USER_EVALUATION" && job.triggerReason === "BOOTSTRAP",
   });
   const plannedByStage = new Map(plan.map((entry) => [entry.stage, entry]));
 
@@ -313,13 +327,29 @@ export async function executeOrchestrationJob(params: {
 
   const pipeline = await callExecutor(() => executors.runUserPipeline({ job, outcome }));
   if (!pipeline.ok) {
-    results.set(
-      "INTELLIGENCE_FUSION",
-      stageResult("INTELLIGENCE_FUSION", "FAILED", pipeline.failure.reasonCode),
-    );
-    for (const stage of HEAVY_USER_STAGES.slice(1)) {
-      results.set(stage, stageResult(stage, "SKIPPED", "skip:prior-stage-failed"));
-    }
+    // Attribute the failure to the stage that genuinely failed (default:
+    // the first heavy stage), record completed prior stages as RAN, and
+    // everything after the failure as SKIPPED — the run record reflects
+    // real execution, never a collapsed "everything failed at once".
+    const failedStage: HeavyStage =
+      "failedStage" in pipeline && pipeline.failedStage
+        ? pipeline.failedStage
+        : "INTELLIGENCE_FUSION";
+    const completedCounts =
+      "completedStageCounts" in pipeline ? (pipeline.completedStageCounts ?? {}) : {};
+    const failedIndex = HEAVY_USER_STAGES.indexOf(failedStage);
+    HEAVY_USER_STAGES.forEach((stage, index) => {
+      if (index < failedIndex) {
+        results.set(
+          stage,
+          stageResult(stage, "RAN", "ran", { counts: completedCounts[stage] ?? {} }),
+        );
+      } else if (index === failedIndex) {
+        results.set(stage, stageResult(stage, "FAILED", pipeline.failure.reasonCode));
+      } else {
+        results.set(stage, stageResult(stage, "SKIPPED", "skip:prior-stage-failed"));
+      }
+    });
     return { claimed: true, run: await finish("FAILED", pipeline.failure) };
   }
   for (const stage of HEAVY_USER_STAGES) {

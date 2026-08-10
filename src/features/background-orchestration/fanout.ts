@@ -131,6 +131,7 @@ export function buildUserEvaluationJobs(params: {
         ...user.kinds.map((kind) => `fanout:affinity-${kind}`),
       ],
       sharedChangeKey: params.sharedChange.sharedChangeKey,
+      triggerReason: "CHANGE_DRIVEN",
       dueAt: params.evaluatedAt,
       status: params.status ?? "PENDING",
       attemptCount: 0,

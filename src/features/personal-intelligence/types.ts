@@ -1,3 +1,5 @@
+import type { SupabaseClient } from "@supabase/supabase-js";
+import type { Database } from "@/types/database.types";
 import type { PortfolioHolding } from "@/lib/mock-portfolio-data";
 import type { PortfolioHealthLevel } from "@/lib/portfolio-metrics";
 import type { RiskLevel } from "@/lib/mock-dashboard-data";
@@ -96,6 +98,22 @@ export type WatchlistIntelligence = {
 
 export type WatchlistIntelligenceInput = {
   symbols: string[];
+  /**
+   * Background User Pipeline Wiring — trusted sessionless access for
+   * background execution (no cookies, no current-user session). When
+   * present, `getWatchlistIntelligence` skips session resolution entirely
+   * and reads this user's `watchlist_items` rows through the supplied
+   * trusted client. Only ever constructed server-side (the client is a
+   * server-only Supabase client — it cannot exist in browser code); never
+   * populated from any client-supplied value.
+   */
+  trusted?: TrustedUserAccess;
+};
+
+/** An explicit, server-side-only (target user, trusted client) pair — the sessionless substitute for "the current session's user." */
+export type TrustedUserAccess = {
+  userId: string;
+  client: SupabaseClient<Database>;
 };
 
 /** "portfolio" always outranks "watchlist" when ranking — see `getPersonalMarketInsights`'s sort. A plain literal, not a numeric score, so the ranking rule stays visible in the type itself rather than hidden behind an opaque number. */

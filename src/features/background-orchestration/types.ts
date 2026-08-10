@@ -40,6 +40,22 @@
  */
 export type OrchestrationJobType = "SHARED_CHEAP_WATCH" | "USER_EVALUATION";
 
+/**
+ * WHY a `USER_EVALUATION` job exists — the minimum domain distinction the
+ * user pipeline needs (Background User Pipeline Wiring phase):
+ * - `CHANGE_DRIVEN`: spawned by shared-change fanout; heavy work was
+ *   already justified by the shared cheap watch (`sharedChangeKey`).
+ * - `BOOTSTRAP`: the user's own context changed (onboarding finished,
+ *   holding added, watchlist changed, ...) — heavy work is justified by
+ *   the user-context change itself, so the meaningful-market-change gate
+ *   is BYPASSED. Bootstrap never fabricates a market change: cheap watch
+ *   still runs honestly (establishing a baseline snapshot), it just no
+ *   longer gates the heavy stages.
+ * Absent (`undefined`, pre-existing rows/jobs) behaves exactly like
+ * `CHANGE_DRIVEN` — the historical gating semantics.
+ */
+export type UserEvaluationTriggerReason = "CHANGE_DRIVEN" | "BOOTSTRAP";
+
 export type OrchestrationScopeKind = "shared" | "user";
 
 export type OrchestrationJobStatus =
@@ -66,6 +82,8 @@ export type OrchestrationJob = {
   reasonCodes: string[];
   /** Deterministic reference to the shared change that spawned this job (fanout) — the shared truth identity every affected user's job shares. `null` for directly scheduled jobs. */
   sharedChangeKey: string | null;
+  /** `USER_EVALUATION` only — see `UserEvaluationTriggerReason`. Optional/absent for shared jobs and pre-existing rows (treated as the historical change-gated semantics). */
+  triggerReason?: UserEvaluationTriggerReason;
   dueAt: string;
   status: OrchestrationJobStatus;
   attemptCount: number;

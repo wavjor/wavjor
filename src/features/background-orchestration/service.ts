@@ -9,8 +9,12 @@ import {
 import type { AffinityProvider } from "@/features/background-orchestration/fanout";
 import {
   getAffinityProvider,
+  getBackgroundUserPipeline,
   getOrchestrationRepository,
+  resolveBootstrapSymbolsForUser,
 } from "@/features/background-orchestration/persistence";
+import type { BootstrapSymbolResolution } from "@/features/background-orchestration/user-context";
+import { isValidUserId } from "@/features/personal-intelligence/sessionless";
 import { computePriority } from "@/features/background-orchestration/priority";
 import {
   executeOrchestrationJob,
@@ -20,11 +24,16 @@ import {
 } from "@/features/background-orchestration/runner";
 import {
   buildSharedCheapWatchJob,
+  buildUserBootstrapJob,
   selectDueJobs,
   DEFAULT_DUE_JOB_LIMIT,
 } from "@/features/background-orchestration/scheduler-policy";
 import type { OrchestrationRepository } from "@/features/background-orchestration/in-memory-repository";
-import type { CheapWatchEntry, OrchestrationJob } from "@/features/background-orchestration/types";
+import type {
+  CheapWatchEntry,
+  CheapWatchOutcome,
+  OrchestrationJob,
+} from "@/features/background-orchestration/types";
 
 /**
  * Background Orchestration V1 — the server-only transport surface future
@@ -39,14 +48,18 @@ import type { CheapWatchEntry, OrchestrationJob } from "@/features/background-or
  * uses. Cheap watch, fanout, scheduling, and retries add ZERO provider
  * calls, ZERO Research calls, ZERO LLM calls.
  *
- * User pipeline wiring: the heavy per-user pipeline (Intelligence/Fusion →
- * Signal → Radar with a real user's holdings) requires SESSIONLESS,
- * service-role access to a user's portfolio — a privileged data path that
- * deserves its own review and is deliberately NOT wired in this phase
- * (`user-pipeline-not-wired`). Until a `userPipeline` executor is
- * supplied, fanout enqueues user jobs as DEFERRED — an honest "awaiting
- * wiring" state, never a job doomed to fail. This is the smallest next
- * decision that unblocks full background evaluation.
+ * User pipeline wiring (Background User Pipeline Wiring phase): the heavy
+ * per-user pipeline (Intelligence/Fusion → Signal → Radar with a real
+ * user's holdings) is now GENUINELY WIRED — `runDueOrchestration`'s
+ * default executors include the sessionless, service-role
+ * `getBackgroundUserPipeline()` executor (`user-pipeline.ts`), so
+ * fanned-out user jobs enqueue PENDING and actually execute. The
+ * `not-wired:user-pipeline` failure remains only for callers that
+ * construct executors WITHOUT a user pipeline (an honest state, never a
+ * fabricated result). Two trigger paths exist: CHANGE_DRIVEN (shared
+ * fanout) and BOOTSTRAP (`scheduleUserBootstrapEvaluation` below — user
+ * context changed, meaningful-change gating bypassed without fabricating a
+ * market change).
  *
  * Dashboard path (documented for the next phases): once user pipelines run
  * in the background, `signal_states`, `radar_situations`, and the
@@ -88,11 +101,85 @@ export async function scheduleSharedCheapWatch(params: {
   }
 }
 
+export type ScheduleUserBootstrapResult = {
+  jobId: string | null;
+  scheduled: boolean;
+  reason: string;
+};
+
+/**
+ * Background User Pipeline Wiring — the clean scheduling API future
+ * user-context mutation hooks (onboarding completion, holding added,
+ * watchlist changed, ...) call to request an initial/refreshed prepared
+ * Signal/Radar state for ONE user. Deliberately NOT yet called from any
+ * UI/database mutation path (that wiring is a later phase) — this is the
+ * transport-agnostic entry point those hooks will use.
+ *
+ * Semantics:
+ * - validates the target userId and confirms the user actually exists
+ *   (deterministic `user-not-found`, never an endlessly-retrying job);
+ * - derives the symbol set server-side from the user's own rows (cheap,
+ *   symbols-only — no quotes at schedule time); empty is valid;
+ * - enqueues a BOOTSTRAP `USER_EVALUATION` job that bypasses the
+ *   meaningful-market-change gate WITHOUT fabricating a market change or
+ *   any notification eligibility;
+ * - idempotent: repeated calls in the same evaluation bucket collapse
+ *   onto one job (`duplicate-idempotency-key`), so mutation bursts cannot
+ *   spam duplicate lifecycle history.
+ */
+export async function scheduleUserBootstrapEvaluation(params: {
+  userId: string;
+  evaluatedAt?: string;
+  reasonCodes?: string[];
+  repository?: OrchestrationRepository;
+  /** Injectable for tests; defaults to the service-role symbol resolution. */
+  resolveSymbols?: (userId: string) => Promise<BootstrapSymbolResolution>;
+}): Promise<ScheduleUserBootstrapResult> {
+  const evaluatedAt = params.evaluatedAt ?? new Date().toISOString();
+  if (!isValidUserId(params.userId)) {
+    return { jobId: null, scheduled: false, reason: "invalid-user-id" };
+  }
+
+  let resolution: BootstrapSymbolResolution;
+  try {
+    const resolve = params.resolveSymbols ?? resolveBootstrapSymbolsForUser;
+    resolution = await resolve(params.userId);
+  } catch (error) {
+    console.error("[background-orchestration/service] bootstrap symbol resolution failed", error);
+    return { jobId: null, scheduled: false, reason: "user-directory-unavailable" };
+  }
+  if (!resolution.ok) return { jobId: null, scheduled: false, reason: resolution.reason };
+
+  const job = buildUserBootstrapJob({
+    userId: params.userId,
+    symbols: resolution.symbols,
+    evaluatedAt,
+    reasonCodes: params.reasonCodes,
+  });
+  if (!job) return { jobId: null, scheduled: false, reason: "invalid-schedule-input" };
+
+  try {
+    const repository = params.repository ?? (await getOrchestrationRepository());
+    const { enqueued } = await repository.enqueueJob(job);
+    return {
+      jobId: job.jobId,
+      scheduled: enqueued,
+      reason: enqueued ? "scheduled" : "duplicate-idempotency-key",
+    };
+  } catch (error) {
+    console.error("[background-orchestration/service] bootstrap scheduling failed", error);
+    return { jobId: job.jobId, scheduled: false, reason: "repository-unavailable" };
+  }
+}
+
 export function createProductionExecutors(options: {
   repository: OrchestrationRepository;
   affinityProvider: AffinityProvider;
-  /** The sessionless per-user heavy pipeline — NOT wired in V1 (see module doc comment). When absent, fanned-out user jobs are enqueued DEFERRED. */
-  userPipeline?: (params: { job: OrchestrationJob }) => Promise<UserPipelineResult>;
+  /** The sessionless per-user heavy pipeline (`user-pipeline.ts`) — wired by default in `runDueOrchestration`. When absent (a caller building executors directly without one), fanned-out user jobs are enqueued DEFERRED and a claimed user job fails honestly (`not-wired:user-pipeline`). */
+  userPipeline?: (params: {
+    job: OrchestrationJob;
+    outcome: CheapWatchOutcome | null;
+  }) => Promise<UserPipelineResult>;
   now: string;
 }): OrchestrationStageExecutors {
   const { repository, affinityProvider, userPipeline, now } = options;
@@ -162,14 +249,14 @@ export function createProductionExecutors(options: {
       };
     },
 
-    async runUserPipeline({ job }) {
+    async runUserPipeline({ job, outcome }) {
       if (!userPipeline) {
         return {
           ok: false,
           failure: { classification: "NON_RETRYABLE", reasonCode: "not-wired:user-pipeline" },
         };
       }
-      return userPipeline({ job });
+      return userPipeline({ job, outcome });
     },
   };
 }
@@ -204,7 +291,8 @@ export async function runDueOrchestration(params: {
   if (!executors) {
     try {
       const affinityProvider = await getAffinityProvider();
-      executors = createProductionExecutors({ repository, affinityProvider, now });
+      const userPipeline = await getBackgroundUserPipeline(now);
+      executors = createProductionExecutors({ repository, affinityProvider, userPipeline, now });
     } catch (error) {
       console.error("[background-orchestration/service] executor wiring failed", error);
       return { evaluatedAt: now, dueJobs: 0, results: [], warnings: ["executors-unavailable"] };

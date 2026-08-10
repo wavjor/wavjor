@@ -29,7 +29,7 @@ type JobRow = Database["public"]["Tables"]["orchestration_jobs"]["Row"];
 
 type JobDefinition = Pick<
   OrchestrationJob,
-  "idempotencyKey" | "symbols" | "reasonCodes" | "sharedChangeKey"
+  "idempotencyKey" | "symbols" | "reasonCodes" | "sharedChangeKey" | "triggerReason"
 >;
 
 const MAX_BOUNDED_ROWS = 500;
@@ -46,6 +46,7 @@ function rowToJob(row: JobRow): OrchestrationJob {
     priority: row.priority,
     reasonCodes: definition.reasonCodes,
     sharedChangeKey: definition.sharedChangeKey,
+    ...(definition.triggerReason ? { triggerReason: definition.triggerReason } : {}),
     dueAt: row.due_at,
     status: row.status,
     attemptCount: row.attempt_count,
@@ -89,6 +90,7 @@ export function createSupabaseOrchestrationRepository(clients: {
         symbols: job.symbols,
         reasonCodes: job.reasonCodes,
         sharedChangeKey: job.sharedChangeKey,
+        ...(job.triggerReason ? { triggerReason: job.triggerReason } : {}),
       };
       // ignoreDuplicates: an existing row (ANY status) wins — the same
       // logical work is never re-enqueued, so a SUCCEEDED/FAILED job under

@@ -51,6 +51,7 @@ import type { PortfolioAssetType, PortfolioHolding } from "@/lib/mock-portfolio-
 import type {
   PersonalSummaryInput,
   PortfolioIntelligence,
+  TrustedUserAccess,
   WatchlistIntelligence,
 } from "@/features/personal-intelligence/types";
 
@@ -79,6 +80,16 @@ export type AlertRuleFact = {
 
 export type IntelligenceFactsInput = PersonalSummaryInput & {
   activeAlertRules?: AlertRuleFact[];
+  /**
+   * Background User Pipeline Wiring — minimal sessionless adapter. The one
+   * session-bound call in this builder is `getWatchlistIntelligence()`
+   * (its `recent changes` read resolves the current session); a background
+   * worker has no cookies/session, so a trusted caller passes the explicit
+   * `{ userId, client }` pair through here instead. Absent (every web
+   * caller) → behavior is byte-for-byte unchanged. This alters WHO the
+   * watchlist rows are read as — never any computed fact.
+   */
+  trustedAccess?: TrustedUserAccess;
 };
 
 /**
@@ -397,7 +408,7 @@ export async function buildIntelligenceFacts(
     fredObservationsBySeriesId,
     macroProxyQuotes,
   ] = await Promise.all([
-    getWatchlistIntelligence({ symbols: watchlistSymbols }),
+    getWatchlistIntelligence({ symbols: watchlistSymbols, trusted: input.trustedAccess }),
     getMarketIndices(),
     Promise.all(holdingsForHistory.map((holding) => getHistoricalPricesForSymbol(holding.symbol))),
     getHistoricalPricesForIndex(MARKET_BENCHMARK_SYMBOL),

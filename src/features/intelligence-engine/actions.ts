@@ -17,6 +17,7 @@ import {
   type FindingMemorySnapshot,
   type FindingObservationInput,
 } from "@/features/memory-engine/integration";
+import { loadActiveAlertRuleFactsForUser } from "@/features/intelligence-engine/alert-rule-facts";
 import type { AlertRuleFact } from "@/features/intelligence-engine/fact-builder";
 import type {
   IntelligenceStory,
@@ -42,21 +43,18 @@ export async function loadActiveAlertRuleFacts(): Promise<AlertRuleFact[]> {
   const { user, isPreview, supabase } = await resolveSession();
   if (!user || isPreview) return [];
 
-  const { data } = await supabase
-    .from("alert_rules")
-    .select("id, category, target_label, symbol, enabled, triggered_today, condition_met")
-    .eq("user_id", user.id)
-    .eq("enabled", true);
-
-  return (data ?? []).map((row) => ({
-    id: row.id,
-    category: row.category,
-    targetLabel: row.target_label,
-    symbol: row.symbol,
-    enabled: row.enabled,
-    triggeredToday: row.triggered_today,
-    conditionMet: row.condition_met,
-  }));
+  // Background User Pipeline Wiring — the query itself now lives in the
+  // shared sessionless core (`alert-rule-facts.ts`), used by both this
+  // authenticated wrapper and the background pipeline. The core throws on
+  // query failure; this wrapper preserves its own historical contract for
+  // existing callers (reasoning/research/dashboard): a failed read
+  // degrades to an empty list, never a thrown error.
+  try {
+    return await loadActiveAlertRuleFactsForUser(user.id, supabase);
+  } catch (error) {
+    console.error("[intelligence-engine/actions] loadActiveAlertRuleFacts failed", error);
+    return [];
+  }
 }
 
 /** Real session user id, or the stable dev-preview demo id — the one place `getWavjorIntelligenceAction` resolves "whose memory is this" from, never a client-suppliable value. */
