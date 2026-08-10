@@ -32,7 +32,7 @@ async function seedRepos(opts: {
 describe("getBackgroundIntelligenceForUser", () => {
   it("a brand-new user with zero rows in either engine gets the honest empty-but-available state", async () => {
     const { signalRepository, radarRepository } = await seedRepos({});
-    const result = await getBackgroundIntelligenceForUser(USER_A, {
+    const result = await getBackgroundIntelligenceForUser(USER_A, null, {
       signalRepository,
       radarRepository,
     });
@@ -55,7 +55,7 @@ describe("getBackgroundIntelligenceForUser", () => {
       },
     });
     const { signalRepository, radarRepository } = await seedRepos({ signals: [critical] });
-    const result = await getBackgroundIntelligenceForUser(USER_A, {
+    const result = await getBackgroundIntelligenceForUser(USER_A, null, {
       signalRepository,
       radarRepository,
     });
@@ -75,7 +75,7 @@ describe("getBackgroundIntelligenceForUser", () => {
       },
     });
     const { signalRepository, radarRepository } = await seedRepos({ signals: [watching] });
-    const result = await getBackgroundIntelligenceForUser(USER_A, {
+    const result = await getBackgroundIntelligenceForUser(USER_A, null, {
       signalRepository,
       radarRepository,
     });
@@ -86,7 +86,7 @@ describe("getBackgroundIntelligenceForUser", () => {
   it("a resolved/invalidated (BACKGROUND_ONLY) item never appears in either bucket, even though it counts toward hasAnyBackgroundHistory", async () => {
     const resolved = buildRadarSituationRecordFixture({ lifecycle: "RESOLVED" });
     const { signalRepository, radarRepository } = await seedRepos({ situations: [resolved] });
-    const result = await getBackgroundIntelligenceForUser(USER_A, {
+    const result = await getBackgroundIntelligenceForUser(USER_A, null, {
       signalRepository,
       radarRepository,
     });
@@ -95,13 +95,13 @@ describe("getBackgroundIntelligenceForUser", () => {
     expect(result.hasAnyBackgroundHistory).toBe(true);
   });
 
-  it("a recurring, unchanged NOTABLE-eligible item does not appear as new in whileYouWereAway", async () => {
+  it("a recurring, unchanged NOTABLE-eligible item does not appear as new in whileYouWereAway (watermark after its observedAt)", async () => {
     const unchanged = buildSignalRecordFixture({
       lifecycle: "ACTIVE",
       strength: { score: 55, band: "MODERATE", components: [] },
     });
     const { signalRepository, radarRepository } = await seedRepos({ signals: [unchanged] });
-    const result = await getBackgroundIntelligenceForUser(USER_A, {
+    const result = await getBackgroundIntelligenceForUser(USER_A, "2026-08-10T13:00:00.000Z", {
       signalRepository,
       radarRepository,
     });
@@ -111,7 +111,7 @@ describe("getBackgroundIntelligenceForUser", () => {
   it("simulated/mock evidence can never produce a trusted whileYouWereAway or wavjorIsWatching item", async () => {
     const mock = buildSignalRecordFixture({ isSimulated: true, provenance: "MOCK" });
     const { signalRepository, radarRepository } = await seedRepos({ signals: [mock] });
-    const result = await getBackgroundIntelligenceForUser(USER_A, {
+    const result = await getBackgroundIntelligenceForUser(USER_A, null, {
       signalRepository,
       radarRepository,
     });
@@ -127,7 +127,7 @@ describe("getBackgroundIntelligenceForUser", () => {
     const { signalRepository, radarRepository } = await seedRepos({
       signals: [unavailableEvidence],
     });
-    const result = await getBackgroundIntelligenceForUser(USER_A, {
+    const result = await getBackgroundIntelligenceForUser(USER_A, null, {
       signalRepository,
       radarRepository,
     });
@@ -165,7 +165,7 @@ describe("getBackgroundIntelligenceForUser", () => {
     const { signalRepository, radarRepository } = await seedRepos({
       signals: [...criticalSignals, ...watchingSignals],
     });
-    const result = await getBackgroundIntelligenceForUser(USER_A, {
+    const result = await getBackgroundIntelligenceForUser(USER_A, null, {
       signalRepository,
       radarRepository,
     });
@@ -183,7 +183,7 @@ describe("getBackgroundIntelligenceForUser", () => {
       clear: vi.fn(),
     };
     const radarRepository = createInMemoryRadarRepository();
-    const result = await getBackgroundIntelligenceForUser(USER_A, {
+    const result = await getBackgroundIntelligenceForUser(USER_A, null, {
       signalRepository: failingSignalRepository,
       radarRepository,
     });
@@ -200,7 +200,7 @@ describe("getBackgroundIntelligenceForUser", () => {
     await signalRepository.saveSignalState(USER_A, forUserA);
     await signalRepository.saveSignalState(USER_B, forUserB);
 
-    const resultA = await getBackgroundIntelligenceForUser(USER_A, {
+    const resultA = await getBackgroundIntelligenceForUser(USER_A, null, {
       signalRepository,
       radarRepository,
     });
@@ -229,10 +229,113 @@ describe("getBackgroundIntelligenceForUser", () => {
       listHistoryEvents: vi.fn(),
       clear: vi.fn(),
     };
-    await getBackgroundIntelligenceForUser(USER_A, { signalRepository, radarRepository });
+    await getBackgroundIntelligenceForUser(USER_A, null, { signalRepository, radarRepository });
     expect(listSignalStates).toHaveBeenCalledTimes(1);
     expect(listSituations).toHaveBeenCalledTimes(1);
     expect(listSignalStates).toHaveBeenCalledWith(USER_A);
     expect(listSituations).toHaveBeenCalledWith(USER_A);
+  });
+});
+
+describe("getBackgroundIntelligenceForUser — since-last-visit watermark semantics", () => {
+  it("first-ever visit (null watermark) shows a currently-eligible item as new, even though it is not this evaluation's freshest change", async () => {
+    const item = buildSignalRecordFixture({ lifecycle: "ACTIVE" });
+    const { signalRepository, radarRepository } = await seedRepos({ signals: [item] });
+    const result = await getBackgroundIntelligenceForUser(USER_A, null, {
+      signalRepository,
+      radarRepository,
+    });
+    expect(result.whileYouWereAway).toHaveLength(1);
+  });
+
+  it("a watermark strictly before the item's observedAt still shows it as new", async () => {
+    const item = buildSignalRecordFixture({ lifecycle: "ACTIVE" }); // observedAt 2026-08-10T12:00:00.000Z
+    const { signalRepository, radarRepository } = await seedRepos({ signals: [item] });
+    const result = await getBackgroundIntelligenceForUser(USER_A, "2026-08-10T11:00:00.000Z", {
+      signalRepository,
+      radarRepository,
+    });
+    expect(result.whileYouWereAway).toHaveLength(1);
+  });
+
+  it("a watermark at/after the item's observedAt hides it — the user already saw this", async () => {
+    const item = buildSignalRecordFixture({ lifecycle: "ACTIVE" });
+    const { signalRepository, radarRepository } = await seedRepos({ signals: [item] });
+    const result = await getBackgroundIntelligenceForUser(USER_A, "2026-08-10T12:00:00.000Z", {
+      signalRepository,
+      radarRepository,
+    });
+    expect(result.whileYouWereAway).toEqual([]);
+  });
+
+  it("the exact gap the watermark fixes: a signal that changed and then stabilized between two visits still shows as new — lifecycle/novelty alone would have hidden it", async () => {
+    // observedAt reflects when it LAST genuinely changed (2026-08-10T14:00) even
+    // though lifecycle has since settled back to ACTIVE (novelty proxy = UNCHANGED).
+    const stabilizedAfterChange = buildSignalRecordFixture({
+      lifecycle: "ACTIVE",
+      updatedAt: "2026-08-10T14:00:00.000Z",
+    });
+    const { signalRepository, radarRepository } = await seedRepos({
+      signals: [stabilizedAfterChange],
+    });
+    // User's last visit was BEFORE the change happened.
+    const result = await getBackgroundIntelligenceForUser(USER_A, "2026-08-10T13:00:00.000Z", {
+      signalRepository,
+      radarRepository,
+    });
+    expect(result.whileYouWereAway).toHaveLength(1);
+    expect(result.whileYouWereAway[0].isNewSinceLastView).toBe(false); // engine-truth proxy alone says "not new"
+  });
+
+  it("a user opening the Dashboard twice in quick succession with an advancing watermark sees the item once, not twice", async () => {
+    const item = buildSignalRecordFixture({ lifecycle: "ACTIVE" }); // observedAt 12:00:00
+    const { signalRepository, radarRepository } = await seedRepos({ signals: [item] });
+
+    const firstVisit = await getBackgroundIntelligenceForUser(USER_A, null, {
+      signalRepository,
+      radarRepository,
+    });
+    expect(firstVisit.whileYouWereAway).toHaveLength(1);
+
+    // Second visit's watermark is now "after" the item's observedAt (simulating
+    // actions.ts having advanced it to "now" following the first, successful visit).
+    const secondVisit = await getBackgroundIntelligenceForUser(USER_A, "2026-08-10T12:05:00.000Z", {
+      signalRepository,
+      radarRepository,
+    });
+    expect(secondVisit.whileYouWereAway).toEqual([]);
+  });
+
+  it("an item that changes again after the user acknowledged the first change becomes new again", async () => {
+    const { signalRepository, radarRepository } = await seedRepos({
+      signals: [
+        buildSignalRecordFixture({ lifecycle: "ACTIVE", updatedAt: "2026-08-10T12:00:00.000Z" }),
+      ],
+    });
+
+    // User visits after the first change — no longer new.
+    const afterFirstChange = await getBackgroundIntelligenceForUser(
+      USER_A,
+      "2026-08-10T12:30:00.000Z",
+      { signalRepository, radarRepository },
+    );
+    expect(afterFirstChange.whileYouWereAway).toEqual([]);
+
+    // The signal materially changes again, later.
+    await signalRepository.saveSignalState(
+      USER_A,
+      buildSignalRecordFixture({
+        lifecycle: "STRENGTHENING",
+        updatedAt: "2026-08-10T13:00:00.000Z",
+      }),
+    );
+
+    // Same watermark as the user's last visit (12:30) — the new change (13:00) is after it.
+    const afterSecondChange = await getBackgroundIntelligenceForUser(
+      USER_A,
+      "2026-08-10T12:30:00.000Z",
+      { signalRepository, radarRepository },
+    );
+    expect(afterSecondChange.whileYouWereAway).toHaveLength(1);
   });
 });

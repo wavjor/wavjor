@@ -4,6 +4,7 @@ import type { RadarRepository } from "@/features/radar-engine/in-memory-reposito
 import { getSignalRepository } from "@/features/signal-engine/persistence";
 import { getRadarRepository } from "@/features/radar-engine/persistence";
 import {
+  applyLastVisitWatermark,
   radarToBackgroundItem,
   signalToBackgroundItem,
 } from "@/features/background-intelligence/presentation";
@@ -21,17 +22,15 @@ import {
  * triggers the Signal Engine, the Radar Engine, the Intelligence Engine,
  * the Research Engine, or an AI provider — only two bounded repository
  * reads (`listSignalStates`/`listSituations`, each hard-capped at 500 rows
- * by their own repositories). `actions.ts` is the only intended caller from
- * the Dashboard.
- *
- * NOTE (mirrors `signal-engine/persistence.ts` / `radar-engine/persistence.ts`'s
- * own doc comments): the backing migrations exist locally but have
- * deliberately NOT been applied to the shared/production Supabase project
- * yet. Until they are, both repository reads fail at query time in
- * production — the try/catch below degrades that to
- * `UNAVAILABLE_BACKGROUND_INTELLIGENCE` (an honest "we could not check"
- * state, never a fabricated "nothing changed").
+ * by their own repositories). `actions.ts` is the only intended Dashboard
+ * caller; `background-orchestration/persistence.ts`'s notification
+ * materialization step is the other (see `getAllBackgroundIntelligenceItemsForUser`).
  */
+
+export type BackgroundIntelligenceRepositories = {
+  signalRepository: SignalRepository;
+  radarRepository: RadarRepository;
+};
 
 const MAX_WHILE_YOU_WERE_AWAY = 3;
 const MAX_WAVJOR_IS_WATCHING = 6;
@@ -52,10 +51,36 @@ function sortByAttention(items: BackgroundIntelligenceItem[]): BackgroundIntelli
   });
 }
 
-export type BackgroundIntelligenceRepositories = {
-  signalRepository: SignalRepository;
-  radarRepository: RadarRepository;
-};
+async function resolveRepositories(
+  repositories?: BackgroundIntelligenceRepositories,
+): Promise<BackgroundIntelligenceRepositories> {
+  return {
+    signalRepository: repositories?.signalRepository ?? (await getSignalRepository()),
+    radarRepository: repositories?.radarRepository ?? (await getRadarRepository()),
+  };
+}
+
+/**
+ * The full, uncapped, unsorted set of items for a user — raw engine truth,
+ * no "While You Were Away"/"Wavjor Is Watching" bucketing or caps applied.
+ * Used by `getBackgroundIntelligenceForUser` below (which caps/sorts it for
+ * Dashboard display) AND by the background orchestration pipeline's
+ * notification materialization step (which needs every CRITICAL/ATTENTION
+ * item, not just the 3 the Dashboard shows — a real item must never lose
+ * its shot at a notification purely because more than 3 items were
+ * eligible this evaluation).
+ */
+export async function getAllBackgroundIntelligenceItemsForUser(
+  userId: string,
+  repositories?: BackgroundIntelligenceRepositories,
+): Promise<BackgroundIntelligenceItem[]> {
+  const { signalRepository, radarRepository } = await resolveRepositories(repositories);
+  const [signalRecords, radarRecords] = await Promise.all([
+    signalRepository.listSignalStates(userId),
+    radarRepository.listSituations(userId),
+  ]);
+  return [...signalRecords.map(signalToBackgroundItem), ...radarRecords.map(radarToBackgroundItem)];
+}
 
 /**
  * `userId` must already be derived server-side from a real session (see
@@ -63,32 +88,29 @@ export type BackgroundIntelligenceRepositories = {
  * every other engine repository does (row-level `userId` filter, no client
  * input shapes anything here). `repositories` is injectable for tests only;
  * production always resolves the real Supabase-backed repositories.
+ *
+ * `lastSeenWatermark` is the per-user "last viewed the Dashboard" timestamp
+ * (`user_settings.background_intelligence_last_seen_at`, `null` if never
+ * viewed) — `actions.ts` reads it before calling this and is the only
+ * thing that ever advances it, and only after a successful, non-unavailable
+ * read (never speculatively, never on failure).
  */
 export async function getBackgroundIntelligenceForUser(
   userId: string,
+  lastSeenWatermark: string | null,
   repositories?: BackgroundIntelligenceRepositories,
 ): Promise<BackgroundIntelligenceForDashboard> {
   try {
-    const signalRepository = repositories?.signalRepository ?? (await getSignalRepository());
-    const radarRepository = repositories?.radarRepository ?? (await getRadarRepository());
-
-    const [signalRecords, radarRecords] = await Promise.all([
-      signalRepository.listSignalStates(userId),
-      radarRepository.listSituations(userId),
-    ]);
-
-    const hasAnyBackgroundHistory = signalRecords.length > 0 || radarRecords.length > 0;
+    const allItemsRaw = await getAllBackgroundIntelligenceItemsForUser(userId, repositories);
+    const hasAnyBackgroundHistory = allItemsRaw.length > 0;
     if (!hasAnyBackgroundHistory) return EMPTY_BACKGROUND_INTELLIGENCE;
 
-    const allItems = [
-      ...signalRecords.map(signalToBackgroundItem),
-      ...radarRecords.map(radarToBackgroundItem),
-    ];
+    const allItems = applyLastVisitWatermark(allItemsRaw, lastSeenWatermark);
 
     const whileYouWereAway = sortByAttention(
       allItems.filter(
         (item) =>
-          item.isNewSinceLastView &&
+          item.isNewSinceLastVisit &&
           (item.attentionClass === "CRITICAL" ||
             item.attentionClass === "ATTENTION" ||
             item.attentionClass === "NOTABLE"),

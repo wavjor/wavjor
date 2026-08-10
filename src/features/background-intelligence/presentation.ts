@@ -218,6 +218,9 @@ export function radarToBackgroundItem(record: RadarSituationRecord): BackgroundI
     novelty: radarNovelty(record),
     isNewSinceLastView:
       radarNovelty(record) === "NEW" || radarNovelty(record) === "MATERIAL_CHANGE",
+    // Overwritten by `service.ts`'s `applyLastVisitWatermark()` — this pure
+    // mapping function has no watermark to compare against.
+    isNewSinceLastVisit: false,
     confidenceLabel: confidenceLabelFromScore(record.evidenceQuality.maxConfidenceScore),
     trustCaveat: trustCaveatFor(record.isSimulated, record.provenance, hasEvidence),
     isSimulated: record.isSimulated,
@@ -242,6 +245,9 @@ export function signalToBackgroundItem(record: SignalRecord): BackgroundIntellig
     lifecycle: record.lifecycle,
     novelty: signalNovelty(record),
     isNewSinceLastView: signalNovelty(record) !== "UNCHANGED",
+    // Overwritten by `service.ts`'s `applyLastVisitWatermark()` — this pure
+    // mapping function has no watermark to compare against.
+    isNewSinceLastVisit: false,
     confidenceLabel: confidenceLabelFromScore(maxConfidence),
     trustCaveat: trustCaveatFor(record.isSimulated, record.provenance, record.evidence.length > 0),
     isSimulated: record.isSimulated,
@@ -251,4 +257,64 @@ export function signalToBackgroundItem(record: SignalRecord): BackgroundIntellig
     lastSeenAt: record.updatedAt,
     href: `/assets/${record.symbol}`,
   };
+}
+
+// ---------------------------------------------------------------------------
+// Since-last-visit watermark — pure, explicit input, no hidden clock
+// ---------------------------------------------------------------------------
+
+/**
+ * Sets `isNewSinceLastVisit` on every item by comparing `observedAt`
+ * against `lastSeenWatermark` — a per-user "when did this person last look
+ * at their Dashboard" timestamp (`user_settings.background_intelligence_
+ * last_seen_at`, read/written by `actions.ts`, never by this pure
+ * function). `null` watermark means "never viewed before" — everything
+ * currently known is new to this user, since there is no prior visit to
+ * compare against.
+ *
+ * This is a strictly more accurate signal than the engine's own
+ * `novelty`/`lifecycle` for THIS specific question: a Radar situation that
+ * strengthened and then stabilized back to ACTIVE between two of a user's
+ * visits would look "unchanged" by `novelty` (which only reflects the MOST
+ * RECENT evaluation) even though it genuinely changed during their
+ * absence — but `lastChangedAt`/`updatedAt` only ever advances on a real
+ * change (dormant/unchanged records are never rewritten, per the frozen
+ * engines' own `lifecycle.ts`), so it still correctly compares as "after
+ * the watermark" no matter how many quiet evaluations happened in between.
+ */
+// ---------------------------------------------------------------------------
+// "While You Were Away" display state — hidden / calm / list are distinct
+// states (Phase 7/10), never conflated.
+// ---------------------------------------------------------------------------
+
+export type WhileYouWereAwayDisplayState = "hidden" | "calm" | "list";
+
+/**
+ * `"hidden"`: the read failed (`unavailable`) or the background system has
+ * never evaluated this user yet (`!hasAnyBackgroundHistory`) — never show
+ * an alarm for a transient outage, and never manufacture "getting started"
+ * filler for a brand-new user. `"calm"`: monitoring genuinely succeeded and
+ * found nothing worth surfacing — a real, positive outcome, not an empty
+ * one. `"list"`: at least one genuinely new, notable item to show.
+ */
+export function resolveWhileYouWereAwayDisplayState(params: {
+  hasAnyBackgroundHistory: boolean;
+  unavailable: boolean;
+  itemCount: number;
+}): WhileYouWereAwayDisplayState {
+  if (params.unavailable || !params.hasAnyBackgroundHistory) return "hidden";
+  return params.itemCount === 0 ? "calm" : "list";
+}
+
+export function applyLastVisitWatermark(
+  items: BackgroundIntelligenceItem[],
+  lastSeenWatermark: string | null,
+): BackgroundIntelligenceItem[] {
+  if (lastSeenWatermark === null) {
+    return items.map((item) => ({ ...item, isNewSinceLastVisit: true }));
+  }
+  return items.map((item) => ({
+    ...item,
+    isNewSinceLastVisit: item.observedAt > lastSeenWatermark,
+  }));
 }

@@ -7,7 +7,13 @@ export type AdminRole = "support" | "billing_admin" | "admin" | "super_admin";
 export type ProfileStatus = "active" | "suspended";
 export type SubscriptionPlan = "free" | "pro" | "enterprise";
 export type AssetType = "equity" | "crypto" | "commodity" | "cash";
-export type AlertRuleCategory = "price" | "portfolio-risk";
+// "background-intelligence" is hand-added ahead of codegen: migration
+// 20260810030000_background_intelligence_notifications.sql adds this enum
+// value but is deliberately NOT yet applied to the linked project (Docker
+// isn't installed locally, so `supabase gen types` can't run against it
+// either). Regenerate this file for real once that migration is applied —
+// this manual edit only exists so the new code compiles in the meantime.
+export type AlertRuleCategory = "price" | "portfolio-risk" | "background-intelligence";
 export type NotificationMethod = "push" | "email" | "sms";
 export type AlertType = "price_above" | "price_below" | "percent_change";
 export type NotificationType = "price_alert" | "system";
@@ -281,6 +287,8 @@ export type Database = {
           timezone: string | null;
           preferred_currency: PreferredCurrency;
           investment_interests: InvestmentInterest[];
+          // Hand-added ahead of codegen — see AlertRuleCategory's comment above.
+          background_intelligence_last_seen_at: string | null;
           created_at: string;
           updated_at: string;
         };
@@ -293,6 +301,7 @@ export type Database = {
           timezone?: string | null;
           preferred_currency?: PreferredCurrency;
           investment_interests?: InvestmentInterest[];
+          background_intelligence_last_seen_at?: string | null;
           created_at?: string;
           updated_at?: string;
         };
@@ -305,6 +314,7 @@ export type Database = {
           timezone?: string | null;
           preferred_currency?: PreferredCurrency;
           investment_interests?: InvestmentInterest[];
+          background_intelligence_last_seen_at?: string | null;
           created_at?: string;
           updated_at?: string;
         };

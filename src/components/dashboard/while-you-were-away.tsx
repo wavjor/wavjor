@@ -2,8 +2,10 @@ import Link from "next/link";
 import { ArrowRight } from "lucide-react";
 import { Badge, type badgeVariants } from "@/components/ui/badge";
 import { cn } from "@/lib/utils";
+import { resolveWhileYouWereAwayDisplayState } from "@/features/background-intelligence/presentation";
 import type {
   BackgroundIntelligenceAttentionClass,
+  BackgroundIntelligenceConfidenceLabel,
   BackgroundIntelligenceItem,
 } from "@/features/background-intelligence/types";
 import type { VariantProps } from "class-variance-authority";
@@ -24,6 +26,14 @@ const ATTENTION_LABEL: Record<BackgroundIntelligenceAttentionClass, string> = {
   NOTABLE: "Notable",
   WATCHING: "Watching",
   BACKGROUND_ONLY: "Background",
+};
+
+/** "How confident is Wavjor?" — deterministic, already-computed on the item; this is display copy only, no new computation. */
+const CONFIDENCE_LABEL_TEXT: Record<BackgroundIntelligenceConfidenceLabel, string> = {
+  HIGH: "High confidence",
+  MODERATE: "Moderate confidence",
+  LOW: "Low confidence",
+  INSUFFICIENT: "Not yet enough evidence to be confident",
 };
 
 type WhileYouWereAwayProps = {
@@ -55,7 +65,12 @@ export function WhileYouWereAway({
   unavailable,
   className,
 }: WhileYouWereAwayProps) {
-  if (unavailable || !hasAnyBackgroundHistory) return null;
+  const displayState = resolveWhileYouWereAwayDisplayState({
+    hasAnyBackgroundHistory,
+    unavailable,
+    itemCount: items.length,
+  });
+  if (displayState === "hidden") return null;
 
   return (
     <section className={cn("flex flex-col gap-5", className)}>
@@ -63,7 +78,7 @@ export function WhileYouWereAway({
         While You Were Away
       </p>
 
-      {items.length === 0 ? (
+      {displayState === "calm" ? (
         <p className="text-foreground/80 text-sm">
           Nothing needed your attention — Wavjor kept watching and everything looks steady.
         </p>
@@ -83,6 +98,9 @@ export function WhileYouWereAway({
               </div>
               <p className="text-muted-foreground max-w-lg text-sm leading-relaxed">
                 {item.whyItMatters}
+              </p>
+              <p className="text-muted-foreground/70 text-xs">
+                {CONFIDENCE_LABEL_TEXT[item.confidenceLabel]}
               </p>
               {item.trustCaveat && (
                 <p className="text-muted-foreground/70 text-xs italic">{item.trustCaveat}</p>

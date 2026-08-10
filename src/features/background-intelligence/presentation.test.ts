@@ -1,9 +1,11 @@
 import { describe, expect, it } from "vitest";
 import {
+  applyLastVisitWatermark,
   classifyRadarAttention,
   classifySignalAttention,
   radarNovelty,
   radarToBackgroundItem,
+  resolveWhileYouWereAwayDisplayState,
   signalNovelty,
   signalToBackgroundItem,
 } from "@/features/background-intelligence/presentation";
@@ -257,5 +259,92 @@ describe("radarToBackgroundItem / signalToBackgroundItem — mapping", () => {
   it("id is the stable underlying engine id, safe as a React key across re-evaluations", () => {
     const item = signalToBackgroundItem(buildSignalRecordFixture());
     expect(item.id).toBe("sig:asset:AAPL");
+  });
+});
+
+describe("applyLastVisitWatermark", () => {
+  it("a null watermark (never visited) marks every item as new", () => {
+    const items = [
+      signalToBackgroundItem(buildSignalRecordFixture()),
+      radarToBackgroundItem(buildRadarSituationRecordFixture()),
+    ];
+    const result = applyLastVisitWatermark(items, null);
+    expect(result.every((item) => item.isNewSinceLastVisit)).toBe(true);
+  });
+
+  it("an item observed after the watermark is new; one observed at/before it is not", () => {
+    const newer = signalToBackgroundItem(
+      buildSignalRecordFixture({ updatedAt: "2026-08-10T13:00:00.000Z" }),
+    );
+    const older = radarToBackgroundItem(
+      buildRadarSituationRecordFixture({ lastObservedAt: "2026-08-10T11:00:00.000Z" }),
+    );
+    const [newerResult, olderResult] = applyLastVisitWatermark(
+      [newer, older],
+      "2026-08-10T12:00:00.000Z",
+    );
+    expect(newerResult.isNewSinceLastVisit).toBe(true);
+    expect(olderResult.isNewSinceLastVisit).toBe(false);
+  });
+
+  it("never mutates the input array or its items", () => {
+    const items = [signalToBackgroundItem(buildSignalRecordFixture())];
+    const originalItem = items[0];
+    const result = applyLastVisitWatermark(items, null);
+    expect(result).not.toBe(items);
+    expect(result[0]).not.toBe(originalItem);
+    expect(originalItem.isNewSinceLastVisit).toBe(false);
+  });
+});
+
+describe("resolveWhileYouWereAwayDisplayState", () => {
+  it("an unavailable (failed) read is hidden, never an alarm — even if history exists and items were found", () => {
+    expect(
+      resolveWhileYouWereAwayDisplayState({
+        hasAnyBackgroundHistory: true,
+        unavailable: true,
+        itemCount: 3,
+      }),
+    ).toBe("hidden");
+  });
+
+  it("no background history yet is hidden, never manufactured 'getting started' filler", () => {
+    expect(
+      resolveWhileYouWereAwayDisplayState({
+        hasAnyBackgroundHistory: false,
+        unavailable: false,
+        itemCount: 0,
+      }),
+    ).toBe("hidden");
+  });
+
+  it("successful monitoring with zero notable items is 'calm' — a real, positive outcome, not empty", () => {
+    expect(
+      resolveWhileYouWereAwayDisplayState({
+        hasAnyBackgroundHistory: true,
+        unavailable: false,
+        itemCount: 0,
+      }),
+    ).toBe("calm");
+  });
+
+  it("successful monitoring with at least one item is 'list'", () => {
+    expect(
+      resolveWhileYouWereAwayDisplayState({
+        hasAnyBackgroundHistory: true,
+        unavailable: false,
+        itemCount: 1,
+      }),
+    ).toBe("list");
+  });
+
+  it("unavailable always wins over hasAnyBackgroundHistory — a failed read is never 'calm'", () => {
+    expect(
+      resolveWhileYouWereAwayDisplayState({
+        hasAnyBackgroundHistory: true,
+        unavailable: true,
+        itemCount: 0,
+      }),
+    ).toBe("hidden");
   });
 });

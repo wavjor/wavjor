@@ -111,7 +111,17 @@ async function loadShellData(): Promise<{
       .eq("user_id", user.id)
       .order("created_at", { ascending: true }),
     supabase.from("watchlist_items").select("symbol").eq("user_id", user.id),
-    supabase.from("alert_rules").select("*").eq("user_id", user.id),
+    // Excludes "background-intelligence" rows — those are internal
+    // notification-dedup bookkeeping (features/alerts/trigger-engine.ts's
+    // materializeBackgroundIntelligenceNotifications), never a user-managed
+    // alert rule; the Dashboard already renders those via its own
+    // BackgroundIntelligenceItem prop (WavjorWatching's backgroundItems),
+    // so including them here would double them up in useAlertsStore.
+    supabase
+      .from("alert_rules")
+      .select("*")
+      .eq("user_id", user.id)
+      .in("category", ["price", "portfolio-risk"]),
     supabase
       .from("notifications")
       .select("*")
@@ -166,23 +176,28 @@ async function loadShellData(): Promise<{
 
   const watchlistSymbols = (watchlistRows ?? []).map((row) => row.symbol);
 
-  const alertRules: AlertRule[] = (alertRows ?? []).map((row) => ({
-    id: row.id,
-    category: row.category,
-    targetLabel: row.target_label,
-    metricLabel: row.metric_label,
-    notificationMethod: row.notification_method,
-    enabled: row.enabled,
-    lastTriggered: row.last_triggered_at ? formatRelativeTime(row.last_triggered_at) : null,
-    triggeredToday: row.triggered_today,
-    isAiGenerated: row.is_ai_generated,
-    createdAt: row.created_at,
-    symbol: row.symbol,
-    alertType: row.alert_type,
-    targetValue: row.target_value === null ? null : Number(row.target_value),
-    alertName: row.alert_name,
-    conditionMet: row.condition_met,
-  }));
+  const alertRules: AlertRule[] = (alertRows ?? [])
+    .filter(
+      (row): row is typeof row & { category: "price" | "portfolio-risk" } =>
+        row.category === "price" || row.category === "portfolio-risk",
+    )
+    .map((row) => ({
+      id: row.id,
+      category: row.category,
+      targetLabel: row.target_label,
+      metricLabel: row.metric_label,
+      notificationMethod: row.notification_method,
+      enabled: row.enabled,
+      lastTriggered: row.last_triggered_at ? formatRelativeTime(row.last_triggered_at) : null,
+      triggeredToday: row.triggered_today,
+      isAiGenerated: row.is_ai_generated,
+      createdAt: row.created_at,
+      symbol: row.symbol,
+      alertType: row.alert_type,
+      targetValue: row.target_value === null ? null : Number(row.target_value),
+      alertName: row.alert_name,
+      conditionMet: row.condition_met,
+    }));
 
   const notifications: AppNotification[] = (notificationRows ?? []).map((row) => ({
     id: row.id,

@@ -54,8 +54,28 @@ export type BackgroundIntelligenceItem = {
   attentionClass: BackgroundIntelligenceAttentionClass;
   lifecycle: SignalLifecycleState | RadarLifecycleState;
   novelty: BackgroundIntelligenceNovelty;
-  /** Proxy for "appeared since your last visit" — no per-user read-tracking exists (deliberately not added this phase, see `service.ts`'s doc comment), so this reuses the engine's own novelty/lifecycle signal instead. */
+  /**
+   * Engine-truth novelty — "changed in the evaluation that produced this
+   * record" (from `novelty`/`lifecycle`, above). This is what drives
+   * notification eligibility (`notification-policy.ts`) — a notification
+   * fires because something objectively just changed, independent of which
+   * user is looking or when. It is NOT what drives "While You Were Away"
+   * inclusion — see `isNewSinceLastVisit` for that.
+   */
   isNewSinceLastView: boolean;
+  /**
+   * Personal viewing history — "changed since THIS user last looked at
+   * their Dashboard," computed by `service.ts` from a per-user watermark
+   * (`user_settings.background_intelligence_last_seen_at`) compared
+   * against `observedAt`. Deliberately separate from `isNewSinceLastView`:
+   * that field is pure engine truth and must never depend on who's asking
+   * or when; this one is the personalization layer on top, used ONLY to
+   * decide "While You Were Away" inclusion. `false` by default from
+   * `presentation.ts`'s pure mapping functions (which have no watermark to
+   * compare against) — `service.ts` always overwrites it via
+   * `applyLastVisitWatermark()` before this reaches a caller.
+   */
+  isNewSinceLastVisit: boolean;
   confidenceLabel: BackgroundIntelligenceConfidenceLabel;
   /** Non-null whenever the underlying evidence is simulated/mock/insufficient — the UI must render this, never silently upgrade the item's trustworthiness. `null` means fully evidentiary. */
   trustCaveat: string | null;

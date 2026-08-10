@@ -25,16 +25,29 @@ export async function loadActiveAlertRuleFactsForUser(
     .from("alert_rules")
     .select("id, category, target_label, symbol, enabled, triggered_today, condition_met")
     .eq("user_id", userId)
-    .eq("enabled", true);
+    .eq("enabled", true)
+    // "background-intelligence" rows are internal notification-dedup
+    // bookkeeping (features/alerts/trigger-engine.ts), not a user-authored
+    // alert intent — never a fact for the Intelligence Engine to reason
+    // over (that would feed the background pipeline's own output back into
+    // itself as if it were user input).
+    .in("category", ["price", "portfolio-risk"]);
   if (error) throw new Error(`alert_rules query failed: ${error.message}`);
 
-  return (data ?? []).map((row) => ({
-    id: row.id,
-    category: row.category,
-    targetLabel: row.target_label,
-    symbol: row.symbol,
-    enabled: row.enabled,
-    triggeredToday: row.triggered_today,
-    conditionMet: row.condition_met,
-  }));
+  // Runtime-narrows on top of the query's own `.in()` filter — defense in
+  // depth, not just trusting the filter blindly.
+  return (data ?? [])
+    .filter(
+      (row): row is typeof row & { category: "price" | "portfolio-risk" } =>
+        row.category === "price" || row.category === "portfolio-risk",
+    )
+    .map((row) => ({
+      id: row.id,
+      category: row.category,
+      targetLabel: row.target_label,
+      symbol: row.symbol,
+      enabled: row.enabled,
+      triggeredToday: row.triggered_today,
+      conditionMet: row.condition_met,
+    }));
 }
