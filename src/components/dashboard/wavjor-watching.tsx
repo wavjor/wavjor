@@ -6,20 +6,52 @@ import { Badge } from "@/components/ui/badge";
 import { buttonVariants } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { useAlertsStore } from "@/stores/alerts-store";
+import type { BackgroundIntelligenceItem } from "@/features/background-intelligence/types";
 
-const MAX_ROWS = 4;
+const MAX_ALERT_ROWS = 4;
+const MAX_BACKGROUND_ROWS = 3;
+
+type WatchRow = {
+  key: string;
+  label: string;
+  sublabel: string;
+  badgeLabel: string;
+  href: string | null;
+};
+
+function rowFromBackgroundItem(item: BackgroundIntelligenceItem): WatchRow {
+  return {
+    key: item.id,
+    label: item.title,
+    sublabel: item.summary,
+    badgeLabel: "Monitoring",
+    href: item.href,
+  };
+}
 
 /**
  * "Wavjor Is Watching" — rebuilt as an open, card-free monitoring strip
  * (was a boxed `<Card>`). Real active `alert_rules` via `useAlertsStore`
  * (hydrated from Supabase, same as every other store) — never fabricated
- * monitoring data. The dot uses the existing `animate-glow-pulse` keyframe,
- * same restrained 4s opacity breathe used for every other "this is alive"
- * indicator in the app, not a new blinking effect.
+ * monitoring data. As of the Background Intelligence UX phase, also merges
+ * in real WATCHING-tier `BackgroundIntelligenceItem`s (already computed
+ * server-side, passed down as a prop — this component never fetches them
+ * itself) so ongoing Signal/Radar monitoring shows up here too, not just
+ * user-created alert rules. The dot uses the existing `animate-glow-pulse`
+ * keyframe, same restrained 4s opacity breathe used for every other "this
+ * is alive" indicator in the app, not a new blinking effect.
  */
-export function WavjorWatching({ className }: { className?: string }) {
+export function WavjorWatching({
+  className,
+  backgroundItems = [],
+}: {
+  className?: string;
+  backgroundItems?: BackgroundIntelligenceItem[];
+}) {
   const rules = useAlertsStore((state) => state.rules);
-  const activeRules = rules.filter((rule) => rule.enabled).slice(0, MAX_ROWS);
+  const activeRules = rules.filter((rule) => rule.enabled).slice(0, MAX_ALERT_ROWS);
+  const backgroundRows = backgroundItems.slice(0, MAX_BACKGROUND_ROWS).map(rowFromBackgroundItem);
+  const isEmpty = activeRules.length === 0 && backgroundRows.length === 0;
 
   return (
     <section className={cn("flex flex-col gap-4", className)}>
@@ -39,7 +71,7 @@ export function WavjorWatching({ className }: { className?: string }) {
         </Link>
       </div>
 
-      {activeRules.length === 0 ? (
+      {isEmpty ? (
         <div className="border-border/40 flex flex-col items-start gap-3 border-t pt-5">
           <p className="text-muted-foreground text-sm">
             Nothing being watched yet — create a price or portfolio alert so Wavjor can start
@@ -73,6 +105,45 @@ export function WavjorWatching({ className }: { className?: string }) {
               </Badge>
             </div>
           ))}
+          {backgroundRows.map((row, index) => {
+            const content = (
+              <>
+                <span className="relative flex size-2 shrink-0 items-center justify-center">
+                  <span
+                    className="bg-intelligence/50 animate-glow-pulse absolute inset-0 rounded-full blur-[2px]"
+                    aria-hidden="true"
+                  />
+                  <span className="bg-intelligence relative size-1.5 rounded-full" />
+                </span>
+                <div className="min-w-0 flex-1">
+                  <p className="truncate text-sm font-medium">{row.label}</p>
+                  <p className="text-muted-foreground truncate text-xs">{row.sublabel}</p>
+                </div>
+                <Badge variant="outline" className="shrink-0">
+                  {row.badgeLabel}
+                </Badge>
+              </>
+            );
+            const rowClassName = "animate-in fade-in flex items-center gap-3 py-3.5 duration-500";
+            return row.href ? (
+              <Link
+                key={row.key}
+                href={row.href}
+                style={{ animationDelay: `${(activeRules.length + index) * 70}ms` }}
+                className={rowClassName}
+              >
+                {content}
+              </Link>
+            ) : (
+              <div
+                key={row.key}
+                style={{ animationDelay: `${(activeRules.length + index) * 70}ms` }}
+                className={rowClassName}
+              >
+                {content}
+              </div>
+            );
+          })}
         </div>
       )}
     </section>

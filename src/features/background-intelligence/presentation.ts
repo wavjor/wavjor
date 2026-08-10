@@ -1,0 +1,254 @@
+import { isEvidentiaryProvenance } from "@/features/research-engine/types";
+import type { SignalRecord } from "@/features/signal-engine/types";
+import type { RadarSituationRecord } from "@/features/radar-engine/types";
+import type {
+  BackgroundIntelligenceAttentionClass,
+  BackgroundIntelligenceConfidenceLabel,
+  BackgroundIntelligenceItem,
+  BackgroundIntelligenceNovelty,
+} from "@/features/background-intelligence/types";
+
+/**
+ * Pure, deterministic mapping from the frozen Signal/Radar engines' own
+ * persisted records into the one Dashboard-facing presentation shape — no
+ * I/O, no AI, no recomputation of anything the source engines already
+ * decided. Every derivation here reads existing fields only; nothing is
+ * invented. `service.ts` is the only caller.
+ */
+
+// ---------------------------------------------------------------------------
+// Attention classification — fail-closed: an unrecognized/degraded record
+// can only ever fall further down, never up.
+// ---------------------------------------------------------------------------
+
+/**
+ * Radar attention. Terminal/irrelevant/non-evidentiary situations are
+ * BACKGROUND_ONLY regardless of severity — a mock or resolved/invalidated
+ * situation can never look urgent. Otherwise severity band + relevance tier
+ * decide the tier: CRITICAL band on an owned/watchlist asset is CRITICAL;
+ * IMPORTANT band on owned/watchlist is ATTENTION; anything else with real
+ * evidence and some relevance is NOTABLE; general/no-relevance situations
+ * with real evidence are WATCHING.
+ */
+export function classifyRadarAttention(
+  record: RadarSituationRecord,
+): BackgroundIntelligenceAttentionClass {
+  if (record.lifecycle === "RESOLVED" || record.lifecycle === "INVALIDATED") {
+    return "BACKGROUND_ONLY";
+  }
+  if (record.isSimulated || !isEvidentiaryProvenance(record.provenance)) {
+    return "BACKGROUND_ONLY";
+  }
+  const personal = record.relevance.tier === "OWNED" || record.relevance.tier === "WATCHLIST";
+  // GENERAL is deliberately excluded here — it means "relevant to the market
+  // generally," not "relevant to this user specifically," so on its own it
+  // can only ever reach WATCHING, never NOTABLE.
+  const hasSpecificRelevance = personal || record.relevance.tier === "OPPORTUNITY";
+  if (record.severity.band === "CRITICAL" && personal) return "CRITICAL";
+  if (record.severity.band === "CRITICAL" || (record.severity.band === "IMPORTANT" && personal)) {
+    return "ATTENTION";
+  }
+  if (hasSpecificRelevance) return "NOTABLE";
+  return "WATCHING";
+}
+
+/**
+ * Signal attention. Mirrors Radar's structure over the Signal vocabulary:
+ * CLOSED/INVALIDATED or non-evidentiary/simulated signals never surface
+ * prominently; `actionEligible` compliance + a real user relationship
+ * (HOLDING/WATCHLIST) + STRONG strength is the only path to
+ * CRITICAL/ATTENTION; a held/watched asset with weaker but real, actionable
+ * evidence is NOTABLE; everything else evidentiary is WATCHING.
+ */
+export function classifySignalAttention(
+  record: SignalRecord,
+): BackgroundIntelligenceAttentionClass {
+  if (record.lifecycle === "CLOSED" || record.lifecycle === "INVALIDATED") {
+    return "BACKGROUND_ONLY";
+  }
+  if (record.isSimulated || !isEvidentiaryProvenance(record.provenance)) {
+    return "BACKGROUND_ONLY";
+  }
+  const personal = record.relevance.tier === "HOLDING" || record.relevance.tier === "WATCHLIST";
+  const actionable = record.compliance.actionEligible;
+  if (personal && actionable && record.strength.band === "STRONG") {
+    return record.relevance.assetConcentrationFlag ? "CRITICAL" : "ATTENTION";
+  }
+  if (personal && actionable && record.strength.band === "MODERATE") return "NOTABLE";
+  if (personal) return "NOTABLE";
+  return "WATCHING";
+}
+
+// ---------------------------------------------------------------------------
+// Novelty
+// ---------------------------------------------------------------------------
+
+export function radarNovelty(record: RadarSituationRecord): BackgroundIntelligenceNovelty {
+  if (record.lifecycle === "NEW" || record.novelty === "FIRST_DETECTION") return "NEW";
+  if (record.novelty === "MATERIAL_CHANGE") return "MATERIAL_CHANGE";
+  if (record.novelty === "CONFIRMING_EVIDENCE") return "CONFIRMING";
+  return "UNCHANGED";
+}
+
+export function signalNovelty(record: SignalRecord): BackgroundIntelligenceNovelty {
+  if (record.lifecycle === "NEW") return "NEW";
+  if (record.lifecycle === "STRENGTHENING" || record.lifecycle === "WEAKENING") {
+    return "MATERIAL_CHANGE";
+  }
+  return "UNCHANGED";
+}
+
+// ---------------------------------------------------------------------------
+// Confidence label
+// ---------------------------------------------------------------------------
+
+function confidenceLabelFromScore(score: number): BackgroundIntelligenceConfidenceLabel {
+  if (score >= 70) return "HIGH";
+  if (score >= 40) return "MODERATE";
+  if (score > 0) return "LOW";
+  return "INSUFFICIENT";
+}
+
+// ---------------------------------------------------------------------------
+// "Why this matters to me" — deterministic, template-based, real-field-only
+// ---------------------------------------------------------------------------
+
+const GENERIC_WATCHLIST_REASON = "Wavjor detected a change in an asset you follow.";
+const GENERIC_FALLBACK_REASON = "Wavjor detected a market change that may be worth knowing about.";
+
+function radarWhyItMatters(record: RadarSituationRecord): string {
+  const symbol = record.primarySymbol;
+  if (record.relevance.tier === "OWNED" && symbol) {
+    return `You hold ${symbol}, and this directly affects a position in your portfolio.`;
+  }
+  if (record.relevance.tier === "WATCHLIST" && symbol) {
+    return `${symbol} is on your watchlist, and this is a change in it.`;
+  }
+  if (record.relevance.tier === "OPPORTUNITY" && symbol) {
+    return `${symbol} matches something Wavjor has flagged as a potential opportunity for you.`;
+  }
+  return GENERIC_FALLBACK_REASON;
+}
+
+function signalWhyItMatters(record: SignalRecord): string {
+  const weight = record.relevance.positionWeightPercent;
+  if (record.relevance.tier === "HOLDING" && weight !== null) {
+    return `${record.symbol} is ${weight.toFixed(1)}% of your portfolio, and Wavjor's outlook on it just changed.`;
+  }
+  if (record.relevance.tier === "HOLDING") {
+    return `You hold ${record.symbol}, and Wavjor's outlook on it just changed.`;
+  }
+  if (record.relevance.tier === "WATCHLIST") {
+    return `${record.symbol} is on your watchlist. ${GENERIC_WATCHLIST_REASON}`;
+  }
+  return GENERIC_FALLBACK_REASON;
+}
+
+// ---------------------------------------------------------------------------
+// Title / summary — deterministic, structured-fact-derived (never prose from an LLM)
+// ---------------------------------------------------------------------------
+
+function radarTitle(record: RadarSituationRecord): string {
+  const subject = record.primarySymbol ?? record.affectedAssets[0] ?? "the market";
+  const directionWord =
+    record.direction === "POSITIVE"
+      ? "positive"
+      : record.direction === "NEGATIVE"
+        ? "negative"
+        : null;
+  return directionWord
+    ? `${subject}: ${directionWord} development`
+    : `${subject}: notable development`;
+}
+
+function radarSummary(record: RadarSituationRecord): string {
+  return record.summaryFacts.length > 0
+    ? record.summaryFacts.join(" · ")
+    : `Wavjor is tracking a ${record.situationType.toLowerCase().replace(/_/g, " ")} situation.`;
+}
+
+function signalTitle(record: SignalRecord): string {
+  const directionWord =
+    record.direction === "POSITIVE"
+      ? "improving outlook"
+      : record.direction === "NEGATIVE"
+        ? "weakening outlook"
+        : record.direction === "NEUTRAL"
+          ? "steady outlook"
+          : "insufficient evidence";
+  return `${record.symbol}: ${directionWord}`;
+}
+
+function signalSummary(record: SignalRecord): string {
+  const band = record.strength.band.toLowerCase();
+  const action = record.actionDirection.replace(/_/g, " ").toLowerCase();
+  return `${band === "none" ? "No" : band[0].toUpperCase() + band.slice(1)} strength signal — Wavjor's current consideration: ${action}.`;
+}
+
+// ---------------------------------------------------------------------------
+// Trust caveat
+// ---------------------------------------------------------------------------
+
+function trustCaveatFor(
+  isSimulated: boolean,
+  provenance: string,
+  hasEvidence: boolean,
+): string | null {
+  if (isSimulated) return "Based on simulated data — not yet confirmed by a live source.";
+  if (!hasEvidence) return "Wavjor could not gather enough live evidence to confirm this yet.";
+  if (provenance === "UNAVAILABLE") return "Live data was unavailable for this check.";
+  return null;
+}
+
+// ---------------------------------------------------------------------------
+// Public mapping functions
+// ---------------------------------------------------------------------------
+
+export function radarToBackgroundItem(record: RadarSituationRecord): BackgroundIntelligenceItem {
+  const hasEvidence = record.evidenceQuality.liveSupportingCount > 0;
+  return {
+    id: record.radarSituationId,
+    sourceEngine: "radar",
+    symbol: record.primarySymbol,
+    title: radarTitle(record),
+    summary: radarSummary(record),
+    whyItMatters: radarWhyItMatters(record),
+    attentionClass: classifyRadarAttention(record),
+    lifecycle: record.lifecycle,
+    novelty: radarNovelty(record),
+    isNewSinceLastView:
+      radarNovelty(record) === "NEW" || radarNovelty(record) === "MATERIAL_CHANGE",
+    confidenceLabel: confidenceLabelFromScore(record.evidenceQuality.maxConfidenceScore),
+    trustCaveat: trustCaveatFor(record.isSimulated, record.provenance, hasEvidence),
+    isSimulated: record.isSimulated,
+    provenance: record.provenance,
+    observedAt: record.lastObservedAt,
+    firstSeenAt: record.firstDetectedAt,
+    lastSeenAt: record.lastChangedAt,
+    href: record.primarySymbol ? `/assets/${record.primarySymbol}` : null,
+  };
+}
+
+export function signalToBackgroundItem(record: SignalRecord): BackgroundIntelligenceItem {
+  const maxConfidence = record.evidence.reduce((max, ref) => Math.max(max, ref.confidenceScore), 0);
+  return {
+    id: record.signalId,
+    sourceEngine: "signal",
+    symbol: record.symbol,
+    title: signalTitle(record),
+    summary: signalSummary(record),
+    whyItMatters: signalWhyItMatters(record),
+    attentionClass: classifySignalAttention(record),
+    lifecycle: record.lifecycle,
+    novelty: signalNovelty(record),
+    isNewSinceLastView: signalNovelty(record) !== "UNCHANGED",
+    confidenceLabel: confidenceLabelFromScore(maxConfidence),
+    trustCaveat: trustCaveatFor(record.isSimulated, record.provenance, record.evidence.length > 0),
+    isSimulated: record.isSimulated,
+    provenance: record.provenance,
+    observedAt: record.updatedAt,
+    firstSeenAt: record.createdAt,
+    lastSeenAt: record.updatedAt,
+    href: `/assets/${record.symbol}`,
+  };
+}

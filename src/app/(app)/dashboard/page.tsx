@@ -17,6 +17,7 @@ import { IntelligenceSurface } from "@/components/dashboard/intelligence-surface
 import { MarketShifts } from "@/components/dashboard/market-shifts";
 import { NextConsideration } from "@/components/dashboard/next-consideration";
 import { WavjorWatching } from "@/components/dashboard/wavjor-watching";
+import { WhileYouWereAway } from "@/components/dashboard/while-you-were-away";
 import { DashboardWatchlistCard } from "@/components/dashboard/dashboard-watchlist-card";
 import { PersonalMarketInsightsCard } from "@/components/dashboard/personal-market-insights-card";
 import { AIInsightCard } from "@/components/dashboard/ai-insight-card";
@@ -27,17 +28,19 @@ import {
   runAlertCheckForSession,
   runPersonalAlertCheckForSession,
 } from "@/features/alerts/trigger-engine";
+import { getBackgroundIntelligenceAction } from "@/features/background-intelligence/actions";
 
 export const metadata: Metadata = { title: "Dashboard" };
 
 const REVEAL = "animate-in fade-in slide-in-from-bottom-2 duration-700";
 
 export default async function DashboardPage() {
-  const [displayName, instruments] = await Promise.all([
+  const [displayName, instruments, , , backgroundIntelligence] = await Promise.all([
     getDisplayName(),
     getMarketIndices(),
     runAlertCheckForSession(),
     runPersonalAlertCheckForSession(),
+    getBackgroundIntelligenceAction(),
   ]);
 
   const environmentSignals = buildEnvironmentSignals(instruments);
@@ -70,6 +73,14 @@ export default async function DashboardPage() {
           <IntelligenceSurface />
         </div>
 
+        <div style={{ animationDelay: "300ms" }} className={REVEAL}>
+          <WhileYouWereAway
+            items={backgroundIntelligence.whileYouWereAway}
+            hasAnyBackgroundHistory={backgroundIntelligence.hasAnyBackgroundHistory}
+            unavailable={backgroundIntelligence.unavailable}
+          />
+        </div>
+
         <div
           style={{ animationDelay: "360ms" }}
           className={cn(REVEAL, "grid grid-cols-1 gap-10 lg:grid-cols-2")}
@@ -79,7 +90,7 @@ export default async function DashboardPage() {
         </div>
 
         <div style={{ animationDelay: "440ms" }} className={REVEAL}>
-          <WavjorWatching />
+          <WavjorWatching backgroundItems={backgroundIntelligence.wavjorIsWatching} />
         </div>
 
         <div className="border-border/40 flex flex-col gap-1 border-t pt-8">
