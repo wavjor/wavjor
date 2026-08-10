@@ -6,6 +6,7 @@ import type {
   BackgroundIntelligenceConfidenceLabel,
   BackgroundIntelligenceItem,
   BackgroundIntelligenceNovelty,
+  BackgroundMonitoringStatus,
 } from "@/features/background-intelligence/types";
 
 /**
@@ -283,27 +284,47 @@ export function signalToBackgroundItem(record: SignalRecord): BackgroundIntellig
  * the watermark" no matter how many quiet evaluations happened in between.
  */
 // ---------------------------------------------------------------------------
-// "While You Were Away" display state — hidden / calm / list are distinct
-// states (Phase 7/10), never conflated.
+// "While You Were Away" display state — five distinct states (Trust &
+// Activity UX), never conflated. Unlike the previous design, `UNAVAILABLE`
+// and `NEVER_RUN` are no longer hidden: silently showing nothing when
+// monitoring failed or hasn't started yet is itself a trust gap ("did
+// Wavjor even try?") — Wavjor says so plainly instead.
 // ---------------------------------------------------------------------------
 
-export type WhileYouWereAwayDisplayState = "hidden" | "calm" | "list";
+export type WhileYouWereAwayDisplayState =
+  "list" | "calm" | "calm-partial" | "unavailable" | "starting";
 
 /**
- * `"hidden"`: the read failed (`unavailable`) or the background system has
- * never evaluated this user yet (`!hasAnyBackgroundHistory`) — never show
- * an alarm for a transient outage, and never manufacture "getting started"
- * filler for a brand-new user. `"calm"`: monitoring genuinely succeeded and
- * found nothing worth surfacing — a real, positive outcome, not an empty
- * one. `"list"`: at least one genuinely new, notable item to show.
+ * Real findings always win (Phase 6 hierarchy) — `"list"` whenever at least
+ * one genuinely new, notable item exists, regardless of monitoring status
+ * nuance (in practice this can only coexist with `HEALTHY`/`PARTIAL`, since
+ * `UNAVAILABLE`/`NEVER_RUN` never have items to begin with). Otherwise the
+ * state mirrors `BackgroundMonitoringStatus.status` directly:
+ * - `"calm"` (HEALTHY): the only state allowed an unqualified "everything
+ *   looks steady" claim — every evidence family was available.
+ * - `"calm-partial"` (PARTIAL): monitoring ran and found nothing, but at
+ *   least one evidence family was limited — the calm claim must be
+ *   qualified, never presented as unconditional.
+ * - `"unavailable"` (UNAVAILABLE): the read itself failed — never fabricate
+ *   reassurance; show the honest "couldn't complete monitoring" state.
+ * - `"starting"` (NEVER_RUN): no background history exists yet — never
+ *   pretend historical monitoring occurred.
  */
 export function resolveWhileYouWereAwayDisplayState(params: {
-  hasAnyBackgroundHistory: boolean;
-  unavailable: boolean;
+  monitoringStatus: Pick<BackgroundMonitoringStatus, "status">;
   itemCount: number;
 }): WhileYouWereAwayDisplayState {
-  if (params.unavailable || !params.hasAnyBackgroundHistory) return "hidden";
-  return params.itemCount === 0 ? "calm" : "list";
+  if (params.itemCount > 0) return "list";
+  switch (params.monitoringStatus.status) {
+    case "NEVER_RUN":
+      return "starting";
+    case "UNAVAILABLE":
+      return "unavailable";
+    case "PARTIAL":
+      return "calm-partial";
+    case "HEALTHY":
+      return "calm";
+  }
 }
 
 export function applyLastVisitWatermark(

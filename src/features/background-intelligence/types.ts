@@ -89,6 +89,96 @@ export type BackgroundIntelligenceItem = {
   href: string | null;
 };
 
+// ---------------------------------------------------------------------------
+// Trust & Activity — "did Wavjor really work, and how completely?" This is
+// deliberately a SEPARATE concept from the findings themselves
+// (`whileYouWereAway`/`wavjorIsWatching`): a user can have zero findings AND
+// full confidence ("Wavjor checked everything and found nothing"), or zero
+// findings and reduced confidence ("Wavjor checked, but part of its evidence
+// was unavailable — treat 'nothing surfaced' with that caveat"). Equating
+// "no surfaced intelligence" with "everything is fine" is exactly the trust
+// bug this contract exists to prevent. Entirely derived from data the
+// Dashboard already fetches (the same `signalRecords`/`radarRecords` behind
+// `whileYouWereAway`/`wavjorIsWatching`) — see `monitoring-status.ts`. No
+// new provider/LLM/Research calls, no new repository reads.
+// ---------------------------------------------------------------------------
+
+/**
+ * Per-evidence-family coverage, derived from real evidence provenance —
+ * never from a hardcoded provider name (a future provider swap, e.g. for
+ * news, changes nothing here, only what feeds it).
+ * - `AVAILABLE`: at least one live, non-simulated evidence item for this
+ *   family fed into this evaluation.
+ * - `LIMITED`: evidence for this family exists, but none of it is
+ *   evidentiary (all simulated/mock/fallback) — the real, current state of
+ *   `newsEvents` in production (FMP's news endpoints are plan-restricted).
+ * - `UNAVAILABLE`: the read itself failed — see `status: "UNAVAILABLE"`
+ *   below, which sets every family to this value uniformly rather than
+ *   fabricating a per-family distinction the data can't actually support.
+ * - `NOT_APPLICABLE`: this evaluation never attempted this family at all
+ *   (e.g. no evidence of any kind exists yet to categorize).
+ */
+export type CoverageState = "AVAILABLE" | "LIMITED" | "UNAVAILABLE" | "NOT_APPLICABLE";
+
+export type BackgroundMonitoringCoverage = {
+  /** Evidence family `"market"` — momentum/volatility/52-week-position facts, built from quotes + historical prices. */
+  marketData: CoverageState;
+  /** Evidence family `"company"` — profile/ratios/financials facts. */
+  fundamentals: CoverageState;
+  /** Evidence family `"event"` — news-derived company-event facts. */
+  newsEvents: CoverageState;
+};
+
+/**
+ * - `NEVER_RUN`: no background history exists yet for this user.
+ * - `UNAVAILABLE`: the persisted-state read itself failed — Wavjor cannot
+ *   make ANY trustworthy statement about coverage or findings right now.
+ *   The ONLY state that can follow `hasAnyBackgroundHistory`/`unavailable`'s
+ *   existing "read failed" signal.
+ * - `PARTIAL`: the read succeeded and history exists, but at least one
+ *   evidence family is `LIMITED` — "nothing surfaced" must be qualified,
+ *   never presented as unconditional calm.
+ * - `HEALTHY`: the read succeeded, history exists, and every evidence
+ *   family is `AVAILABLE` or `NOT_APPLICABLE` — the ONLY state allowed to
+ *   make an unqualified "everything looks steady" claim.
+ */
+export type BackgroundMonitoringStatusValue = "HEALTHY" | "PARTIAL" | "UNAVAILABLE" | "NEVER_RUN";
+
+export type BackgroundMonitoringStatus = {
+  status: BackgroundMonitoringStatusValue;
+  /** The most recent `observedAt` across every persisted item — `null` only when `status` is `NEVER_RUN` or `UNAVAILABLE`. Never backdated, never "just now" when it wasn't. */
+  lastCheckedAt: string | null;
+  /** Distinct symbols with at least one persisted Signal/Radar record — deliberately NOT "checks since last visit" (see `monitoring-status.ts`'s doc comment for why that's omitted rather than approximated). */
+  monitoredAssetCount: number;
+  coverage: BackgroundMonitoringCoverage;
+  /** `true` when `whileYouWereAway` has at least one real, trust-worthy finding — when true, the findings are the hero (Phase 6's hierarchy) and this status becomes supporting proof, never the other way around. */
+  hasReliableFindings: boolean;
+};
+
+export const NEVER_RUN_MONITORING_STATUS: BackgroundMonitoringStatus = {
+  status: "NEVER_RUN",
+  lastCheckedAt: null,
+  monitoredAssetCount: 0,
+  coverage: {
+    marketData: "NOT_APPLICABLE",
+    fundamentals: "NOT_APPLICABLE",
+    newsEvents: "NOT_APPLICABLE",
+  },
+  hasReliableFindings: false,
+};
+
+export const UNAVAILABLE_MONITORING_STATUS: BackgroundMonitoringStatus = {
+  status: "UNAVAILABLE",
+  lastCheckedAt: null,
+  monitoredAssetCount: 0,
+  coverage: {
+    marketData: "UNAVAILABLE",
+    fundamentals: "UNAVAILABLE",
+    newsEvents: "UNAVAILABLE",
+  },
+  hasReliableFindings: false,
+};
+
 export type BackgroundIntelligenceForDashboard = {
   /** NOTABLE-or-higher, genuinely new/changed items — "While You Were Away" material, bounded (see `service.ts`). */
   whileYouWereAway: BackgroundIntelligenceItem[];
@@ -106,6 +196,8 @@ export type BackgroundIntelligenceForDashboard = {
    * a brand-new user with zero history is `unavailable: false`.
    */
   unavailable: boolean;
+  /** The Trust & Activity summary — see above. Always present, always consistent with `hasAnyBackgroundHistory`/`unavailable`. */
+  monitoringStatus: BackgroundMonitoringStatus;
 };
 
 /** The honest "nothing to show" value for a read that genuinely succeeded — an unauthenticated caller and a genuinely brand-new user with zero background history safely collapse to this same shape. Never use this for a failed read; use `UNAVAILABLE_BACKGROUND_INTELLIGENCE` instead. */
@@ -114,6 +206,7 @@ export const EMPTY_BACKGROUND_INTELLIGENCE: BackgroundIntelligenceForDashboard =
   wavjorIsWatching: [],
   hasAnyBackgroundHistory: false,
   unavailable: false,
+  monitoringStatus: NEVER_RUN_MONITORING_STATUS,
 };
 
 /** The honest "we could not check" value — used only when the underlying repository read itself failed (see `service.ts`'s try/catch). */
@@ -122,4 +215,5 @@ export const UNAVAILABLE_BACKGROUND_INTELLIGENCE: BackgroundIntelligenceForDashb
   wavjorIsWatching: [],
   hasAnyBackgroundHistory: false,
   unavailable: true,
+  monitoringStatus: UNAVAILABLE_MONITORING_STATUS,
 };

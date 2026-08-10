@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import { createInMemorySignalRepository } from "@/features/signal-engine/in-memory-repository";
 import { createInMemoryRadarRepository } from "@/features/radar-engine/in-memory-repository";
 import { getBackgroundIntelligenceForUser } from "@/features/background-intelligence/service";
+import { EMPTY_BACKGROUND_INTELLIGENCE } from "@/features/background-intelligence/types";
 import {
   buildRadarSituationRecordFixture,
   buildSignalRecordFixture,
@@ -36,12 +37,7 @@ describe("getBackgroundIntelligenceForUser", () => {
       signalRepository,
       radarRepository,
     });
-    expect(result).toEqual({
-      whileYouWereAway: [],
-      wavjorIsWatching: [],
-      hasAnyBackgroundHistory: false,
-      unavailable: false,
-    });
+    expect(result).toEqual(EMPTY_BACKGROUND_INTELLIGENCE);
   });
 
   it("a CRITICAL, new signal surfaces in whileYouWereAway", async () => {
@@ -190,6 +186,8 @@ describe("getBackgroundIntelligenceForUser", () => {
     expect(result.unavailable).toBe(true);
     expect(result.whileYouWereAway).toEqual([]);
     expect(result.wavjorIsWatching).toEqual([]);
+    expect(result.monitoringStatus.status).toBe("UNAVAILABLE");
+    expect(result.monitoringStatus.hasReliableFindings).toBe(false);
   });
 
   it("never leaks another user's records — scoping is by the userId argument only", async () => {
@@ -337,5 +335,51 @@ describe("getBackgroundIntelligenceForUser — since-last-visit watermark semant
       { signalRepository, radarRepository },
     );
     expect(afterSecondChange.whileYouWereAway).toHaveLength(1);
+  });
+});
+
+describe("getBackgroundIntelligenceForUser — monitoringStatus wiring", () => {
+  it("a brand-new user (no history) gets NEVER_RUN, matching EMPTY_BACKGROUND_INTELLIGENCE (#4 never-run → starting state)", async () => {
+    const { signalRepository, radarRepository } = await seedRepos({});
+    const result = await getBackgroundIntelligenceForUser(USER_A, null, {
+      signalRepository,
+      radarRepository,
+    });
+    expect(result.monitoringStatus.status).toBe("NEVER_RUN");
+  });
+
+  it("real history with fully live evidence produces a HEALTHY monitoringStatus alongside real findings (#9 findings still surface)", async () => {
+    const critical = buildSignalRecordFixture({
+      relevance: {
+        tier: "HOLDING",
+        positionWeightPercent: 30,
+        portfolioConcentrationFlag: true,
+        assetConcentrationFlag: true,
+        reasons: [],
+      },
+    });
+    const { signalRepository, radarRepository } = await seedRepos({ signals: [critical] });
+    const result = await getBackgroundIntelligenceForUser(USER_A, null, {
+      signalRepository,
+      radarRepository,
+    });
+
+    expect(result.whileYouWereAway).toHaveLength(1);
+    expect(result.monitoringStatus.status).toBe("HEALTHY");
+    expect(result.monitoringStatus.hasReliableFindings).toBe(true);
+    expect(result.monitoringStatus.monitoredAssetCount).toBeGreaterThan(0);
+    expect(result.monitoringStatus.lastCheckedAt).not.toBeNull();
+  });
+
+  it("hasReliableFindings is false when whileYouWereAway is empty, even though real background history exists (#7 healthy + no findings → calm)", async () => {
+    const unchanged = buildSignalRecordFixture({ lifecycle: "ACTIVE" });
+    const { signalRepository, radarRepository } = await seedRepos({ signals: [unchanged] });
+    const result = await getBackgroundIntelligenceForUser(USER_A, "2026-08-10T13:00:00.000Z", {
+      signalRepository,
+      radarRepository,
+    });
+
+    expect(result.whileYouWereAway).toEqual([]);
+    expect(result.monitoringStatus.hasReliableFindings).toBe(false);
   });
 });

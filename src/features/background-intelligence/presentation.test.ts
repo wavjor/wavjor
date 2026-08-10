@@ -298,53 +298,54 @@ describe("applyLastVisitWatermark", () => {
 });
 
 describe("resolveWhileYouWereAwayDisplayState", () => {
-  it("an unavailable (failed) read is hidden, never an alarm — even if history exists and items were found", () => {
+  it("real findings always win — 'list' regardless of monitoring status, whenever items exist (#1)", () => {
     expect(
       resolveWhileYouWereAwayDisplayState({
-        hasAnyBackgroundHistory: true,
-        unavailable: true,
+        monitoringStatus: { status: "HEALTHY" },
         itemCount: 3,
       }),
-    ).toBe("hidden");
-  });
-
-  it("no background history yet is hidden, never manufactured 'getting started' filler", () => {
+    ).toBe("list");
     expect(
       resolveWhileYouWereAwayDisplayState({
-        hasAnyBackgroundHistory: false,
-        unavailable: false,
-        itemCount: 0,
-      }),
-    ).toBe("hidden");
-  });
-
-  it("successful monitoring with zero notable items is 'calm' — a real, positive outcome, not empty", () => {
-    expect(
-      resolveWhileYouWereAwayDisplayState({
-        hasAnyBackgroundHistory: true,
-        unavailable: false,
-        itemCount: 0,
-      }),
-    ).toBe("calm");
-  });
-
-  it("successful monitoring with at least one item is 'list'", () => {
-    expect(
-      resolveWhileYouWereAwayDisplayState({
-        hasAnyBackgroundHistory: true,
-        unavailable: false,
+        monitoringStatus: { status: "PARTIAL" },
         itemCount: 1,
       }),
     ).toBe("list");
   });
 
-  it("unavailable always wins over hasAnyBackgroundHistory — a failed read is never 'calm'", () => {
+  it("NEVER_RUN with zero items is 'starting' — shown, never silently hidden (#4 never-run → starting state)", () => {
     expect(
       resolveWhileYouWereAwayDisplayState({
-        hasAnyBackgroundHistory: true,
-        unavailable: true,
+        monitoringStatus: { status: "NEVER_RUN" },
         itemCount: 0,
       }),
-    ).toBe("hidden");
+    ).toBe("starting");
+  });
+
+  it("UNAVAILABLE with zero items is 'unavailable' — shown, never silently hidden nor presented as calm (#3/#5)", () => {
+    expect(
+      resolveWhileYouWereAwayDisplayState({
+        monitoringStatus: { status: "UNAVAILABLE" },
+        itemCount: 0,
+      }),
+    ).toBe("unavailable");
+  });
+
+  it("HEALTHY with zero items is unqualified 'calm' — the only state allowed a strong reassurance claim (#1)", () => {
+    expect(
+      resolveWhileYouWereAwayDisplayState({
+        monitoringStatus: { status: "HEALTHY" },
+        itemCount: 0,
+      }),
+    ).toBe("calm");
+  });
+
+  it("PARTIAL with zero items is 'calm-partial', never plain 'calm' — partial coverage must never claim 'everything looks steady' (#2/#5)", () => {
+    expect(
+      resolveWhileYouWereAwayDisplayState({
+        monitoringStatus: { status: "PARTIAL" },
+        itemCount: 0,
+      }),
+    ).toBe("calm-partial");
   });
 });

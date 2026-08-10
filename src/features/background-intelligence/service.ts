@@ -1,6 +1,8 @@
 import "server-only";
 import type { SignalRepository } from "@/features/signal-engine/in-memory-repository";
 import type { RadarRepository } from "@/features/radar-engine/in-memory-repository";
+import type { SignalRecord } from "@/features/signal-engine/types";
+import type { RadarSituationRecord } from "@/features/radar-engine/types";
 import { getSignalRepository } from "@/features/signal-engine/persistence";
 import { getRadarRepository } from "@/features/radar-engine/persistence";
 import {
@@ -8,6 +10,7 @@ import {
   radarToBackgroundItem,
   signalToBackgroundItem,
 } from "@/features/background-intelligence/presentation";
+import { deriveBackgroundMonitoringStatus } from "@/features/background-intelligence/monitoring-status";
 import {
   EMPTY_BACKGROUND_INTELLIGENCE,
   UNAVAILABLE_BACKGROUND_INTELLIGENCE,
@@ -60,6 +63,18 @@ async function resolveRepositories(
   };
 }
 
+async function fetchRawRecords(
+  userId: string,
+  repositories?: BackgroundIntelligenceRepositories,
+): Promise<{ signalRecords: SignalRecord[]; radarRecords: RadarSituationRecord[] }> {
+  const { signalRepository, radarRepository } = await resolveRepositories(repositories);
+  const [signalRecords, radarRecords] = await Promise.all([
+    signalRepository.listSignalStates(userId),
+    radarRepository.listSituations(userId),
+  ]);
+  return { signalRecords, radarRecords };
+}
+
 /**
  * The full, uncapped, unsorted set of items for a user — raw engine truth,
  * no "While You Were Away"/"Wavjor Is Watching" bucketing or caps applied.
@@ -74,11 +89,7 @@ export async function getAllBackgroundIntelligenceItemsForUser(
   userId: string,
   repositories?: BackgroundIntelligenceRepositories,
 ): Promise<BackgroundIntelligenceItem[]> {
-  const { signalRepository, radarRepository } = await resolveRepositories(repositories);
-  const [signalRecords, radarRecords] = await Promise.all([
-    signalRepository.listSignalStates(userId),
-    radarRepository.listSituations(userId),
-  ]);
+  const { signalRecords, radarRecords } = await fetchRawRecords(userId, repositories);
   return [...signalRecords.map(signalToBackgroundItem), ...radarRecords.map(radarToBackgroundItem)];
 }
 
@@ -101,10 +112,14 @@ export async function getBackgroundIntelligenceForUser(
   repositories?: BackgroundIntelligenceRepositories,
 ): Promise<BackgroundIntelligenceForDashboard> {
   try {
-    const allItemsRaw = await getAllBackgroundIntelligenceItemsForUser(userId, repositories);
-    const hasAnyBackgroundHistory = allItemsRaw.length > 0;
+    const { signalRecords, radarRecords } = await fetchRawRecords(userId, repositories);
+    const hasAnyBackgroundHistory = signalRecords.length > 0 || radarRecords.length > 0;
     if (!hasAnyBackgroundHistory) return EMPTY_BACKGROUND_INTELLIGENCE;
 
+    const allItemsRaw = [
+      ...signalRecords.map(signalToBackgroundItem),
+      ...radarRecords.map(radarToBackgroundItem),
+    ];
     const allItems = applyLastVisitWatermark(allItemsRaw, lastSeenWatermark);
 
     const whileYouWereAway = sortByAttention(
@@ -121,7 +136,19 @@ export async function getBackgroundIntelligenceForUser(
       allItems.filter((item) => item.attentionClass === "WATCHING"),
     ).slice(0, MAX_WAVJOR_IS_WATCHING);
 
-    return { whileYouWereAway, wavjorIsWatching, hasAnyBackgroundHistory, unavailable: false };
+    const monitoringStatus = deriveBackgroundMonitoringStatus({
+      signalRecords,
+      radarRecords,
+      hasReliableFindings: whileYouWereAway.length > 0,
+    });
+
+    return {
+      whileYouWereAway,
+      wavjorIsWatching,
+      hasAnyBackgroundHistory,
+      unavailable: false,
+      monitoringStatus,
+    };
   } catch (error) {
     console.error(
       "[background-intelligence/service] getBackgroundIntelligenceForUser() failed — degrading to unavailable, never fabricating state",

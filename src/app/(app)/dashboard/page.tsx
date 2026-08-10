@@ -76,8 +76,7 @@ export default async function DashboardPage() {
         <div style={{ animationDelay: "300ms" }} className={REVEAL}>
           <WhileYouWereAway
             items={backgroundIntelligence.whileYouWereAway}
-            hasAnyBackgroundHistory={backgroundIntelligence.hasAnyBackgroundHistory}
-            unavailable={backgroundIntelligence.unavailable}
+            monitoringStatus={backgroundIntelligence.monitoringStatus}
           />
         </div>
 

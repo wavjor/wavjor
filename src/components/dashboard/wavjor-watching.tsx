@@ -6,6 +6,7 @@ import { Badge } from "@/components/ui/badge";
 import { buttonVariants } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { useAlertsStore } from "@/stores/alerts-store";
+import { dedupeByAlertName } from "@/components/dashboard/wavjor-watching-helpers";
 import type { BackgroundIntelligenceItem } from "@/features/background-intelligence/types";
 
 const MAX_ALERT_ROWS = 4;
@@ -49,7 +50,10 @@ export function WavjorWatching({
   backgroundItems?: BackgroundIntelligenceItem[];
 }) {
   const rules = useAlertsStore((state) => state.rules);
-  const activeRules = rules.filter((rule) => rule.enabled).slice(0, MAX_ALERT_ROWS);
+  const activeRules = dedupeByAlertName(rules.filter((rule) => rule.enabled)).slice(
+    0,
+    MAX_ALERT_ROWS,
+  );
   const backgroundRows = backgroundItems.slice(0, MAX_BACKGROUND_ROWS).map(rowFromBackgroundItem);
   const isEmpty = activeRules.length === 0 && backgroundRows.length === 0;
 
