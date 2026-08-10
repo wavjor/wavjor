@@ -1,9 +1,16 @@
 import { describe, expect, it } from "vitest";
-import { computeSuppressionMetadata, MAX_SUPPRESSION_LEVEL } from "@/features/memory-engine/suppression";
+import {
+  computeSuppressionMetadata,
+  MAX_SUPPRESSION_LEVEL,
+} from "@/features/memory-engine/suppression";
 
 describe("computeSuppressionMetadata", () => {
   it("no recurrence history (trend: null) means full prominence", () => {
-    expect(computeSuppressionMetadata(null, 0)).toEqual({ level: 0, visible: true, reason: "no recurrence history" });
+    expect(computeSuppressionMetadata(null, 0)).toEqual({
+      level: 0,
+      visible: true,
+      reason: "no recurrence history",
+    });
   });
 
   it("a brand-new trend means full prominence", () => {
@@ -35,7 +42,14 @@ describe("computeSuppressionMetadata", () => {
   });
 
   it("visible is always true — a finding can never be marked fully hidden", () => {
-    for (const trend of ["new", "recurring", "worsening", "improving", "unchanged", null] as const) {
+    for (const trend of [
+      "new",
+      "recurring",
+      "worsening",
+      "improving",
+      "unchanged",
+      null,
+    ] as const) {
       expect(computeSuppressionMetadata(trend, 50).visible).toBe(true);
     }
   });

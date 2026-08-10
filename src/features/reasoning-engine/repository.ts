@@ -92,7 +92,8 @@ export function createSupabaseReasoningRepository(
         .order("created_at", { ascending: false })
         .limit(1)
         .maybeSingle();
-      if (error) throw new Error(`reasoning_results getLatestReasoningResult failed: ${error.message}`);
+      if (error)
+        throw new Error(`reasoning_results getLatestReasoningResult failed: ${error.message}`);
       return data ? rowToResult(data) : null;
     },
   };

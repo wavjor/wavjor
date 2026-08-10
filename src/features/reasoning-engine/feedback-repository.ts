@@ -71,7 +71,8 @@ export function createSupabaseReasoningFeedbackRepository(
         .eq("user_id", userId)
         .eq("reasoning_result_id", reasoningResultId)
         .maybeSingle();
-      if (error) throw new Error(`reasoning_feedback getReasoningFeedback failed: ${error.message}`);
+      if (error)
+        throw new Error(`reasoning_feedback getReasoningFeedback failed: ${error.message}`);
       return data ? rowToFeedback(data) : null;
     },
   };

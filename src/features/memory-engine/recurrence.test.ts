@@ -1,6 +1,11 @@
 import { describe, expect, it } from "vitest";
 import { classifyRecurrence } from "@/features/memory-engine/recurrence";
-import { buildMemoryRecord, buildRecurrencePayload, buildPriorFindingPayload, FIXED_TIMESTAMP } from "@/features/memory-engine/test-fixtures";
+import {
+  buildMemoryRecord,
+  buildRecurrencePayload,
+  buildPriorFindingPayload,
+  FIXED_TIMESTAMP,
+} from "@/features/memory-engine/test-fixtures";
 
 const LATER = "2026-01-10T00:00:00.000Z";
 const MUCH_LATER = "2027-06-01T00:00:00.000Z"; // past RECURRENCE's 120-day expireAfterDays
@@ -14,7 +19,11 @@ describe("classifyRecurrence", () => {
   it("reads trend/occurrenceCount/firstSeenAt verbatim off the live RECURRENCE payload", () => {
     const record = buildMemoryRecord({
       type: "RECURRENCE",
-      payload: buildRecurrencePayload({ occurrenceCount: 4, trend: "worsening", firstSeenAt: FIXED_TIMESTAMP }),
+      payload: buildRecurrencePayload({
+        occurrenceCount: 4,
+        trend: "worsening",
+        firstSeenAt: FIXED_TIMESTAMP,
+      }),
     });
     expect(classifyRecurrence([record], LATER)).toEqual({
       trend: "worsening",

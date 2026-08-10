@@ -55,7 +55,8 @@ export function hydrateUserModelFromMemory(context: MemoryContext, now: string):
     }
   }
 
-  const preferenceCount = Object.keys(statedPreferences).length + Object.keys(inferredPreferences).length;
+  const preferenceCount =
+    Object.keys(statedPreferences).length + Object.keys(inferredPreferences).length;
   // Nothing to hydrate: return `null` so `applyUserModelRelevance()` takes
   // its own `!userModel` identity path (same array, zero adjustments) —
   // exactly today's behavior, not a UserModel that merely happens to have

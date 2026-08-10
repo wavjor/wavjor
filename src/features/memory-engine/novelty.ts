@@ -24,7 +24,9 @@ function latestLiveRecord(priorRecords: MemoryRecord[], now: string): MemoryReco
     return applyDecay(record, now).effectiveStatus !== "EXPIRED";
   });
   if (live.length === 0) return null;
-  return live.reduce((latest, record) => (record.lastObservedAt > latest.lastObservedAt ? record : latest));
+  return live.reduce((latest, record) =>
+    record.lastObservedAt > latest.lastObservedAt ? record : latest,
+  );
 }
 
 /**

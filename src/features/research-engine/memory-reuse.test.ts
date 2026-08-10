@@ -1,6 +1,10 @@
 import { describe, expect, it } from "vitest";
 import { checkMemoryForReusableResearch } from "@/features/research-engine/memory-reuse";
-import { buildMemoryRecord, buildPriorResearchPayload, FIXED_TIMESTAMP } from "@/features/memory-engine/test-fixtures";
+import {
+  buildMemoryRecord,
+  buildPriorResearchPayload,
+  FIXED_TIMESTAMP,
+} from "@/features/memory-engine/test-fixtures";
 
 const LATER = "2026-01-15T00:00:00.000Z";
 const MUCH_LATER = "2030-01-01T00:00:00.000Z"; // PRIOR_RESEARCH decay is inert (no half-life/expireAfterDays) unless explicitExpiresAt is set

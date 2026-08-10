@@ -25,7 +25,11 @@ describe("buildMemoryContext", () => {
   it("groups records by subjectKey into one entry per subject", () => {
     const records = [
       buildMemoryRecord({ id: "r1", subjectKey: "subject-a", lastObservedAt: FIXED_TIMESTAMP }),
-      buildMemoryRecord({ id: "r2", subjectKey: "subject-a", lastObservedAt: "2026-02-01T00:00:00.000Z" }),
+      buildMemoryRecord({
+        id: "r2",
+        subjectKey: "subject-a",
+        lastObservedAt: "2026-02-01T00:00:00.000Z",
+      }),
       buildMemoryRecord({ id: "r3", subjectKey: "subject-b" }),
     ];
     const context = buildMemoryContext(buildRetrieval({ records }), "2026-02-01T00:00:00.000Z");
@@ -45,7 +49,10 @@ describe("buildMemoryContext", () => {
       lastObservedAt: "2026-02-01T00:00:00.000Z",
       payload: buildPriorFindingPayload({ direction: "positive" }),
     });
-    const context = buildMemoryContext(buildRetrieval({ records: [older, newer] }), "2026-02-01T00:00:00.000Z");
+    const context = buildMemoryContext(
+      buildRetrieval({ records: [older, newer] }),
+      "2026-02-01T00:00:00.000Z",
+    );
     expect(context.entries[0].payload).toEqual(buildPriorFindingPayload({ direction: "positive" }));
   });
 
@@ -76,7 +83,11 @@ describe("buildMemoryContext", () => {
       resolvedAt: null,
     };
     const context = buildMemoryContext(
-      buildRetrieval({ queryEchoedScope: scope, conflicts: [conflict], retrievedAt: "2026-03-01T00:00:00.000Z" }),
+      buildRetrieval({
+        queryEchoedScope: scope,
+        conflicts: [conflict],
+        retrievedAt: "2026-03-01T00:00:00.000Z",
+      }),
       FIXED_TIMESTAMP,
     );
     expect(context.scope).toEqual(scope);
@@ -99,7 +110,9 @@ describe("compressMemoryContext", () => {
     });
     const context = buildMemoryContext(buildRetrieval({ records: [record] }), FIXED_TIMESTAMP);
     const compressed = compressMemoryContext(context);
-    expect(compressed.facts).toEqual([{ subjectKey: "s", text: "This has appeared 3 times recently (recurring)." }]);
+    expect(compressed.facts).toEqual([
+      { subjectKey: "s", text: "This has appeared 3 times recently (recurring)." },
+    ]);
   });
 
   it("produces a fact for prior research", () => {
@@ -109,7 +122,9 @@ describe("compressMemoryContext", () => {
       payload: buildPriorResearchPayload(),
     });
     const context = buildMemoryContext(buildRetrieval({ records: [record] }), FIXED_TIMESTAMP);
-    expect(compressMemoryContext(context).facts).toEqual([{ subjectKey: "s", text: "Related research already exists." }]);
+    expect(compressMemoryContext(context).facts).toEqual([
+      { subjectKey: "s", text: "Related research already exists." },
+    ]);
   });
 
   it("never includes a SUPERSEDED/ARCHIVED/etc. entry, and never exceeds maxFacts", () => {
@@ -128,14 +143,21 @@ describe("compressMemoryContext", () => {
       type: "RECURRENCE",
       payload: buildRecurrencePayload({ occurrenceCount: 5, trend: "recurring" }),
     });
-    const context = buildMemoryContext(buildRetrieval({ records: [...records, superseded] }), FIXED_TIMESTAMP);
+    const context = buildMemoryContext(
+      buildRetrieval({ records: [...records, superseded] }),
+      FIXED_TIMESTAMP,
+    );
     const compressed = compressMemoryContext(context, 3);
     expect(compressed.facts).toHaveLength(3);
     expect(compressed.facts.every((f) => f.subjectKey !== "subject-superseded")).toBe(true);
   });
 
   it("silent memory types (e.g. a single, non-recurring PRIOR_FINDING) never produce a fact", () => {
-    const record = buildMemoryRecord({ subjectKey: "s", type: "PRIOR_FINDING", payload: buildPriorFindingPayload() });
+    const record = buildMemoryRecord({
+      subjectKey: "s",
+      type: "PRIOR_FINDING",
+      payload: buildPriorFindingPayload(),
+    });
     const context = buildMemoryContext(buildRetrieval({ records: [record] }), FIXED_TIMESTAMP);
     expect(compressMemoryContext(context).facts).toEqual([]);
   });

@@ -16,7 +16,10 @@ export type RecurrenceInfo = {
  * `RECURRENCE` writes may still be perfectly well-known via other memory
  * types (e.g. a single `PRIOR_FINDING`).
  */
-export function classifyRecurrence(priorRecords: MemoryRecord[], now: string): RecurrenceInfo | null {
+export function classifyRecurrence(
+  priorRecords: MemoryRecord[],
+  now: string,
+): RecurrenceInfo | null {
   const candidates = priorRecords.filter(
     (record) =>
       record.type === "RECURRENCE" &&

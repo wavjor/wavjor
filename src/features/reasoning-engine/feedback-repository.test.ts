@@ -123,9 +123,7 @@ describe("createSupabaseReasoningFeedbackRepository — setReasoningFeedback", (
     );
 
     const upsertCalls = findCalls(chainable, "upsert");
-    expect((upsertCalls[0].args[0] as { feedback_type: string }).feedback_type).toBe(
-      "NOT_HELPFUL",
-    );
+    expect((upsertCalls[0].args[0] as { feedback_type: string }).feedback_type).toBe("NOT_HELPFUL");
     expect(feedback.feedbackType).toBe("NOT_HELPFUL");
   });
 
@@ -180,8 +178,6 @@ describe("createSupabaseReasoningFeedbackRepository — getReasoningFeedback", (
     const { client } = createMockClient({ data: null, error: { message: "read denied" } });
     const repo = createSupabaseReasoningFeedbackRepository(client);
 
-    await expect(repo.getReasoningFeedback("user-1", "reasoning-1")).rejects.toThrow(
-      /read denied/,
-    );
+    await expect(repo.getReasoningFeedback("user-1", "reasoning-1")).rejects.toThrow(/read denied/);
   });
 });

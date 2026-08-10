@@ -9,7 +9,10 @@ import type {
 } from "@/features/memory-engine/types";
 import type { SignalEntity } from "@/features/intelligence-engine/types";
 import { classifyRecurrence, type RecurrenceInfo } from "@/features/memory-engine/recurrence";
-import { computeSuppressionMetadata, type SuppressionMetadata } from "@/features/memory-engine/suppression";
+import {
+  computeSuppressionMetadata,
+  type SuppressionMetadata,
+} from "@/features/memory-engine/suppression";
 import { applyDecay } from "@/features/memory-engine/decay";
 
 /**
@@ -65,7 +68,10 @@ export function buildMemoryContext(retrieval: MemoryRetrievalResult, now: string
     );
     const decayed = applyDecay(representative, now);
     const recurrence = classifyRecurrence(group, now);
-    const suppression = computeSuppressionMetadata(recurrence?.trend ?? null, recurrence?.occurrenceCount ?? 0);
+    const suppression = computeSuppressionMetadata(
+      recurrence?.trend ?? null,
+      recurrence?.occurrenceCount ?? 0,
+    );
 
     entries.push({
       subjectKey,
@@ -81,7 +87,12 @@ export function buildMemoryContext(retrieval: MemoryRetrievalResult, now: string
     });
   }
 
-  return { scope: retrieval.queryEchoedScope, entries, conflicts: retrieval.conflicts, retrievedAt: retrieval.retrievedAt };
+  return {
+    scope: retrieval.queryEchoedScope,
+    entries,
+    conflicts: retrieval.conflicts,
+    retrievedAt: retrieval.retrievedAt,
+  };
 }
 
 // ---------------------------------------------------------------------------
@@ -143,7 +154,9 @@ export function compressMemoryContext(
     .filter((entry) => entry.status === "ACTIVE" || entry.status === "CONFLICTED")
     .slice()
     .sort(
-      (a, b) => b.effectiveConfidence - a.effectiveConfidence || b.lastObservedAt.localeCompare(a.lastObservedAt),
+      (a, b) =>
+        b.effectiveConfidence - a.effectiveConfidence ||
+        b.lastObservedAt.localeCompare(a.lastObservedAt),
     )
     .map((entry) => {
       const text = describeEntry(entry);

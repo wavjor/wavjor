@@ -21,7 +21,13 @@ import { applyDecay } from "@/features/memory-engine/decay";
  * status is neither STALE nor EXPIRED.
  */
 export type MemoryResearchReuseDecision =
-  | { reuse: true; recordId: string; cacheFingerprint: string; questionFingerprint: string; lastStatus: string }
+  | {
+      reuse: true;
+      recordId: string;
+      cacheFingerprint: string;
+      questionFingerprint: string;
+      lastStatus: string;
+    }
   | { reuse: false; reason: string };
 
 const NOT_LIVE_STATUSES: MemoryRecord["status"][] = ["SUPERSEDED", "ARCHIVED", "DELETED"];
@@ -48,10 +54,16 @@ export function checkMemoryForReusableResearch(
 
   const decay = applyDecay(freshest, now);
   if (decay.effectiveStatus === "EXPIRED") {
-    return { reuse: false, reason: "prior-research memory has expired — freshness validation failed" };
+    return {
+      reuse: false,
+      reason: "prior-research memory has expired — freshness validation failed",
+    };
   }
   if (decay.effectiveStatus === "STALE") {
-    return { reuse: false, reason: "prior-research memory has decayed to stale — freshness validation failed" };
+    return {
+      reuse: false,
+      reason: "prior-research memory has decayed to stale — freshness validation failed",
+    };
   }
   if (freshest.payload.type !== "PRIOR_RESEARCH") {
     return { reuse: false, reason: "matched record is not a well-formed PRIOR_RESEARCH payload" };

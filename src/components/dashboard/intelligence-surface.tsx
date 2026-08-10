@@ -99,7 +99,10 @@ function researchEligibleFor(findingId: string, researchRequests: ResearchReques
 }
 
 /** Phase 4C — reads this finding's Reasoning Engine availability (already computed server-side by `getWavjorIntelligenceAction`, cache/status peeking only) — never recomputed client-side, never a second reasoning-related read. Absent from the map (Brain didn't run, or reasoning isn't required for it) reads as the local `NOT_ELIGIBLE_REASONING` constant. */
-function reasoningFor(findingId: string, reasoning: ReasoningAvailabilityMap): ReasoningAvailability {
+function reasoningFor(
+  findingId: string,
+  reasoning: ReasoningAvailabilityMap,
+): ReasoningAvailability {
   return reasoning[findingId] ?? NOT_ELIGIBLE_REASONING;
 }
 

@@ -45,7 +45,11 @@ export function computeSuppressionMetadata(
     return { level: 0, visible: true, reason: "newly observed" };
   }
   if (trend === "worsening" || trend === "improving") {
-    return { level: 0, visible: true, reason: `trend changed direction (${trend}) — suppression reset` };
+    return {
+      level: 0,
+      visible: true,
+      reason: `trend changed direction (${trend}) — suppression reset`,
+    };
   }
 
   // trend is "recurring" or "unchanged": fade with repetition, floor at 0
