@@ -65,8 +65,11 @@ export default async function DashboardPage() {
           <DashboardHeader name={displayName} subtitle={subtitle} />
         </div>
 
-        <div style={{ animationDelay: "120ms" }} className={REVEAL}>
-          <PortfolioCommand />
+        <div
+          style={{ animationDelay: "120ms" }}
+          className="animate-in fade-in slide-in-from-bottom-1 duration-300"
+        >
+          <PortfolioCommand monitoringStatus={backgroundIntelligence.monitoringStatus} />
         </div>
 
         <div style={{ animationDelay: "240ms" }} className={REVEAL}>

@@ -1,6 +1,11 @@
 import { ASSET_CATEGORY_LABEL, mockAssets } from "@/lib/mock-assets-data";
 import type { RiskLevel } from "@/lib/mock-dashboard-data";
 import type { PortfolioHolding } from "@/lib/mock-portfolio-data";
+// Type-only: `market-data.ts` is `server-only`-guarded, but a type import is
+// fully erased at compile time (no runtime binding), so it never pulls the
+// guard into this shared lib's client bundle — same discipline
+// `intelligence-surface.tsx` already uses for a server-only type import.
+import type { MarketQuote } from "@/lib/market-data";
 
 export type AllocationBreakdown = {
   label: string;
@@ -34,6 +39,32 @@ function riskRatingFromDiversification(diversificationIndex: number): RiskLevel 
   if (diversificationIndex >= 70) return "low";
   if (diversificationIndex >= 45) return "moderate";
   return "elevated";
+}
+
+export type RiskPresentationTier = "LOW" | "MODERATE" | "HIGH" | "VERY_HIGH";
+
+/** Below this `diversificationIndex`, the existing "elevated" `riskRating` band presents as VERY_HIGH rather than HIGH. */
+const VERY_HIGH_RISK_DIVERSIFICATION_CEILING = 25;
+
+/**
+ * A presentation-only refinement of the canonical `riskRating` — never a
+ * second/contradictory risk source. `riskRating` remains the single value
+ * every other consumer (`personal-intelligence`, `ai-analysis`) reads; this
+ * function only splits its own "elevated" band into two display tiers using
+ * the exact same `diversificationIndex` that already produced that rating,
+ * so a portfolio can never be "elevated" here and something else there.
+ * Deliberately does NOT reach into `concentration`/`single-position-risk`
+ * evaluator bands (a different formula over different evidence) to avoid
+ * building a second, independently-thresholded risk model that could
+ * disagree with `riskRating`.
+ */
+export function riskPresentationTier(
+  riskRating: RiskLevel,
+  diversificationIndex: number,
+): RiskPresentationTier {
+  if (riskRating === "low") return "LOW";
+  if (riskRating === "moderate") return "MODERATE";
+  return diversificationIndex < VERY_HIGH_RISK_DIVERSIFICATION_CEILING ? "VERY_HIGH" : "HIGH";
 }
 
 /**
@@ -125,6 +156,138 @@ export function computePortfolioMetrics(
     diversificationIndex,
     riskRating: riskRatingFromDiversification(diversificationIndex),
   };
+}
+
+export type DailyChangeCoverage = "AVAILABLE" | "LIMITED" | "UNAVAILABLE";
+
+export type PortfolioDailyChange = {
+  status: DailyChangeCoverage;
+  /** USD move today — `null` unless `status === "AVAILABLE"`. */
+  changeValue: number | null;
+  /** Of `totalBalance` — `null` unless `status === "AVAILABLE"`. */
+  changePercent: number | null;
+  /** Share of holdings VALUE (not `totalBalance`) for which a live quote was available — always present, even when `status` isn't `AVAILABLE`, so a caller can show "N% of holdings" style copy if desired. */
+  coveredWeightPercent: number;
+};
+
+/**
+ * A true intraday portfolio-level move — distinct from `totalPnlValue`/
+ * `totalPnlPercent` above, which is unrealized P/L since purchase, not
+ * today's move. Value-weights each holding's own `MarketQuote.changePercent`
+ * by its USD portfolio weight; cash contributes $0 of today's change (it
+ * doesn't move) but still counts toward `totalBalance`, so the resulting
+ * percent answers "how much did my whole balance move today," not "how much
+ * did my holdings move today."
+ *
+ * Never invents a number: only `AVAILABLE` (every holding has a live quote
+ * with a finite `changePercent`) returns a figure. Any holding missing a
+ * quote — not yet fetched, or dropped from a partial API response — makes
+ * the whole result `LIMITED` rather than silently treating that holding as
+ * flat (which would understate the real move). Zero holdings, a
+ * non-positive `totalBalance`, or zero covered holdings all return
+ * `UNAVAILABLE`. A caller should present `LIMITED`/`UNAVAILABLE` as an
+ * honest "unavailable" state, never fall back to `totalPnlPercent` in its
+ * place.
+ */
+export function computePortfolioDailyChange(
+  holdings: PortfolioHolding[],
+  quotes: Record<string, MarketQuote>,
+  totalBalance: number,
+  exchangeRates: Record<string, number> = {},
+): PortfolioDailyChange {
+  if (holdings.length === 0 || totalBalance <= 0) {
+    return { status: "UNAVAILABLE", changeValue: null, changePercent: null, coveredWeightPercent: 0 };
+  }
+
+  let holdingsValue = 0;
+  let coveredValue = 0;
+  let changeValue = 0;
+
+  for (const holding of holdings) {
+    const usdValue = convertHoldingValueToUsd(holding, holding.totalValue, exchangeRates);
+    holdingsValue += usdValue;
+
+    const quote = quotes[holding.symbol];
+    if (!quote || !Number.isFinite(quote.changePercent)) continue;
+
+    coveredValue += usdValue;
+    changeValue += usdValue * (quote.changePercent / 100);
+  }
+
+  if (holdingsValue <= 0 || coveredValue <= 0) {
+    return { status: "UNAVAILABLE", changeValue: null, changePercent: null, coveredWeightPercent: 0 };
+  }
+
+  const coveredWeightPercent = (coveredValue / holdingsValue) * 100;
+
+  // Full coverage required for a real portfolio-level percent — a holding
+  // missing from `quotes` contributes $0 to `changeValue` by construction
+  // above, which is "unknown", not "flat"; anything less than full coverage
+  // would silently understate the true move.
+  if (coveredValue < holdingsValue) {
+    return { status: "LIMITED", changeValue: null, changePercent: null, coveredWeightPercent };
+  }
+
+  return {
+    status: "AVAILABLE",
+    changeValue,
+    changePercent: (changeValue / totalBalance) * 100,
+    coveredWeightPercent,
+  };
+}
+
+export type RiskExplanation = { text: string };
+
+/** Matches `evaluators/single-position-risk.ts`'s own WATCH boundary — reused as a threshold here, not re-derived, so this sentence can never disagree with that evaluator about what counts as a notable single position. */
+const SINGLE_POSITION_DRIVER_THRESHOLD_PERCENT = 20;
+/** Matches `evaluators/concentration.ts`'s own MODERATE boundary. */
+const CATEGORY_DRIVER_THRESHOLD_PERCENT = 25;
+
+/**
+ * A concise, real, evidence-backed reason for the current `riskRating` —
+ * deterministic, computed directly from the same `holdings`/`metrics` that
+ * already produce `riskRating` itself. Intentionally NOT a Brain/AI call:
+ * the Dashboard's Portfolio Right Now surface must not add a second Brain
+ * run just to source one sentence (the Brain already runs once per
+ * Dashboard load elsewhere). Picks at most ONE concrete driver (the largest
+ * single holding, else the largest non-cash category) rather than listing
+ * every contributing factor, so the Dashboard never shows several
+ * near-identical reasons for the same underlying concentration.
+ */
+export function deriveRiskExplanation(
+  holdings: PortfolioHolding[],
+  metrics: PortfolioMetrics,
+  exchangeRates: Record<string, number> = {},
+): RiskExplanation {
+  if (metrics.riskRating === "low" || metrics.totalBalance <= 0) {
+    return { text: "No single position or category currently dominates your portfolio." };
+  }
+
+  let largestHolding: { symbol: string; weightPercent: number } | null = null;
+  for (const holding of holdings) {
+    const usdValue = convertHoldingValueToUsd(holding, holding.totalValue, exchangeRates);
+    const weightPercent = (usdValue / metrics.totalBalance) * 100;
+    if (!largestHolding || weightPercent > largestHolding.weightPercent) {
+      largestHolding = { symbol: holding.symbol, weightPercent };
+    }
+  }
+
+  const largestCategory = metrics.allocation.find((slice) => slice.label !== "Cash") ?? null;
+
+  let driver: string | null = null;
+  if (largestHolding && largestHolding.weightPercent >= SINGLE_POSITION_DRIVER_THRESHOLD_PERCENT) {
+    driver = `${largestHolding.symbol} alone makes up ${largestHolding.weightPercent.toFixed(1)}% of your portfolio`;
+  } else if (largestCategory && largestCategory.percent >= CATEGORY_DRIVER_THRESHOLD_PERCENT) {
+    driver = `${largestCategory.label} makes up ${largestCategory.percent.toFixed(1)}% of your portfolio`;
+  }
+
+  if (!driver) {
+    return { text: `Diversification index is ${metrics.diversificationIndex}/100 across your holdings.` };
+  }
+
+  return metrics.riskRating === "elevated"
+    ? { text: `${driver}, and diversification is limited across your holdings.` }
+    : { text: `${driver}.` };
 }
 
 export type StressScenario = {

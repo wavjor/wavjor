@@ -3,7 +3,12 @@
 import { useEffect, useMemo, useState } from "react";
 import { usePortfolioStore } from "@/stores/portfolio-store";
 import { buildHolding, type PortfolioHolding } from "@/lib/mock-portfolio-data";
-import { computePortfolioMetrics, type PortfolioMetrics } from "@/lib/portfolio-metrics";
+import {
+  computePortfolioDailyChange,
+  computePortfolioMetrics,
+  type PortfolioDailyChange,
+  type PortfolioMetrics,
+} from "@/lib/portfolio-metrics";
 import type { MarketQuote } from "@/lib/market-data";
 
 /** Matches the server's simulated fallback baseline (market-data.ts) — used here only if the client hasn't received a real/simulated quote yet (first render, or a failed fetch). */
@@ -36,6 +41,8 @@ export function useLivePortfolio(): {
   cashBalance: number;
   /** Units of that currency per 1 USD (e.g. `{ TRY: 34.5 }`) — exposed so callers needing a per-holding USD value (e.g. an allocation-% column) can convert consistently with what fed `metrics`, instead of re-deriving their own rate. */
   exchangeRates: Record<string, number>;
+  /** A true intraday move (see `portfolio-metrics.ts`'s `computePortfolioDailyChange`) — distinct from `metrics.totalPnlPercent` (P/L since purchase). Computed from this hook's own already-fetched `quotes`, never a second market-data fetch. */
+  dailyChange: PortfolioDailyChange;
 } {
   const storedHoldings = usePortfolioStore((state) => state.holdings);
   const cashBalance = usePortfolioStore((state) => state.cashBalance);
@@ -92,5 +99,10 @@ export function useLivePortfolio(): {
     [holdings, cashBalance, exchangeRates],
   );
 
-  return { holdings, metrics, cashBalance, exchangeRates };
+  const dailyChange = useMemo(
+    () => computePortfolioDailyChange(holdings, quotes, metrics.totalBalance, exchangeRates),
+    [holdings, quotes, metrics.totalBalance, exchangeRates],
+  );
+
+  return { holdings, metrics, cashBalance, exchangeRates, dailyChange };
 }
