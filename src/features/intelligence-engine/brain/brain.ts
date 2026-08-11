@@ -53,6 +53,7 @@ export function runBrain(input: RunBrainInput): BrainOutput {
     stories: input.stories,
     compoundFindings,
     conflictFindings,
+    signals: input.signals,
   });
 
   // 6. Optional User Model relevance adjustment — identity when absent.

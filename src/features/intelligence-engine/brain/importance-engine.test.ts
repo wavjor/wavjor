@@ -187,4 +187,187 @@ describe("runImportanceEngine", () => {
     expect(kinds.indexOf("conflict")).toBeLessThan(kinds.indexOf("compound"));
     expect(kinds.indexOf("compound")).toBeLessThan(kinds.indexOf("story"));
   });
+
+  describe("redundant-evaluator absorption (Dashboard diversity fix)", () => {
+    const PORTFOLIO_ENTITY = { type: "portfolio" as const, symbol: null, label: "Portfolio" };
+
+    it("absorbs a Portfolio Health signal riding along with an already-covered Diversification signal in a merged story", () => {
+      const concentration = buildSignal({ evaluator: "concentration", direction: "negative" });
+      const diversification = buildSignal({
+        evaluator: "diversification",
+        direction: "negative",
+        entity: PORTFOLIO_ENTITY,
+      });
+      const portfolioHealth = buildSignal({
+        evaluator: "portfolio-health",
+        direction: "negative",
+        entity: PORTFOLIO_ENTITY,
+      });
+      // Real story-engine.ts grouping: both entity "Portfolio" -> one merged story.
+      const [mergedStory] = storiesFromSignals([diversification, portfolioHealth]);
+      expect(mergedStory.signalIds.sort()).toEqual(
+        [diversification.id, portfolioHealth.id].sort(),
+      );
+
+      const compound = buildCompoundFinding({
+        relationshipKind: "compounding-portfolio-risk",
+        constituents: [concentration, diversification],
+        entity: PORTFOLIO_ENTITY,
+        headline: "h",
+        summary: "s",
+      });
+
+      const ranked = runImportanceEngine({
+        stories: [mergedStory],
+        compoundFindings: [compound],
+        conflictFindings: [],
+        signals: [concentration, diversification, portfolioHealth],
+      });
+
+      const storyEntry = ranked.find((item) => item.kind === "story")!;
+      expect(storyEntry.suppressed).toBe(true);
+      // Suppression never deletes or mutates the underlying data.
+      expect(mergedStory.signalIds.sort()).toEqual(
+        [diversification.id, portfolioHealth.id].sort(),
+      );
+      expect(compound.signalIds.sort()).toEqual([concentration.id, diversification.id].sort());
+      expect(ranked).toContainEqual(storyEntry);
+    });
+
+    it("does NOT absorb the merged story when the compound has no Diversification constituent at all", () => {
+      const singlePosition = buildSignal({ evaluator: "single-position-risk", direction: "negative" });
+      const stressExposure = buildSignal({ evaluator: "stress-exposure", direction: "negative" });
+      const diversification = buildSignal({
+        evaluator: "diversification",
+        direction: "negative",
+        entity: PORTFOLIO_ENTITY,
+      });
+      const portfolioHealth = buildSignal({
+        evaluator: "portfolio-health",
+        direction: "negative",
+        entity: PORTFOLIO_ENTITY,
+      });
+      const [mergedStory] = storiesFromSignals([diversification, portfolioHealth]);
+
+      const compound = buildCompoundFinding({
+        relationshipKind: "compounding-portfolio-risk",
+        constituents: [singlePosition, stressExposure],
+        entity: PORTFOLIO_ENTITY,
+        headline: "h",
+        summary: "s",
+      });
+
+      const ranked = runImportanceEngine({
+        stories: [mergedStory],
+        compoundFindings: [compound],
+        conflictFindings: [],
+        signals: [singlePosition, stressExposure, diversification, portfolioHealth],
+      });
+
+      const storyEntry = ranked.find((item) => item.kind === "story")!;
+      expect(storyEntry.suppressed).toBe(false);
+    });
+
+    it("still never absorbs a genuinely distinct signal (e.g. Historical Volatility) merely riding in the same story as a real constituent", () => {
+      // Same scenario as the existing "never suppresses a story only
+      // partially overlapping" test above, re-asserted with `signals` wired
+      // through — the redundancy path must not change this outcome, since
+      // historical-volatility has no entry in REDUNDANT_EVALUATOR_OF.
+      const singlePosition = buildSignal({
+        evaluator: "single-position-risk",
+        entity: { type: "holding", symbol: "NVDA", label: "NVDA" },
+      });
+      const volatility = buildSignal({
+        evaluator: "historical-volatility",
+        entity: { type: "holding", symbol: "NVDA", label: "NVDA" },
+      });
+      const [story] = storiesFromSignals([singlePosition, volatility]);
+      const compound = buildCompoundFinding({
+        relationshipKind: "same-category",
+        constituents: [singlePosition],
+        entity: singlePosition.entity,
+        headline: "h",
+        summary: "s",
+      });
+
+      const ranked = runImportanceEngine({
+        stories: [story],
+        compoundFindings: [compound],
+        conflictFindings: [],
+        signals: [singlePosition, volatility],
+      });
+
+      const storyEntry = ranked.find((item) => item.kind === "story")!;
+      expect(storyEntry.suppressed).toBe(false);
+    });
+
+    it("preserves a distinct-entity finding (e.g. AAPL performance) even when a high-importance Portfolio compound exists", () => {
+      const concentration = buildSignal({ evaluator: "concentration", direction: "negative" });
+      const diversification = buildSignal({
+        evaluator: "diversification",
+        direction: "negative",
+        entity: PORTFOLIO_ENTITY,
+      });
+      const compound = buildCompoundFinding({
+        relationshipKind: "compounding-portfolio-risk",
+        constituents: [concentration, diversification],
+        entity: PORTFOLIO_ENTITY,
+        headline: "h",
+        summary: "s",
+      });
+
+      const aaplPerformance = buildSignal({
+        evaluator: "performance-driver",
+        direction: "positive",
+        entity: { type: "holding", symbol: "AAPL", label: "AAPL" },
+        personalImpact: 95,
+      });
+      const [performanceStory] = storiesFromSignals([aaplPerformance]);
+
+      const ranked = runImportanceEngine({
+        stories: [performanceStory],
+        compoundFindings: [compound],
+        conflictFindings: [],
+        signals: [concentration, diversification, aaplPerformance],
+      });
+
+      const performanceEntry = ranked.find(
+        (item) => item.kind === "story" && item.id === performanceStory.id,
+      )!;
+      expect(performanceEntry.suppressed).toBe(false);
+    });
+
+    it("is a no-op (identical to prior behavior) when `signals` is omitted, for backward compatibility", () => {
+      const diversification = buildSignal({
+        evaluator: "diversification",
+        direction: "negative",
+        entity: PORTFOLIO_ENTITY,
+      });
+      const portfolioHealth = buildSignal({
+        evaluator: "portfolio-health",
+        direction: "negative",
+        entity: PORTFOLIO_ENTITY,
+      });
+      const [mergedStory] = storiesFromSignals([diversification, portfolioHealth]);
+      const compound = buildCompoundFinding({
+        relationshipKind: "compounding-portfolio-risk",
+        constituents: [diversification],
+        entity: PORTFOLIO_ENTITY,
+        headline: "h",
+        summary: "s",
+      });
+
+      // No `signals` passed — the redundancy path can never fire, so this
+      // must fall back to plain full-subset behavior (not absorbed, since
+      // portfolioHealth's id is never in the compound's own signalIds).
+      const ranked = runImportanceEngine({
+        stories: [mergedStory],
+        compoundFindings: [compound],
+        conflictFindings: [],
+      });
+
+      const storyEntry = ranked.find((item) => item.kind === "story")!;
+      expect(storyEntry.suppressed).toBe(false);
+    });
+  });
 });
