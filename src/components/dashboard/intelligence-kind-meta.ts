@@ -1,5 +1,5 @@
 import { CircleDashed, Layers, Scale, Sparkles, TriangleAlert } from "lucide-react";
-import type { IntelligenceKind } from "@/components/dashboard/intelligence-types";
+import type { FindingCategory, IntelligenceKind } from "@/components/dashboard/intelligence-types";
 
 /**
  * Shared row/drawer visual vocabulary for every `IntelligenceKind` —
@@ -32,4 +32,22 @@ export const KIND_COLOR: Record<IntelligenceKind, string> = {
   "market-shift": "text-intelligence",
   "risk-pattern": "text-loss",
   conflict: "text-intelligence",
+};
+
+/**
+ * "What Matters to You Today"'s small category label accent — restrained
+ * text-color-only differentiation (no background fills, no per-card visual
+ * themes) so every card keeps one consistent surface treatment and only the
+ * label color hints at meaning, per the Dashboard redesign's "color must
+ * communicate meaning, not decorate" direction.
+ */
+export const CATEGORY_ACCENT_CLASS: Record<FindingCategory, string> = {
+  "PORTFOLIO RISK": "text-loss",
+  PERFORMANCE: "text-gain",
+  MARKET: "text-intelligence",
+  WATCHLIST: "text-primary",
+  VOLATILITY: "text-gold",
+  OPPORTUNITY: "text-opportunity",
+  STRESS: "text-loss",
+  OTHER: "text-muted-foreground",
 };

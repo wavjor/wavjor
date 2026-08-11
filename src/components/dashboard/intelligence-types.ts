@@ -29,6 +29,25 @@ export type IntelligenceFindingMemory = {
 export type IntelligenceKind =
   "opportunity" | "consideration" | "market-shift" | "risk-pattern" | "conflict";
 
+/**
+ * "What Matters to You Today"'s semantic category label — a coarser,
+ * user-facing taxonomy than `IntelligenceKind`, derived deterministically
+ * from the underlying evaluator(s)/relationship/conflict kind behind a
+ * finding (`intelligence-surface-helpers.ts`'s `categoryForRankedEntry()`),
+ * never AI-classified and never a raw `EvaluatorId` shown to the user.
+ * "OTHER" is the honest deterministic fallback for anything unmapped, never
+ * a silently-wrong guess.
+ */
+export type FindingCategory =
+  | "PORTFOLIO RISK"
+  | "PERFORMANCE"
+  | "MARKET"
+  | "WATCHLIST"
+  | "VOLATILITY"
+  | "OPPORTUNITY"
+  | "STRESS"
+  | "OTHER";
+
 /** Which layer of the Wavjor Intelligence Engine actually produced this row — a plain V1 story, or one of the Brain's (Phase 1 + Phase 1.5) two synthesized finding types. Drives which AI explainer action the drawer calls. */
 export type IntelligenceFindingKind = "story" | "compound" | "conflict";
 
@@ -57,6 +76,7 @@ export type IntelligenceFindingConflictSide = { headline: string; description: s
 export type IntelligenceFinding = {
   id: string;
   kind: IntelligenceKind;
+  category: FindingCategory;
   findingKind: IntelligenceFindingKind;
   title: string;
   /** A `PriorityBand` string ("HIGH"/"MEDIUM"/"LOW") — anything in `"SUPPRESS"` band never reaches the UI, so this is never that literal value in practice. */

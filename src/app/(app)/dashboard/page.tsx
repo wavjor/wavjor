@@ -15,7 +15,6 @@ import { DashboardHeader } from "@/components/dashboard/dashboard-header";
 import { PortfolioCommand } from "@/components/dashboard/portfolio-command";
 import { IntelligenceSurface } from "@/components/dashboard/intelligence-surface";
 import { MarketShifts } from "@/components/dashboard/market-shifts";
-import { NextConsideration } from "@/components/dashboard/next-consideration";
 import { WavjorWatching } from "@/components/dashboard/wavjor-watching";
 import { WhileYouWereAway } from "@/components/dashboard/while-you-were-away";
 import { DashboardWatchlistCard } from "@/components/dashboard/dashboard-watchlist-card";
@@ -72,7 +71,10 @@ export default async function DashboardPage() {
           <PortfolioCommand monitoringStatus={backgroundIntelligence.monitoringStatus} />
         </div>
 
-        <div style={{ animationDelay: "240ms" }} className={REVEAL}>
+        <div
+          style={{ animationDelay: "240ms" }}
+          className="animate-in fade-in slide-in-from-bottom-1 duration-300"
+        >
           <IntelligenceSurface />
         </div>
 
@@ -83,12 +85,8 @@ export default async function DashboardPage() {
           />
         </div>
 
-        <div
-          style={{ animationDelay: "360ms" }}
-          className={cn(REVEAL, "grid grid-cols-1 gap-10 lg:grid-cols-2")}
-        >
+        <div style={{ animationDelay: "360ms" }} className={REVEAL}>
           <MarketShifts instruments={instruments} />
-          <NextConsideration />
         </div>
 
         <div style={{ animationDelay: "440ms" }} className={REVEAL}>
