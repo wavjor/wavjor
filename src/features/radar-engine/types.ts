@@ -16,6 +16,7 @@ import type {
   WavjorSignal,
 } from "@/features/signal-engine/types";
 import type { CauseAttributionResult, CauseSnapshot } from "@/features/cause-attribution/types";
+import type { ThesisSnapshot } from "@/features/thesis-lifecycle/types";
 
 /**
  * Radar Engine V1 — the deterministic situation-tracking contract.
@@ -279,6 +280,20 @@ export type RadarSituation = {
    * produce a result for this situation's anchor.
    */
   cause: CauseSnapshot | null;
+  /**
+   * Market Intelligence V2 Phase 4 — a read-only, purely additive thesis
+   * interpretation layered on top of this ALREADY-RESOLVED lifecycle by
+   * `thesis-lifecycle/builder.ts`. Deliberately OPTIONAL (unlike `cause`
+   * above): computing it requires comparing against the PREVIOUS persisted
+   * record, so it can never be produced inside `assessment.ts`'s single
+   * synchronous pass the way `cause` is — every pre-Phase-4 caller/test
+   * simply omits it and gets today's exact behavior back. `null` means the
+   * thesis layer evaluated this situation and found no thesis worth
+   * surfacing (honest noise suppression); `undefined`/absent means the
+   * thesis layer did not run at all (e.g. an older persisted row, or a
+   * caller that never invokes `applyThesisLifecycle()`).
+   */
+  thesis?: ThesisSnapshot | null;
   routing: RadarRouting;
   lifecycle: RadarLifecycleState;
   /** Machine-readable codes explaining the CURRENT state (top-level view over the per-dimension reasons). */

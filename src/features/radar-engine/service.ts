@@ -10,6 +10,7 @@ import type {
   RadarHistoryEvent,
   RadarSituationRecord,
 } from "@/features/radar-engine/types";
+import { applyThesisLifecycle } from "@/features/thesis-lifecycle/builder";
 
 /**
  * Radar Engine V1 — server-only production entry point, and the ONLY
@@ -91,13 +92,31 @@ export async function runRadarEngine(params: RunRadarEngineParams): Promise<Rada
 
   const result = evaluateRadarEngine(input, previousRecords);
 
+  // Market Intelligence V2 Phase 4 — a purely additive, read-only
+  // interpretation pass over Radar's own already-decided output. Wrapped in
+  // try/catch exactly like the Brain's own degrade discipline
+  // (`intelligence-engine/service.ts`): a Thesis Lifecycle failure must
+  // never block or corrupt Radar's own frozen V1 evaluation/persistence —
+  // it degrades to Radar's unmodified `result.records` (no `thesis` field)
+  // instead.
+  let situations = result.records;
+  try {
+    situations = applyThesisLifecycle(result.records, previousRecords, evaluatedAt);
+  } catch (error) {
+    console.error(
+      "[radar-engine/service] thesis lifecycle interpretation failed — persisting Radar's own result unchanged",
+      error,
+    );
+    warnings.push("thesis-lifecycle-failed");
+  }
+
   // Persist ONLY when the previous state genuinely loaded — writing
   // "everything is NEW" over real lifecycle state because a read failed
   // would corrupt history continuity (fail closed).
   let persisted = false;
   if (previousStateLoaded && repository) {
     try {
-      for (const record of result.records) {
+      for (const record of situations) {
         await repository.saveSituation(params.userId, record);
       }
       await repository.appendHistoryEvents(params.userId, result.historyEvents);
@@ -112,7 +131,7 @@ export async function runRadarEngine(params: RunRadarEngineParams): Promise<Rada
   }
 
   return {
-    situations: result.records,
+    situations,
     historyEvents: result.historyEvents,
     evaluatedAt,
     persisted,
