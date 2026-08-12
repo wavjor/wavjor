@@ -1032,6 +1032,35 @@ export type Database = {
         };
         Relationships: [];
       };
+      // Hand-added ahead of codegen — Market Intelligence V2 Phase 10. See
+      // supabase/migrations/20260813030000_outcome_evaluation_persistence.sql.
+      outcome_evaluations: {
+        Row: {
+          radar_situation_id: string;
+          symbol: string;
+          status: string;
+          direction_outcome: string;
+          payload: unknown;
+          evaluated_at: string;
+        };
+        Insert: {
+          radar_situation_id: string;
+          symbol: string;
+          status: string;
+          direction_outcome: string;
+          payload: unknown;
+          evaluated_at: string;
+        };
+        Update: {
+          radar_situation_id?: string;
+          symbol?: string;
+          status?: string;
+          direction_outcome?: string;
+          payload?: unknown;
+          evaluated_at?: string;
+        };
+        Relationships: [];
+      };
       orchestration_jobs: {
         Row: {
           job_id: string;
