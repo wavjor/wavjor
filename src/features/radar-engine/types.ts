@@ -15,6 +15,7 @@ import type {
   SignalStrengthBand,
   WavjorSignal,
 } from "@/features/signal-engine/types";
+import type { CauseAttributionResult, CauseSnapshot } from "@/features/cause-attribution/types";
 
 /**
  * Radar Engine V1 — the deterministic situation-tracking contract.
@@ -268,6 +269,16 @@ export type RadarSituation = {
   provenance: SourceProvenanceStatus;
   /** True when the situation's evidence pool contains ONLY simulated items — such a situation can never be notification/push eligible. */
   isSimulated: boolean;
+  /**
+   * Market Intelligence V2 Phase 3L — a read-only snapshot of Cause
+   * Attribution's already-computed result for this situation's own anchor
+   * (see `assessment.ts`'s lookup by `radarSituationIdFor`'s underlying
+   * Fusion identity). Radar never computes cause logic itself — this lets a
+   * future "Why Wavjor thinks this" view render without rerunning Cause
+   * Attribution from scratch. `null` when Cause Attribution didn't run/
+   * produce a result for this situation's anchor.
+   */
+  cause: CauseSnapshot | null;
   routing: RadarRouting;
   lifecycle: RadarLifecycleState;
   /** Machine-readable codes explaining the CURRENT state (top-level view over the per-dimension reasons). */
@@ -347,6 +358,14 @@ export type RadarEngineInput = {
   holdings: { symbol: string; weightPercent: number }[];
   watchlistSymbols: string[];
   evaluatedAt: string;
+  /**
+   * Market Intelligence V2 Phase 3L — the SAME engine run's already-computed
+   * Cause Attribution results (one per `situations` entry), read-only
+   * enrichment attached per-situation by `assessment.ts`. This engine never
+   * recomputes cause logic. Defaults to `[]` — every existing caller/test
+   * predates this field and simply gets `cause: null` on every situation.
+   */
+  causeAttributions?: CauseAttributionResult[];
 };
 
 /** A situation as computed this evaluation, before lifecycle/novelty/timestamps are resolved against the previous persisted state (see `lifecycle.ts`). */

@@ -4,7 +4,11 @@ import {
 } from "@/features/signal-engine/action-direction";
 import { applyComplianceGate } from "@/features/signal-engine/compliance";
 import { computeDirection } from "@/features/signal-engine/direction";
-import { buildEvidenceRefs, collectAssetCandidates } from "@/features/signal-engine/evidence";
+import {
+  attachCause,
+  buildEvidenceRefs,
+  collectAssetCandidates,
+} from "@/features/signal-engine/evidence";
 import { computeFreshness, deriveTrust } from "@/features/signal-engine/freshness";
 import { computeReviewGuidance, computeTimeHorizon } from "@/features/signal-engine/horizon";
 import { buildInvalidationConditions } from "@/features/signal-engine/invalidation";
@@ -40,6 +44,7 @@ export function assessSignals(input: SignalEngineInput): SignalAssessment[] {
   const holdings = Array.isArray(input.holdings) ? input.holdings : [];
   const watchlistSymbols = Array.isArray(input.watchlistSymbols) ? input.watchlistSymbols : [];
   const evaluatorSignals = Array.isArray(input.evaluatorSignals) ? input.evaluatorSignals : [];
+  const causeAttributions = Array.isArray(input.causeAttributions) ? input.causeAttributions : [];
 
   const assessments: SignalAssessment[] = [];
   for (const symbol of collectAssetCandidates(input.situations)) {
@@ -89,6 +94,7 @@ export function assessSignals(input: SignalEngineInput): SignalAssessment[] {
         provenance: trust.provenance,
         isSimulated: trust.isSimulated,
         compliance: { actionEligible: false, reasons: [] }, // overwritten by the gate above
+        cause: attachCause(evidence, causeAttributions),
       }),
     );
   }

@@ -12,6 +12,11 @@ import {
 } from "@/features/radar-engine/importance";
 import { deriveRadarArea, deriveRadarRelevance } from "@/features/radar-engine/relevance";
 import { computeRadarRouting } from "@/features/radar-engine/routing";
+import {
+  findCauseAttributionForSituation,
+  toCauseSnapshot,
+} from "@/features/cause-attribution/builder";
+import type { CauseAttributionResult } from "@/features/cause-attribution/types";
 import type { RadarAssessment, RadarEngineInput } from "@/features/radar-engine/types";
 import type { FusedSituation } from "@/features/intelligence-fusion/types";
 
@@ -52,6 +57,9 @@ export function assessRadar(input: RadarEngineInput): RadarAssessment[] {
   const watchlistSymbols = Array.isArray(input.watchlistSymbols) ? input.watchlistSymbols : [];
   const evaluatorSignals = Array.isArray(input.evaluatorSignals) ? input.evaluatorSignals : [];
   const wavjorSignals = Array.isArray(input.wavjorSignals) ? input.wavjorSignals : [];
+  const causeAttributions: CauseAttributionResult[] = Array.isArray(input.causeAttributions)
+    ? input.causeAttributions
+    : [];
 
   const assessments: RadarAssessment[] = [];
   for (const [identityKey, members] of groupSituationsByIdentity(input.situations)) {
@@ -78,6 +86,10 @@ export function assessRadar(input: RadarEngineInput): RadarAssessment[] {
     const magnitude = computeRadarMagnitude(evidence);
     const quality = computeEvidenceQuality(evidence);
     const urgency = computeTimeSensitivity(anchor.situationType, evidence, freshness.state);
+    // Market Intelligence V2 Phase 3L — read-only Cause Attribution
+    // snapshot, keyed by the anchor's own Fusion situation id.
+    const causeResult = findCauseAttributionForSituation(causeAttributions, anchor.id);
+    const cause = causeResult ? toCauseSnapshot(causeResult) : null;
 
     // Personal layer — reads truth, never writes it.
     const relevance = deriveRadarRelevance({
@@ -123,6 +135,7 @@ export function assessRadar(input: RadarEngineInput): RadarAssessment[] {
       freshnessReasons: freshness.reasons,
       provenance: trust.provenance,
       isSimulated: trust.isSimulated,
+      cause,
       routing,
       reasonCodes: [
         ...magnitude.reasons,

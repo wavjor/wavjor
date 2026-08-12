@@ -74,6 +74,7 @@ export async function runSignalEngine(
     holdings: params.holdings,
     watchlistSymbols: params.watchlistSymbols,
     evaluatedAt,
+    causeAttributions: params.context.causeAttributions ?? [],
   };
 
   let repository: SignalRepository | null = params.repository ?? null;

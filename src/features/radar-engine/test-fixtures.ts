@@ -140,6 +140,7 @@ export function buildWavjorSignalFixture(overrides: Partial<WavjorSignal> = {}):
     provenance: "LIVE",
     isSimulated: false,
     compliance: { actionEligible: true, reasons: ["compliance:passed"] },
+    cause: null,
     lifecycle: "ACTIVE",
     createdAt: RADAR_FIXTURE_EVALUATED_AT,
     updatedAt: RADAR_FIXTURE_EVALUATED_AT,

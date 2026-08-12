@@ -68,6 +68,7 @@ function buildForgedAssessment(overrides: Partial<SignalAssessment> = {}): Signa
     provenance: "LIVE", // forged claim
     isSimulated: false, // forged claim
     compliance: { actionEligible: true, reasons: ["forged"] }, // forged claim
+    cause: null,
     ...overrides,
   };
 }

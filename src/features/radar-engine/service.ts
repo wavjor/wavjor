@@ -71,6 +71,7 @@ export async function runRadarEngine(params: RunRadarEngineParams): Promise<Rada
     holdings: params.holdings,
     watchlistSymbols: params.watchlistSymbols,
     evaluatedAt,
+    causeAttributions: params.context.causeAttributions ?? [],
   };
 
   let repository: RadarRepository | null = params.repository ?? null;

@@ -1,6 +1,11 @@
 import { isEvidentiaryProvenance } from "@/features/research-engine/types";
 import type { FusedSituation } from "@/features/intelligence-fusion/types";
 import { ageInHours, EVIDENCE_STALE_AFTER_HOURS } from "@/features/signal-engine/freshness";
+import {
+  findCauseAttributionForSituation,
+  toCauseSnapshot,
+} from "@/features/cause-attribution/builder";
+import type { CauseAttributionResult, CauseSnapshot } from "@/features/cause-attribution/types";
 import type {
   SignalEvidenceRef,
   SignalEvidenceSupportStatus,
@@ -118,4 +123,23 @@ export function buildEvidenceRefs(
   });
 
   return refs.slice(0, MAX_EVIDENCE_REFS_PER_SIGNAL);
+}
+
+/**
+ * Market Intelligence V2 Phase 3K — resolves this signal's own cause
+ * snapshot from the SAME run's already-computed `causeAttributions`,
+ * keyed off its PRIMARY evidence ref's `refId` (the `FusedSituation.id`
+ * this signal is actually anchored to) — never a CONTEXTUAL ref, and never
+ * a second cause computation. `null` when this signal has no PRIMARY ref
+ * (structurally shouldn't happen — every asset candidate anchors at least
+ * one situation) or Cause Attribution produced nothing for that situation.
+ */
+export function attachCause(
+  evidence: SignalEvidenceRef[],
+  causeAttributions: CauseAttributionResult[],
+): CauseSnapshot | null {
+  const primary = evidence.find((ref) => ref.role === "PRIMARY");
+  if (!primary) return null;
+  const result = findCauseAttributionForSituation(causeAttributions, primary.refId);
+  return result ? toCauseSnapshot(result) : null;
 }

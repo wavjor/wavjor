@@ -62,6 +62,7 @@ export function buildSignalRecordFixture(overrides: Partial<SignalRecord> = {}):
     provenance: "LIVE",
     isSimulated: false,
     compliance: { actionEligible: true, reasons: ["compliance:passed"] },
+    cause: null,
     lifecycle: "NEW",
     createdAt: BI_FIXTURE_TIME,
     updatedAt: BI_FIXTURE_TIME,
@@ -112,6 +113,7 @@ export function buildRadarSituationRecordFixture(
     freshnessReasons: [],
     provenance: "LIVE",
     isSimulated: false,
+    cause: null,
     routing: {
       dashboardEligible: true,
       notificationCenterEligible: true,

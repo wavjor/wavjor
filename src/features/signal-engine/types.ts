@@ -8,6 +8,7 @@ import type {
   FusionEvidenceFamily,
 } from "@/features/intelligence-fusion/types";
 import type { IntelligenceSignal } from "@/features/intelligence-engine/types";
+import type { CauseAttributionResult, CauseSnapshot } from "@/features/cause-attribution/types";
 
 /**
  * Signal Engine V1 — the deterministic, auditable financial Signal contract.
@@ -278,6 +279,18 @@ export type WavjorSignal = {
   lifecycle: SignalLifecycleState;
   createdAt: string;
   updatedAt: string;
+
+  /**
+   * Market Intelligence V2 Phase 3K — a read-only snapshot of Cause
+   * Attribution's already-computed result for this signal's own PRIMARY
+   * evidence situation (see `evidence.ts`'s `attachCause()`). This engine
+   * never computes cause logic itself — it only attaches what
+   * `intelligence-engine/service.ts` already produced this run. `null`
+   * when this signal has no PRIMARY evidence ref, or Cause Attribution
+   * didn't run/produce a result for it — an honest "no cause read
+   * available," never a fabricated one.
+   */
+  cause: CauseSnapshot | null;
 };
 
 /**
@@ -346,6 +359,15 @@ export type SignalEngineInput = {
   holdings: { symbol: string; weightPercent: number }[];
   watchlistSymbols: string[];
   evaluatedAt: string;
+  /**
+   * Market Intelligence V2 Phase 3K — the SAME engine run's already-computed
+   * Cause Attribution results (one per `situations` entry), read-only
+   * enrichment attached per-signal by `evidence.ts`'s `attachCause()`. This
+   * engine never recomputes cause logic. Defaults to `[]` — every existing
+   * caller/test predates this field and simply gets `cause: null` on every
+   * signal, unchanged behavior otherwise.
+   */
+  causeAttributions?: CauseAttributionResult[];
 };
 
 /** A signal as computed this evaluation, before lifecycle/history are resolved against the previous persisted state (see `lifecycle.ts`). */
