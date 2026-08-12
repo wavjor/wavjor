@@ -993,6 +993,41 @@ export type Database = {
         };
         Relationships: [];
       };
+      // Hand-added ahead of codegen — Market Intelligence V2 Phase 7. See
+      // supabase/migrations/20260813010000_market_scanner_persistence.sql.
+      global_candidates: {
+        Row: {
+          candidate_id: string;
+          symbol: string;
+          asset_class: string;
+          coverage: string;
+          qualifies: boolean;
+          payload: unknown;
+          first_detected_at: string;
+          updated_at: string;
+        };
+        Insert: {
+          candidate_id: string;
+          symbol: string;
+          asset_class: string;
+          coverage: string;
+          qualifies?: boolean;
+          payload: unknown;
+          first_detected_at: string;
+          updated_at: string;
+        };
+        Update: {
+          candidate_id?: string;
+          symbol?: string;
+          asset_class?: string;
+          coverage?: string;
+          qualifies?: boolean;
+          payload?: unknown;
+          first_detected_at?: string;
+          updated_at?: string;
+        };
+        Relationships: [];
+      };
       orchestration_jobs: {
         Row: {
           job_id: string;
