@@ -5,6 +5,8 @@ import { buildStories } from "@/features/intelligence-engine/story-engine";
 import { runBrain } from "@/features/intelligence-engine/brain/brain";
 import { buildFusedSituationsResult } from "@/features/intelligence-fusion/builder";
 import type { FusedSituation, FusionAvailabilityMeta } from "@/features/intelligence-fusion/types";
+import { buildCauseAttributions } from "@/features/cause-attribution/builder";
+import type { CauseAttributionResult } from "@/features/cause-attribution/types";
 
 /** The honest "nothing confirmed" state — never a fabricated "evidence exists" default. */
 const EMPTY_FUSION_META: FusionAvailabilityMeta = {
@@ -121,6 +123,27 @@ export async function buildWavjorIntelligenceContext(
     );
   }
 
+  // Market Intelligence V2 Phase 3 — Cause Attribution, a pure sibling pass
+  // over Fusion's own `fusedSituations` plus the SAME already-built
+  // `facts` (financialEvents/marketFacts/sectorFacts) — zero additional
+  // provider calls, no second Fusion run. Same isolation discipline as
+  // `brain`/Fusion above: an unexpected failure degrades to `[]`, never
+  // takes down the context, and a Fusion failure above (fusedSituations
+  // already `[]`) simply produces zero cause results, never a crash.
+  let causeAttributions: CauseAttributionResult[] = [];
+  try {
+    causeAttributions = buildCauseAttributions(fusedSituations, {
+      financialEvents: facts.financialEvents,
+      marketFacts: facts.marketFacts,
+      sectorFacts: facts.sectorFacts,
+    });
+  } catch (error) {
+    console.error(
+      "[intelligence-engine/service] buildCauseAttributions() failed — degrading to causeAttributions: [], stories/signals/brain/fusedSituations are unaffected",
+      error,
+    );
+  }
+
   return {
     stories,
     signals: activeSignals,
@@ -128,6 +151,7 @@ export async function buildWavjorIntelligenceContext(
     brain,
     fusedSituations,
     fusionMeta,
+    causeAttributions,
   };
 }
 

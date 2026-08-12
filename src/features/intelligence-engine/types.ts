@@ -1,5 +1,6 @@
 import type { BrainOutput } from "@/features/intelligence-engine/brain/types";
 import type { FusedSituation, FusionAvailabilityMeta } from "@/features/intelligence-fusion/types";
+import type { CauseAttributionResult } from "@/features/cause-attribution/types";
 
 /**
  * Wavjor Intelligence Engine V1 — the shared signal/story/context contract.
@@ -151,4 +152,17 @@ export type WavjorIntelligenceContext = {
    * fabricated "evidence exists".
    */
   fusionMeta?: FusionAvailabilityMeta;
+  /**
+   * Market Intelligence V2 Phase 3 — Cause Attribution's own sibling pass
+   * over `fusedSituations` (`features/cause-attribution/builder.ts`), one
+   * result per situation, same order. Optional for the same reason
+   * `fusedSituations` is — absent means "not computed" (older fixtures, or
+   * Fusion itself didn't run this time), and
+   * `buildWavjorIntelligenceContext()` always populates it (possibly `[]`;
+   * degrades to `[]` on an unexpected failure, same isolation discipline as
+   * `brain`/`fusedSituations`). Signal Engine and Radar Engine both read
+   * this straight off the shared context — neither recomputes cause logic
+   * of its own (Phase 3K/3L).
+   */
+  causeAttributions?: CauseAttributionResult[];
 };
