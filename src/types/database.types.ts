@@ -19,6 +19,9 @@ export type AlertType = "price_above" | "price_below" | "percent_change";
 export type NotificationType = "price_alert" | "system";
 export type PreferredCurrency = "USD" | "TRY";
 export type InvestmentInterest = "stocks" | "etfs" | "crypto" | "forex" | "commodities" | "indices";
+// Market Intelligence V2 Phase 5 — see supabase/migrations/20260813000000_personal_relevance_profile.sql
+export type RiskProfileDb = "CONSERVATIVE" | "BALANCED" | "AGGRESSIVE";
+export type InvestmentHorizonDb = "SHORT_TERM" | "SWING" | "MEDIUM_TERM" | "LONG_TERM";
 export type AiChatCreditTransactionType = "grant" | "consume" | "adjustment" | "refund";
 export type AiChatMessageRole = "user" | "assistant" | "system";
 /** Shape of `ai_chat_messages.metadata` (jsonb) — see the Phase 5 migration `20260804000000_ai_chat_message_metadata.sql`. */
@@ -289,6 +292,9 @@ export type Database = {
           investment_interests: InvestmentInterest[];
           // Hand-added ahead of codegen — see AlertRuleCategory's comment above.
           background_intelligence_last_seen_at: string | null;
+          // Hand-added ahead of codegen — Market Intelligence V2 Phase 5.
+          risk_profile: RiskProfileDb;
+          investment_horizon: InvestmentHorizonDb;
           created_at: string;
           updated_at: string;
         };
@@ -302,6 +308,8 @@ export type Database = {
           preferred_currency?: PreferredCurrency;
           investment_interests?: InvestmentInterest[];
           background_intelligence_last_seen_at?: string | null;
+          risk_profile?: RiskProfileDb;
+          investment_horizon?: InvestmentHorizonDb;
           created_at?: string;
           updated_at?: string;
         };
@@ -315,6 +323,8 @@ export type Database = {
           preferred_currency?: PreferredCurrency;
           investment_interests?: InvestmentInterest[];
           background_intelligence_last_seen_at?: string | null;
+          risk_profile?: RiskProfileDb;
+          investment_horizon?: InvestmentHorizonDb;
           created_at?: string;
           updated_at?: string;
         };

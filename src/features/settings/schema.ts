@@ -22,3 +22,10 @@ export const updateSecurityPreferencesSchema = z.object({
   alertPreferences: z.record(z.string(), z.boolean()),
 });
 export type UpdateSecurityPreferencesInput = z.infer<typeof updateSecurityPreferencesSchema>;
+
+// Market Intelligence V2 Phase 5 — feeds src/features/personal-relevance.
+export const updateRiskProfileSchema = z.object({
+  riskProfile: z.enum(["CONSERVATIVE", "BALANCED", "AGGRESSIVE"]),
+  investmentHorizon: z.enum(["SHORT_TERM", "SWING", "MEDIUM_TERM", "LONG_TERM"]),
+});
+export type UpdateRiskProfileInput = z.infer<typeof updateRiskProfileSchema>;

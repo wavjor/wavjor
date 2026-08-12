@@ -17,6 +17,7 @@ import type {
 } from "@/features/signal-engine/types";
 import type { CauseAttributionResult, CauseSnapshot } from "@/features/cause-attribution/types";
 import type { ThesisSnapshot } from "@/features/thesis-lifecycle/types";
+import type { PersonalRelevanceAssessment } from "@/features/personal-relevance/types";
 
 /**
  * Radar Engine V1 — the deterministic situation-tracking contract.
@@ -294,6 +295,21 @@ export type RadarSituation = {
    * caller that never invokes `applyThesisLifecycle()`).
    */
   thesis?: ThesisSnapshot | null;
+  /**
+   * Market Intelligence V2 Phase 5 — a read-only, purely additive personal
+   * relevance/risk/horizon assessment layered on top of this situation by
+   * `personal-relevance/builder.ts`'s `applyPersonalRelevance()`. Same
+   * optionality contract as `thesis` above: `null` means the layer ran and
+   * found nothing more specific than the default assessment is impossible
+   * (in practice this layer always produces a result when it runs, since
+   * every situation resolves to at least `MARKET_WIDE`/`UNKNOWN`);
+   * `undefined`/absent means the layer did not run at all (an older
+   * persisted row, or a caller that never invokes
+   * `applyPersonalRelevance()`). Never feeds back into `relevance`/`area`/
+   * `severity` — those remain Radar's own, unrelated personalization
+   * fields computed inside `assessment.ts`.
+   */
+  personalRelevance?: PersonalRelevanceAssessment | null;
   routing: RadarRouting;
   lifecycle: RadarLifecycleState;
   /** Machine-readable codes explaining the CURRENT state (top-level view over the per-dimension reasons). */

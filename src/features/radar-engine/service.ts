@@ -11,6 +11,12 @@ import type {
   RadarSituationRecord,
 } from "@/features/radar-engine/types";
 import { applyThesisLifecycle } from "@/features/thesis-lifecycle/builder";
+import { applyPersonalRelevance } from "@/features/personal-relevance/builder";
+import {
+  DEFAULT_PERSONAL_RELEVANCE_PROFILE,
+  type PersonalRelevanceHolding,
+  type PersonalRelevanceProfile,
+} from "@/features/personal-relevance/types";
 
 /**
  * Radar Engine V1 — server-only production entry point, and the ONLY
@@ -28,8 +34,9 @@ import { applyThesisLifecycle } from "@/features/thesis-lifecycle/builder";
  * `novelty`/history to decide when to request Signal reevaluation.
  *
  * No production surface calls this yet (same staging as signal-engine).
- * `holdings`/`watchlistSymbols`/`wavjorSignals` MUST come from
- * server-derived, session-scoped sources — never client-supplied state.
+ * `holdings`/`watchlistSymbols`/`wavjorSignals`/`personalProfile` MUST come
+ * from server-derived, session-scoped sources — never client-supplied
+ * state.
  */
 
 const EMPTY_FUSION_META: FusionAvailabilityMeta = {
@@ -43,8 +50,11 @@ export type RunRadarEngineParams = {
   context: WavjorIntelligenceContext;
   /** Already-computed Signal Engine records for this user — read-only enrichment; pass `[]` when unavailable. */
   wavjorSignals: WavjorSignal[];
-  holdings: { symbol: string; weightPercent: number }[];
+  /** `assetType` is optional (Market Intelligence V2 Phase 5) — when a caller can't supply it, `personal-relevance/asset-risk.ts` falls back to a symbol heuristic rather than failing the assessment. */
+  holdings: PersonalRelevanceHolding[];
   watchlistSymbols: string[];
+  /** Market Intelligence V2 Phase 5 — this user's stated risk/horizon preferences; defaults to `DEFAULT_PERSONAL_RELEVANCE_PROFILE` (BALANCED/MEDIUM_TERM) when omitted, same as an unset `user_settings` row. */
+  personalProfile?: PersonalRelevanceProfile;
   /** Explicit evaluation clock for determinism/testing; defaults to now — the ONLY wall-clock read in this feature, at this outermost boundary. */
   evaluatedAt?: string;
   /** Injectable for tests; defaults to the Supabase-backed repository. */
@@ -69,7 +79,14 @@ export async function runRadarEngine(params: RunRadarEngineParams): Promise<Rada
     fusionMeta: params.context.fusionMeta ?? EMPTY_FUSION_META,
     evaluatorSignals: params.context.signals,
     wavjorSignals: params.wavjorSignals,
-    holdings: params.holdings,
+    // The frozen pure engine's own `holdings` contract is `{ symbol,
+    // weightPercent }` only — Phase 5's additive `assetType` never reaches
+    // it, same "extend additively, never widen the frozen surface itself"
+    // discipline as everywhere else in this app.
+    holdings: params.holdings.map((holding) => ({
+      symbol: holding.symbol,
+      weightPercent: holding.weightPercent,
+    })),
     watchlistSymbols: params.watchlistSymbols,
     evaluatedAt,
     causeAttributions: params.context.causeAttributions ?? [],
@@ -108,6 +125,26 @@ export async function runRadarEngine(params: RunRadarEngineParams): Promise<Rada
       error,
     );
     warnings.push("thesis-lifecycle-failed");
+  }
+
+  // Market Intelligence V2 Phase 5 — another purely additive, read-only
+  // pass, same degrade discipline as Thesis Lifecycle above: a Personal
+  // Relevance failure must never block or corrupt Radar's own evaluation/
+  // persistence, and it runs AFTER Thesis Lifecycle so it can read this
+  // run's `thesis.horizon` for horizon alignment.
+  try {
+    situations = applyPersonalRelevance(
+      situations,
+      params.holdings,
+      params.watchlistSymbols,
+      params.personalProfile ?? DEFAULT_PERSONAL_RELEVANCE_PROFILE,
+    );
+  } catch (error) {
+    console.error(
+      "[radar-engine/service] personal relevance assessment failed — persisting Radar's own result unchanged",
+      error,
+    );
+    warnings.push("personal-relevance-failed");
   }
 
   // Persist ONLY when the previous state genuinely loaded — writing
