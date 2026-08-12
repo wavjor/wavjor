@@ -1,15 +1,8 @@
 import type { Metadata } from "next";
-import { Suspense } from "react";
-import Link from "next/link";
 import { DEV_PREVIEW_PROFILE } from "@/lib/dev-preview";
 import { resolveSession } from "@/lib/session";
 import { getMarketIndices, isUsMarketSessionOpen } from "@/lib/market-data";
-import { getLatestNews } from "@/lib/news-data";
 import { buildEnvironmentSignals, strongestEnvironmentSignal } from "@/lib/environment-signals";
-import { buttonVariants } from "@/components/ui/button";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { NewsList } from "@/components/news/news-list";
-import { NewsSkeleton } from "@/components/news/news-skeleton";
 import { DashboardAmbient } from "@/components/dashboard/dashboard-ambient";
 import { DashboardHeader } from "@/components/dashboard/dashboard-header";
 import { PortfolioCommand } from "@/components/dashboard/portfolio-command";
@@ -17,15 +10,10 @@ import { IntelligenceSurface } from "@/components/dashboard/intelligence-surface
 import { buildWhatMattersFindings } from "@/components/dashboard/intelligence-surface-helpers";
 import { WavjorRadar } from "@/components/dashboard/wavjor-radar";
 import { buildRadarCandidates } from "@/components/dashboard/wavjor-radar-helpers";
-import { MarketShifts } from "@/components/dashboard/market-shifts";
 import { WavjorWatching } from "@/components/dashboard/wavjor-watching";
 import { WhileYouWereAway } from "@/components/dashboard/while-you-were-away";
-import { DashboardWatchlistCard } from "@/components/dashboard/dashboard-watchlist-card";
-import { PersonalMarketInsightsCard } from "@/components/dashboard/personal-market-insights-card";
-import { AIInsightCard } from "@/components/dashboard/ai-insight-card";
 import { QuickActions } from "@/components/dashboard/quick-actions";
 import { AskWavjorFloatingButton } from "@/components/ai/ask-wavjor-floating-button";
-import { cn } from "@/lib/utils";
 import {
   runAlertCheckForSession,
   runPersonalAlertCheckForSession,
@@ -35,7 +23,8 @@ import { getWavjorIntelligenceAction } from "@/features/intelligence-engine/acti
 
 export const metadata: Metadata = { title: "Dashboard" };
 
-const REVEAL = "animate-in fade-in slide-in-from-bottom-2 duration-700";
+/** The one entry animation every Dashboard section uses — short enough that the page settles quickly instead of every section performing its own dramatic entrance. */
+const REVEAL = "animate-in fade-in slide-in-from-bottom-1 duration-300";
 
 export default async function DashboardPage() {
   const [displayName, instruments, , , backgroundIntelligence, intelligenceResult] =
@@ -66,6 +55,10 @@ export default async function DashboardPage() {
     excludeFindingIds: new Set(whatMattersFindings.map((finding) => finding.id)),
   });
 
+  // Real environment signals still feed the greeting's subtitle (a real
+  // "markets are trending X" sentence) even though the standalone "What
+  // changed?" market-shifts section is no longer part of the locked
+  // Dashboard flow — instruments is fetched once, for this alone.
   const environmentSignals = buildEnvironmentSignals(instruments);
   const marketHighlight = strongestEnvironmentSignal(environmentSignals);
   const marketsOpen = isUsMarketSessionOpen();
@@ -84,111 +77,48 @@ export default async function DashboardPage() {
       <DashboardAmbient />
 
       <div className="relative mx-auto flex w-full max-w-[1180px] flex-col gap-14">
-        <div className={REVEAL}>
-          <DashboardHeader name={displayName} subtitle={subtitle} />
+        {/* Greeting -> Portfolio Right Now: deliberately tighter than the
+            rhythm below — these two read as one opening beat, not two
+            separate sections. */}
+        <div className="flex flex-col gap-8">
+          <div className={REVEAL}>
+            <DashboardHeader name={displayName} subtitle={subtitle} />
+          </div>
+
+          <div style={{ animationDelay: "100ms" }} className={REVEAL}>
+            <PortfolioCommand monitoringStatus={backgroundIntelligence.monitoringStatus} />
+          </div>
         </div>
 
-        <div
-          style={{ animationDelay: "120ms" }}
-          className="animate-in fade-in slide-in-from-bottom-1 duration-300"
-        >
-          <PortfolioCommand monitoringStatus={backgroundIntelligence.monitoringStatus} />
-        </div>
-
-        <div
-          style={{ animationDelay: "240ms" }}
-          className="animate-in fade-in slide-in-from-bottom-1 duration-300"
-        >
+        <div style={{ animationDelay: "180ms" }} className={REVEAL}>
           <IntelligenceSurface findings={whatMattersFindings} hasError={hasIntelligenceError} />
         </div>
 
-        <div style={{ animationDelay: "300ms" }} className={REVEAL}>
+        <div style={{ animationDelay: "220ms" }} className={REVEAL}>
           <WhileYouWereAway
             items={backgroundIntelligence.whileYouWereAway}
             monitoringStatus={backgroundIntelligence.monitoringStatus}
           />
         </div>
 
-        <div
-          style={{ animationDelay: "340ms" }}
-          className="animate-in fade-in slide-in-from-bottom-1 duration-300"
-        >
+        <div style={{ animationDelay: "260ms" }} className={REVEAL}>
           <WavjorRadar candidates={radarCandidates} />
         </div>
 
-        <div style={{ animationDelay: "380ms" }} className={REVEAL}>
-          <MarketShifts instruments={instruments} />
-        </div>
-
-        <div
-          style={{ animationDelay: "420ms" }}
-          className="animate-in fade-in slide-in-from-bottom-1 duration-300"
-        >
+        <div style={{ animationDelay: "300ms" }} className={REVEAL}>
           <WavjorWatching
             backgroundItems={backgroundIntelligence.wavjorIsWatching}
             monitoringStatus={backgroundIntelligence.monitoringStatus}
           />
         </div>
 
-        <div className="border-border/40 flex flex-col gap-1 border-t pt-8">
-          <p className="text-muted-foreground text-xs font-semibold tracking-[0.14em] uppercase">
-            More for you
-          </p>
+        <div className="border-border/40 border-t pt-8">
+          <QuickActions />
         </div>
-
-        <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
-          <DashboardWatchlistCard />
-          <PersonalMarketInsightsCard />
-        </div>
-
-        <AIInsightCard />
-
-        <Suspense fallback={<NewsSectionFallback />}>
-          <NewsSection />
-        </Suspense>
-
-        <QuickActions />
       </div>
 
       <AskWavjorFloatingButton />
     </div>
-  );
-}
-
-async function NewsSection() {
-  const news = await getLatestNews(6);
-  return (
-    <Card className="bg-card/70 shadow-md backdrop-blur-xl transition-shadow duration-300 hover:shadow-lg">
-      <CardHeader className="flex flex-row items-start justify-between gap-4">
-        <div className="flex flex-col gap-1.5">
-          <CardTitle>Market news</CardTitle>
-          <CardDescription>Latest market headlines.</CardDescription>
-        </div>
-        <Link
-          href="/news"
-          className={cn(buttonVariants({ variant: "ghost", size: "sm" }), "shrink-0")}
-        >
-          View all
-        </Link>
-      </CardHeader>
-      <CardContent>
-        <NewsList items={news} emptyDescription="No market headlines available right now." />
-      </CardContent>
-    </Card>
-  );
-}
-
-function NewsSectionFallback() {
-  return (
-    <Card className="bg-card/70 shadow-md backdrop-blur-xl">
-      <CardHeader>
-        <CardTitle>Market news</CardTitle>
-        <CardDescription>Latest market headlines.</CardDescription>
-      </CardHeader>
-      <CardContent>
-        <NewsSkeleton count={6} />
-      </CardContent>
-    </Card>
   );
 }
 

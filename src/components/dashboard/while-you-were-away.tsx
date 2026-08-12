@@ -174,9 +174,7 @@ export function WhileYouWereAway({ items, monitoringStatus, className }: WhileYo
                 className="animate-in fade-in slide-in-from-bottom-1 grid grid-cols-[52px_1fr] items-start gap-4 py-4 duration-300"
               >
                 <div className="flex flex-col items-start gap-2 pt-0.5">
-                  <span className="text-muted-foreground/60 text-[11px] tabular-nums">
-                    {row.time}
-                  </span>
+                  <span className="text-muted-foreground text-[11px] tabular-nums">{row.time}</span>
                   <span className={cn("size-1.5 shrink-0 rounded-full", dotClass)} aria-hidden="true" />
                 </div>
 

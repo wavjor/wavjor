@@ -37,7 +37,7 @@ function FindingCard({
         <span className="flex flex-wrap items-center gap-x-1.5 text-[11px] font-semibold tracking-[0.14em] uppercase">
           <span className={CATEGORY_ACCENT_CLASS[finding.category]}>{finding.category}</span>
           {showEntity && (
-            <span className="text-muted-foreground/60 font-medium normal-case tracking-normal">
+            <span className="text-muted-foreground/80 font-medium normal-case tracking-normal">
               · {finding.title}
             </span>
           )}

@@ -20,7 +20,7 @@ function MonitoringRowView({ row, index }: { row: MonitoringRow; index: number }
 
   const content = (
     <>
-      <span className="relative flex size-2 shrink-0 items-center justify-center">
+      <span className="relative mt-1 flex size-2 shrink-0 items-center justify-center">
         <span
           className={cn(
             "absolute inset-0 rounded-full blur-[2px]",
@@ -30,13 +30,17 @@ function MonitoringRowView({ row, index }: { row: MonitoringRow; index: number }
         />
         <span className="bg-intelligence relative size-1.5 rounded-full" />
       </span>
+      {/* `entity` truncates (a short identifier — ticker/label, single line by
+          design); `label` (the real threshold/metric text) never does — it
+          wraps instead, so a genuinely long condition (e.g. a long
+          `metricLabel`) is always fully readable, never silently cut. */}
       <div className="min-w-0 flex-1">
         <p className="truncate text-sm font-medium">{row.entity}</p>
-        <p className="text-muted-foreground truncate text-xs">{row.label}</p>
+        <p className="text-muted-foreground text-xs leading-relaxed">{row.label}</p>
       </div>
       <span
         className={cn(
-          "shrink-0 text-xs font-medium",
+          "shrink-0 pt-0.5 text-xs font-medium",
           isTriggered ? "text-intelligence" : "text-muted-foreground",
         )}
       >
@@ -46,7 +50,7 @@ function MonitoringRowView({ row, index }: { row: MonitoringRow; index: number }
   );
 
   const rowClassName =
-    "animate-in fade-in slide-in-from-bottom-1 flex items-center gap-3 py-3 duration-300";
+    "animate-in fade-in slide-in-from-bottom-1 flex items-start gap-3 py-3 duration-300";
 
   return row.href ? (
     <Link
