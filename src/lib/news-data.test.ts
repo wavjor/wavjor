@@ -157,6 +157,54 @@ describe("news-data.ts", () => {
       expect(requestedUrl).toContain("symbols=EURUSD");
     });
 
+    it("(4b) a crypto article is tagged with the app's own symbol (BTC), never the provider-native request form (BTCUSD) — the request goes out as BTCUSD but the returned NewsItem stays BTC, so downstream event-intelligence entity resolution never creates a phantom BTCUSD entity distinct from the user's real BTC holding", async () => {
+      const fetchMock = vi.fn(async (_url: string) => ({
+        ok: true,
+        status: 200,
+        json: async () => [fmpArticle({ symbol: "BTCUSD", title: "Bitcoin rallies" })],
+      }));
+      global.fetch = fetchMock as unknown as typeof fetch;
+      const { getNewsForSymbol } = await import("@/lib/news-data");
+
+      const items = await getNewsForSymbol("BTC", 5);
+
+      expect(items).toEqual([
+        expect.objectContaining({ headline: "Bitcoin rallies", isMock: false, symbols: ["BTC"] }),
+      ]);
+    });
+
+    it("(4c) a BIST article is tagged with the app's own bare symbol (THYAO), never the provider-suffixed request form (THYAO.IS)", async () => {
+      const fetchMock = vi.fn(async (_url: string) => ({
+        ok: true,
+        status: 200,
+        json: async () => [fmpArticle({ symbol: "THYAO.IS", title: "Turkish Airlines news" })],
+      }));
+      global.fetch = fetchMock as unknown as typeof fetch;
+      const { getNewsForSymbol } = await import("@/lib/news-data");
+
+      const items = await getNewsForSymbol("THYAO", 5);
+
+      expect(items).toEqual([
+        expect.objectContaining({ headline: "Turkish Airlines news", symbols: ["THYAO"] }),
+      ]);
+    });
+
+    it("(4d) general/non-targeted news (getLatestNews) still uses the provider's own article symbol — there is no single app-facing identity to prefer for a multi-symbol feed", async () => {
+      const fetchMock = vi.fn(async (_url: string) => ({
+        ok: true,
+        status: 200,
+        json: async () => [fmpArticle({ symbol: "NVDA", title: "General market wrap" })],
+      }));
+      global.fetch = fetchMock as unknown as typeof fetch;
+      const { getLatestNews } = await import("@/lib/news-data");
+
+      const items = await getLatestNews(5);
+
+      expect(items).toEqual([
+        expect.objectContaining({ headline: "General market wrap", symbols: ["NVDA"] }),
+      ]);
+    });
+
     it("(4) symbol normalization: BTC is normalized to BTCUSD in the outgoing request, reusing market-data.ts's own toFmpSymbol — no one-off BTC special case", async () => {
       const fetchMock = vi.fn(async (_url: string) => ({
         ok: true,

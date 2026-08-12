@@ -70,6 +70,25 @@ type FmpNewsEntry = {
   image?: string | null;
 };
 
+/**
+ * `fallbackSymbols` means two different things depending on the caller:
+ * for `getLatestNews()` (general, non-targeted feed) it's `[]` — there is no
+ * single app-facing identity to prefer, so the provider's own `entry.symbol`
+ * (when present) is the best available attribution. For a symbol-targeted
+ * fetch (`getNewsForSymbol()`/`getForexNews()`) it's `[normalized]` — the
+ * exact app-facing symbol the request was made for — and by the time an
+ * entry reaches this function it has ALREADY been verified via
+ * `filterRelevantEntries()` to belong to that exact symbol. In that case
+ * `fallbackSymbols` always wins over `entry.symbol`: FMP's own symbol field
+ * is in ITS format, not the app's (`toFmpSymbol()` appends `USD`/`.IS` for
+ * crypto/BIST — "BTC" becomes "BTCUSD", "THYAO" becomes "THYAO.IS"), so
+ * using it here would leak a provider-native identity into the app's
+ * domain (a news item requested for "BTC" ending up tagged `["BTCUSD"]`,
+ * read downstream by `event-intelligence/entity-resolution.ts` as a
+ * DIFFERENT entity than the user's real "BTC" holding — confirmed as the
+ * root cause of a Phase 1 verification finding where BTC-derived event
+ * evidence and BTCUSD-derived event evidence diverged in provenance).
+ */
 function mapFmpEntry(entry: FmpNewsEntry, fallbackSymbols: string[]): NewsItem {
   return {
     id: entry.url,
@@ -78,7 +97,7 @@ function mapFmpEntry(entry: FmpNewsEntry, fallbackSymbols: string[]): NewsItem {
     url: entry.url,
     imageUrl: entry.image || null,
     publishedAt: formatRelativeTime(entry.publishedDate),
-    symbols: entry.symbol ? [entry.symbol] : fallbackSymbols,
+    symbols: fallbackSymbols.length > 0 ? fallbackSymbols : entry.symbol ? [entry.symbol] : [],
     isMock: false,
   };
 }
