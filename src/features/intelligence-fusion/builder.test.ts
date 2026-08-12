@@ -16,6 +16,7 @@ import {
   buildSectorBenchmarkReturnFact,
   buildSectorVsMarketFact,
   buildSignalFixture,
+  buildVolumeFact,
 } from "@/features/intelligence-fusion/test-fixtures";
 import type { FusionFactsInput } from "@/features/intelligence-fusion/builder";
 
@@ -657,5 +658,130 @@ describe("buildFusedSituations — partial provider failure (Phase 5 audit fix)"
     // usable from what IS available, not blocked or nulled out.
     expect(situation.importance.score).toBeGreaterThan(0);
     expect(situation.confidence.score).toBeGreaterThan(0);
+  });
+});
+
+describe("buildFusedSituations — VOLUME evidence (Market Intelligence V2 Phase 2)", () => {
+  it("attaches a symbol's VOLUME fact to its ASSET_MOVE situation as its own 'volume' family, distinct from 'market'", () => {
+    const situations = buildFusedSituations(
+      buildFusionInput({
+        marketFacts: [buildMomentumFact("NVDA", "5D", 0.4), buildVolumeFact("NVDA", 42_000_000)],
+        sectorFacts: [
+          buildMoveClassificationFact({
+            assetSymbol: "NVDA",
+            sector: "Technology",
+            value: "SECTOR_ALIGNED",
+            classificationReasons: ["asset-tracked-sector", "sector-diverged-from-market"],
+          }),
+        ],
+      }),
+    );
+    const move = situations.find((s) => s.situationType === "ASSET_MOVE")!;
+    expect(move).toBeDefined();
+    const volumeEvidence = move.evidence.find((item) => item.family === "volume");
+    expect(volumeEvidence).toBeDefined();
+    expect(volumeEvidence!.refId).toBe(buildVolumeFact("NVDA", 42_000_000).id);
+    // Still real, independently-countable evidence families alongside it.
+    expect(move.evidence.some((item) => item.family === "market")).toBe(true);
+    expect(move.evidence.some((item) => item.family === "sector")).toBe(true);
+  });
+
+  it("a symbol with no VOLUME fact gets no volume evidence — missing stays missing, never fabricated (early-setup primitive test #20 — no support means no evidence)", () => {
+    const situations = buildFusedSituations(
+      buildFusionInput({
+        marketFacts: [buildMomentumFact("AAPL", "5D", -1)],
+        sectorFacts: [
+          buildMoveClassificationFact({
+            assetSymbol: "AAPL",
+            sector: "Technology",
+            value: "MARKET_ALIGNED",
+          }),
+        ],
+      }),
+    );
+    const move = situations.find((s) => s.situationType === "ASSET_MOVE")!;
+    expect(move.evidence.some((item) => item.family === "volume")).toBe(false);
+  });
+
+  it("early-setup primitive: a small price move with momentum + volume + sector + event evidence all connect on ONE situation, each as an independently-countable family (test #19)", () => {
+    const situations = buildFusedSituations(
+      buildFusionInput({
+        marketFacts: [buildMomentumFact("NVDA", "5D", 0.4), buildVolumeFact("NVDA", 65_000_000)],
+        sectorFacts: [
+          buildMoveClassificationFact({
+            assetSymbol: "NVDA",
+            sector: "Technology",
+            value: "SECTOR_ALIGNED",
+            classificationReasons: ["asset-tracked-sector", "sector-diverged-from-market"],
+          }),
+        ],
+        financialEvents: [
+          buildFusionEvent(
+            { id: "fev:nvda:earnings:1", affectedAssets: ["NVDA"] },
+            { direction: "POSITIVE", materiality: "MODERATE" },
+          ),
+        ],
+      }),
+    );
+
+    // Absorbed into the one COMPANY_EVENT situation (the single-live-event
+    // absorption rule) — this IS "connect momentum + volume + sector +
+    // event evidence" for one real situation, not four disconnected facts.
+    expect(situations).toHaveLength(1);
+    const [situation] = situations;
+    const familiesPresent = new Set(situation.evidence.map((item) => item.family));
+    expect(familiesPresent).toEqual(new Set(["market", "volume", "sector", "event"]));
+    // Real, independent-family diversity credit — not collapsed to one.
+    expect(
+      situation.confidence.reasons.some((r) => r.startsWith("bonus:live-family-diversity")),
+    ).toBe(true);
+  });
+
+  it("momentum + volume together on one situation count as exactly 2 distinct families for diversity — never inflated by how many evidence items exist within them (Phase 2H anti-overcount)", () => {
+    const situations = buildFusedSituations(
+      buildFusionInput({
+        marketFacts: [buildMomentumFact("MSFT", "5D", 1), buildVolumeFact("MSFT", 30_000_000)],
+        sectorFacts: [
+          buildMoveClassificationFact({
+            assetSymbol: "MSFT",
+            sector: "Technology",
+            value: "MARKET_ALIGNED",
+          }),
+        ],
+      }),
+    );
+    const move = situations.find((s) => s.situationType === "ASSET_MOVE")!;
+    const familiesPresent = new Set(move.evidence.map((item) => item.family));
+    // Exactly 3 real, distinct families here: market (momentum), volume,
+    // sector (the classification itself) — never collapsed, never inflated.
+    expect(familiesPresent).toEqual(new Set(["market", "volume", "sector"]));
+    const diversityReason = move.confidence.reasons.find((r) =>
+      r.startsWith("bonus:live-family-diversity"),
+    );
+    expect(diversityReason).toBe("bonus:live-family-diversity=3");
+  });
+
+  it("volume evidence preserves observedAt, the raw refId back to the source fact, and real (LIVE) provenance (tests #22-24)", () => {
+    const volumeFact = buildVolumeFact("NVDA", 65_000_000);
+    const situations = buildFusedSituations(
+      buildFusionInput({
+        marketFacts: [buildMomentumFact("NVDA", "5D", 0.4), volumeFact],
+        sectorFacts: [
+          buildMoveClassificationFact({
+            assetSymbol: "NVDA",
+            sector: "Technology",
+            value: "MARKET_ALIGNED",
+          }),
+        ],
+      }),
+    );
+    const move = situations.find((s) => s.situationType === "ASSET_MOVE")!;
+    const volumeEvidence = move.evidence.find((item) => item.family === "volume")!;
+    expect(volumeEvidence.refId).toBe(volumeFact.id);
+    expect(volumeEvidence.provenance).toBe("LIVE");
+    expect(volumeEvidence.isSimulated).toBe(false);
+    // observedAt lives on the situation itself (Fusion's own "one clock per
+    // request" discipline) — real for every situation this builder emits.
+    expect(move.observedAt).toBeTruthy();
   });
 });

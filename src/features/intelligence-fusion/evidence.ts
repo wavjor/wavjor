@@ -28,7 +28,10 @@ export function evidenceFromMarketFact(
 ): FusedEvidence {
   return {
     refId: fact.id,
-    family: "market",
+    // VOLUME is its own family (participation, not direction) — every other
+    // MarketFactType stays "market" (see `types.ts`'s `FusionEvidenceFamily`
+    // doc comment for why this split exists).
+    family: fact.factType === "VOLUME" ? "volume" : "market",
     association,
     direction:
       fact.factType === "MOMENTUM" || fact.factType === "BENCHMARK_RELATIVE_RETURN"

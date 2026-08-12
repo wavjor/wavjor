@@ -53,6 +53,20 @@ export function buildMomentumFact(
   };
 }
 
+export function buildVolumeFact(symbol: string, value: number): MarketFact {
+  return {
+    id: `market:volume:${symbol}:na:na:2026-08-09`,
+    assetSymbol: symbol,
+    factType: "VOLUME",
+    value,
+    previousValue: null,
+    window: null,
+    benchmarkSymbol: null,
+    observedAt: FIXTURE_OBSERVED_AT,
+    isSimulated: false,
+  };
+}
+
 export function buildNumericCompanyFact(
   symbol: string,
   factType: Exclude<CompanyFact["factType"], "SECTOR" | "INDUSTRY">,

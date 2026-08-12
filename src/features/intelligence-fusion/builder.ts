@@ -108,6 +108,8 @@ type MoveClassificationFact = Extract<SectorFact, { factType: "MOVE_CLASSIFICATI
 
 type FusionIndex = {
   momentumByAssetWindow: Map<string, MarketFact>;
+  /** Market Intelligence V2 Phase 2 — the asset's single current-day `VOLUME` fact, when one exists (see `market-intelligence/builder.ts`'s `buildVolumeFact()`). Not window-scoped, so keyed by symbol alone. */
+  volumeByAsset: Map<string, MarketFact>;
   classificationsByAsset: Map<string, MoveClassificationFact[]>;
   sectorRelativeByAssetWindow: Map<string, SectorFact>;
   sectorVsMarketBySectorWindow: Map<string, SectorFact>;
@@ -121,6 +123,7 @@ type FusionIndex = {
 function buildIndex(facts: FusionFactsInput, signals: IntelligenceSignal[]): FusionIndex {
   const index: FusionIndex = {
     momentumByAssetWindow: new Map(),
+    volumeByAsset: new Map(),
     classificationsByAsset: new Map(),
     sectorRelativeByAssetWindow: new Map(),
     sectorVsMarketBySectorWindow: new Map(),
@@ -134,6 +137,9 @@ function buildIndex(facts: FusionFactsInput, signals: IntelligenceSignal[]): Fus
   for (const fact of facts.marketFacts) {
     if (fact.factType === "MOMENTUM" && fact.window) {
       index.momentumByAssetWindow.set(`${fact.assetSymbol}:${fact.window}`, fact);
+    }
+    if (fact.factType === "VOLUME") {
+      index.volumeByAsset.set(fact.assetSymbol, fact);
     }
   }
 
@@ -329,6 +335,15 @@ function collectMovementEvidence(
   } else {
     uncertaintyReasons.push("movement-direction-unavailable");
   }
+
+  // Market Intelligence V2 Phase 2 — volume confirmation, when available,
+  // travels alongside the move it's confirming (never load-bearing for
+  // direction — `evidenceFromMarketFact` gives VOLUME facts `direction:
+  // null` — but it IS independent-family evidence a later Early Setup/Setup
+  // Quality pass can count toward corroboration; see `types.ts`'s
+  // `FusionEvidenceFamily` doc comment).
+  const volume = index.volumeByAsset.get(symbol);
+  if (volume) evidence.push(evidenceFromMarketFact(volume, association));
 
   const sectorRelative = index.sectorRelativeByAssetWindow.get(`${symbol}:${window}`);
   if (sectorRelative) evidence.push(evidenceFromSectorFact(sectorRelative, association));

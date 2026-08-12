@@ -14,6 +14,7 @@ import {
   getQuotes,
   isKnownEtfSymbol,
   isUsMarketSessionOpen,
+  resolveCategory,
   type AssetChartPoint,
   type CompanyFundamentals,
   type MarketQuote,
@@ -158,10 +159,21 @@ export type IntelligenceFacts = {
    * `buildFinancialEvents()`): normalize → resolve entities → classify →
    * cluster → materiality, no AI anywhere. Evaluators/Brain consume this
    * list; none may fetch or classify news independently. Every event
-   * carries explicit `isSimulated`/`provenance` — while the FMP news
-   * endpoints remain blocked on the current plan (mock fallback), every
-   * event here is honestly `MOCK`-flagged, never presented as live. Empty
-   * when the user has no symbols or the news layer returned nothing.
+   * carries explicit `isSimulated`/`provenance`, dynamically derived per
+   * call from the real `NewsItem.isMock` flag `event-intelligence/
+   * normalizer.ts`'s `isSimulatedNewsItem()` reads — not a hardcoded MOCK
+   * label. STALE COMMENT CORRECTED (Market Intelligence V2 Phase 1
+   * verification, 2026-08-12): this doc comment previously claimed FMP news
+   * was blocked and every event here was therefore always MOCK-flagged —
+   * live production data (`signal_states`/`radar_situations` payloads,
+   * queried directly) showed the large majority of event evidence with
+   * `provenance: "LIVE"`, `isSimulated: false`, confirming the FMP Starter
+   * upgrade's live news is actually reaching this pipeline. Whether a given
+   * event is LIVE or MOCK still genuinely depends on runtime provider
+   * behavior (key configured, endpoint reachable, not rate-limited) — this
+   * field is not a guarantee, just an honest, per-call reflection of
+   * whatever `searchNews()` actually returned. Empty when the user has no
+   * symbols or the news layer returned nothing.
    */
   financialEvents: FinancialEvent[];
   /**
@@ -209,6 +221,20 @@ const MAX_HOLDINGS_FOR_HISTORY = 15;
 
 /** Phase 5B's one broad-market benchmark — "SPX" (S&P 500) already exists in `lib/market-data.ts`'s `MAJOR_INDICES` and `marketIndices` above; this is the same instrument, just also fetched as a real historical-close series via `getHistoricalPricesForIndex()` for benchmark-relative-return/correlation math. */
 const MARKET_BENCHMARK_SYMBOL = "SPX";
+
+/**
+ * Market Intelligence V2 Phase 2 — the honest same-asset-class benchmark for
+ * a BIST holding, additive to (never replacing) `MARKET_BENCHMARK_SYMBOL`
+ * above. "XU100" already exists in `lib/market-data.ts`'s `MAJOR_INDICES`
+ * exactly like "SPX" does, fetched through the identical
+ * `getHistoricalPricesForIndex()` path — no new endpoint, no new provider.
+ * Only fetched when at least one holding actually resolves to the "bist"
+ * category (see `hasBistHolding` below), so a user with no BIST exposure
+ * costs nothing extra. No equivalent exists for crypto/commodity today —
+ * this app has no real crypto/commodity index, and inventing one would be
+ * exactly the "nonsense benchmark" this phase was told not to build.
+ */
+const BIST_BENCHMARK_SYMBOL = "XU100";
 
 /**
  * Phase 5C — a SMALLER, explicit cap than `MAX_HOLDINGS_FOR_HISTORY`
@@ -306,6 +332,17 @@ export function selectHoldingsForCompanyEnrichment(
  */
 export const MAX_SYMBOLS_FOR_EVENT_NEWS = 10;
 
+/**
+ * Market Intelligence V2 Phase 2 — whether this request's benchmark fetch
+ * should ALSO pull `BIST_BENCHMARK_SYMBOL` (XU100), gating a real extra FMP
+ * call behind "does this user actually hold a BIST asset" rather than
+ * fetching it unconditionally for every request. Pure, exported for direct
+ * unit testing without mocking the surrounding async I/O.
+ */
+export function hasHoldingResolvingToBist(holdings: PortfolioHolding[]): boolean {
+  return holdings.some((holding) => resolveCategory(holding.symbol) === "bist");
+}
+
 /** Per-symbol article depth for the event-news fetch — matches the Research news connector's own `NEWS_LIMIT` of 5. */
 const EVENT_NEWS_PER_SYMBOL = 5;
 
@@ -398,11 +435,13 @@ export async function buildIntelligenceFacts(
   );
 
   const holdingsForHistory = holdings.slice(0, MAX_HOLDINGS_FOR_HISTORY);
+  const hasBistHolding = hasHoldingResolvingToBist(holdings);
   const [
     watchlistIntelligence,
     marketIndices,
     historicalBySymbol,
     benchmarkHistoricalPrices,
+    bistBenchmarkHistoricalPrices,
     companyFundamentalsResults,
     eventNewsItems,
     fredObservationsBySeriesId,
@@ -412,6 +451,7 @@ export async function buildIntelligenceFacts(
     getMarketIndices(),
     Promise.all(holdingsForHistory.map((holding) => getHistoricalPricesForSymbol(holding.symbol))),
     getHistoricalPricesForIndex(MARKET_BENCHMARK_SYMBOL),
+    hasBistHolding ? getHistoricalPricesForIndex(BIST_BENCHMARK_SYMBOL) : Promise.resolve([]),
     Promise.all(companyEnrichmentSymbols.map((symbol) => getCachedCompanyFundamentals(symbol))),
     fetchEventNewsSafely(eventNewsSymbols),
     fetchAllFredSeries(),
@@ -451,6 +491,14 @@ export async function buildIntelligenceFacts(
       symbol: holding.symbol,
       currentPrice: holding.currentPrice,
       historicalPrices: holding.historicalPrices,
+      // Only ever set for the small, already-fetched company-enrichment set
+      // (see `CompanyFundamentals.volume`'s own doc comment) — every other
+      // holding honestly has no volume evidence this run, never a guess.
+      currentVolume: companyFundamentalsBySymbol.get(holding.symbol)?.volume ?? null,
+      assetClassBenchmark:
+        resolveCategory(holding.symbol) === "bist" && bistBenchmarkHistoricalPrices.length > 0
+          ? { symbol: BIST_BENCHMARK_SYMBOL, closes: bistBenchmarkHistoricalPrices }
+          : null,
     })),
     benchmark:
       benchmarkHistoricalPrices.length > 0

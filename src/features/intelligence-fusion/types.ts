@@ -42,9 +42,20 @@ export type FusedSituationType =
 export type FusedSituationScope =
   "COMPANY_SPECIFIC" | "SECTOR_LEVEL" | "MARKET_LEVEL" | "MIXED" | "UNKNOWN";
 
-/** Which upstream family a piece of evidence came from — SOURCE FAMILY DIVERSITY (distinct families), not raw fact count, is what confidence rewards (see `scoring.ts`). */
+/**
+ * Which upstream family a piece of evidence came from — SOURCE FAMILY
+ * DIVERSITY (distinct families), not raw fact count, is what confidence
+ * rewards (see `scoring.ts`). `"volume"` (Market Intelligence V2 Phase 2) is
+ * deliberately its own family rather than folded into `"market"`: volume
+ * confirms or contradicts a price move along a genuinely independent axis
+ * (participation, not direction), so a price-momentum fact and a volume
+ * fact should each count once toward diversity — treating them as the same
+ * family would under-credit real corroboration; treating five momentum
+ * windows as five families would over-credit a single price series (see
+ * `evidence.ts`'s `evidenceFromMarketFact` for the exact split).
+ */
 export type FusionEvidenceFamily =
-  "market" | "company" | "event" | "macro" | "sector" | "relationship" | "signal";
+  "market" | "volume" | "company" | "event" | "macro" | "sector" | "relationship" | "signal";
 
 /**
  * How a piece of evidence relates to its situation. Deliberately NO causal

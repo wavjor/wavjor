@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   MAX_HOLDINGS_FOR_COMPANY_ENRICHMENT,
   MAX_SYMBOLS_FOR_EVENT_NEWS,
+  hasHoldingResolvingToBist,
   resolveUniqueSectorBenchmarkSymbols,
   selectHoldingsForCompanyEnrichment,
   selectSymbolsForEventNews,
@@ -203,5 +204,25 @@ describe("resolveUniqueSectorBenchmarkSymbols", () => {
 
   it("is deterministic and safe for empty input", () => {
     expect(resolveUniqueSectorBenchmarkSymbols([])).toEqual([]);
+  });
+});
+
+describe("hasHoldingResolvingToBist (Market Intelligence V2 Phase 2 — relative strength)", () => {
+  it("is true when a real known BIST symbol is held", () => {
+    expect(hasHoldingResolvingToBist([holding({ symbol: "THYAO" })])).toBe(true);
+  });
+
+  it("is false for a portfolio of only US equities/crypto/commodity — never fetches the BIST benchmark needlessly (test #9 — inappropriate benchmark not used)", () => {
+    expect(
+      hasHoldingResolvingToBist([
+        holding({ symbol: "AAPL", assetType: "equity" }),
+        holding({ symbol: "BTC", assetType: "crypto" }),
+        holding({ symbol: "GLD", assetType: "commodity" }),
+      ]),
+    ).toBe(false);
+  });
+
+  it("is false for an empty portfolio", () => {
+    expect(hasHoldingResolvingToBist([])).toBe(false);
   });
 });
