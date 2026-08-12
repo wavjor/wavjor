@@ -421,6 +421,8 @@ export type Database = {
           symbol: string | null;
           alert_rule_id: string | null;
           read: boolean;
+          // Hand-added ahead of codegen — Market Intelligence V2 Phase 9.
+          source_event_id: string | null;
           created_at: string;
         };
         Insert: {
@@ -432,6 +434,7 @@ export type Database = {
           symbol?: string | null;
           alert_rule_id?: string | null;
           read?: boolean;
+          source_event_id?: string | null;
           created_at?: string;
         };
         Update: {
@@ -443,6 +446,7 @@ export type Database = {
           symbol?: string | null;
           alert_rule_id?: string | null;
           read?: boolean;
+          source_event_id?: string | null;
           created_at?: string;
         };
         Relationships: [];
