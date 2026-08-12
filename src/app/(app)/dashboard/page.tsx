@@ -120,8 +120,14 @@ export default async function DashboardPage() {
           <MarketShifts instruments={instruments} />
         </div>
 
-        <div style={{ animationDelay: "440ms" }} className={REVEAL}>
-          <WavjorWatching backgroundItems={backgroundIntelligence.wavjorIsWatching} />
+        <div
+          style={{ animationDelay: "420ms" }}
+          className="animate-in fade-in slide-in-from-bottom-1 duration-300"
+        >
+          <WavjorWatching
+            backgroundItems={backgroundIntelligence.wavjorIsWatching}
+            monitoringStatus={backgroundIntelligence.monitoringStatus}
+          />
         </div>
 
         <div className="border-border/40 flex flex-col gap-1 border-t pt-8">

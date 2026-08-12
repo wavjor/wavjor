@@ -2,153 +2,154 @@
 
 import Link from "next/link";
 import { ArrowRight } from "lucide-react";
-import { Badge } from "@/components/ui/badge";
 import { buttonVariants } from "@/components/ui/button";
-import { cn } from "@/lib/utils";
+import { cn, formatRelativeTime } from "@/lib/utils";
 import { useAlertsStore } from "@/stores/alerts-store";
-import { dedupeByAlertName } from "@/components/dashboard/wavjor-watching-helpers";
-import type { BackgroundIntelligenceItem } from "@/features/background-intelligence/types";
+import {
+  buildMonitoringRows,
+  MAX_DISPLAYED_MONITORING_ROWS,
+  type MonitoringRow,
+} from "@/components/dashboard/wavjor-watching-helpers";
+import type {
+  BackgroundIntelligenceItem,
+  BackgroundMonitoringStatus,
+} from "@/features/background-intelligence/types";
 
-const MAX_ALERT_ROWS = 4;
-const MAX_BACKGROUND_ROWS = 3;
+function MonitoringRowView({ row, index }: { row: MonitoringRow; index: number }) {
+  const isTriggered = row.statusLabel === "Triggered today";
 
-type WatchRow = {
-  key: string;
-  label: string;
-  sublabel: string;
-  badgeLabel: string;
-  href: string | null;
-};
+  const content = (
+    <>
+      <span className="relative flex size-2 shrink-0 items-center justify-center">
+        <span
+          className={cn(
+            "absolute inset-0 rounded-full blur-[2px]",
+            isTriggered ? "bg-intelligence/60 animate-glow-pulse" : "bg-intelligence/30",
+          )}
+          aria-hidden="true"
+        />
+        <span className="bg-intelligence relative size-1.5 rounded-full" />
+      </span>
+      <div className="min-w-0 flex-1">
+        <p className="truncate text-sm font-medium">{row.entity}</p>
+        <p className="text-muted-foreground truncate text-xs">{row.label}</p>
+      </div>
+      <span
+        className={cn(
+          "shrink-0 text-xs font-medium",
+          isTriggered ? "text-intelligence" : "text-muted-foreground",
+        )}
+      >
+        {row.statusLabel}
+      </span>
+    </>
+  );
 
-function rowFromBackgroundItem(item: BackgroundIntelligenceItem): WatchRow {
-  return {
-    key: item.id,
-    label: item.title,
-    sublabel: item.summary,
-    badgeLabel: "Monitoring",
-    href: item.href,
-  };
+  const rowClassName =
+    "animate-in fade-in slide-in-from-bottom-1 flex items-center gap-3 py-3 duration-300";
+
+  return row.href ? (
+    <Link
+      href={row.href}
+      style={{ animationDelay: `${index * 60}ms` }}
+      className={cn(rowClassName, "-mx-2 rounded-lg px-2 transition-colors hover:bg-white/[0.03]")}
+    >
+      {content}
+    </Link>
+  ) : (
+    <div style={{ animationDelay: `${index * 60}ms` }} className={rowClassName}>
+      {content}
+    </div>
+  );
 }
 
 /**
- * "Wavjor Is Watching" — rebuilt as an open, card-free monitoring strip
- * (was a boxed `<Card>`). Real active `alert_rules` via `useAlertsStore`
- * (hydrated from Supabase, same as every other store) — never fabricated
- * monitoring data. As of the Background Intelligence UX phase, also merges
- * in real WATCHING-tier `BackgroundIntelligenceItem`s (already computed
- * server-side, passed down as a prop — this component never fetches them
- * itself) so ongoing Signal/Radar monitoring shows up here too, not just
- * user-created alert rules. The dot uses the existing `animate-glow-pulse`
- * keyframe, same restrained 4s opacity breathe used for every other "this
- * is alive" indicator in the app, not a new blinking effect.
+ * "Wavjor Is Watching" — the calmest main Dashboard section: a compact,
+ * persistent monitoring summary, not a second findings feed. Real, enabled
+ * `alert_rules` (via `useAlertsStore`, hydrated from Supabase, same store
+ * every other alert-aware surface reads) merged with real WATCHING-tier
+ * `BackgroundIntelligenceItem`s (already fail-closed/capped by
+ * `background-intelligence/service.ts`, passed down as a prop — this
+ * component never fetches them itself). All selection/dedup/merge logic
+ * lives in `wavjor-watching-helpers.ts`'s `buildMonitoringRows()`:
+ * semantic duplicates (same alertName, or the exact same symbol/type/
+ * threshold) collapse to one row; a background row sharing an already-
+ * shown alert row's entity is dropped rather than repeated. Status
+ * language stays to "Active"/"Watching"/"Triggered today" — this section
+ * communicates that Wavjor is monitoring, never that something is
+ * currently wrong, regardless of how many rules exist.
+ *
+ * `monitoringStatus` is the same object `page.tsx` already fetched once
+ * for `PortfolioCommand`/`WhileYouWereAway` — reused here only for "last
+ * background check," never the full coverage panel (that detail belongs to
+ * While You Were Away alone).
  */
 export function WavjorWatching({
   className,
   backgroundItems = [],
+  monitoringStatus,
 }: {
   className?: string;
   backgroundItems?: BackgroundIntelligenceItem[];
+  monitoringStatus: BackgroundMonitoringStatus;
 }) {
   const rules = useAlertsStore((state) => state.rules);
-  const activeRules = dedupeByAlertName(rules.filter((rule) => rule.enabled)).slice(
-    0,
-    MAX_ALERT_ROWS,
-  );
-  const backgroundRows = backgroundItems.slice(0, MAX_BACKGROUND_ROWS).map(rowFromBackgroundItem);
-  const isEmpty = activeRules.length === 0 && backgroundRows.length === 0;
+  const { rows, totalMonitoredCount } = buildMonitoringRows({
+    alertRules: rules,
+    backgroundWatchingItems: backgroundItems,
+  });
+  const hasMore = totalMonitoredCount > MAX_DISPLAYED_MONITORING_ROWS;
 
   return (
     <section className={cn("flex flex-col gap-4", className)}>
-      <div className="flex items-center justify-between gap-4">
-        <div className="flex flex-col gap-1">
-          <p className="text-muted-foreground text-xs font-semibold tracking-[0.14em] uppercase">
-            Wavjor Is Watching
-          </p>
-          <p className="text-foreground/80 text-sm">I&apos;m keeping an eye on these for you.</p>
-        </div>
-        <Link
-          href="/alerts"
-          className="text-muted-foreground hover:text-foreground inline-flex shrink-0 items-center gap-1 text-sm font-medium transition-colors duration-200"
-        >
-          Manage
-          <ArrowRight className="size-3.5" aria-hidden="true" />
-        </Link>
+      <div className="flex items-baseline justify-between gap-4">
+        <p className="text-muted-foreground text-xs font-semibold tracking-[0.14em] uppercase">
+          Wavjor Is Watching
+        </p>
+        {totalMonitoredCount > 0 && (
+          <span className="text-muted-foreground shrink-0 text-xs font-medium">
+            {totalMonitoredCount} monitored
+          </span>
+        )}
       </div>
 
-      {isEmpty ? (
+      {rows.length === 0 ? (
         <div className="border-border/40 flex flex-col items-start gap-3 border-t pt-5">
-          <p className="text-muted-foreground text-sm">
-            Nothing being watched yet — create a price or portfolio alert so Wavjor can start
-            watching for you.
+          <p className="text-foreground/80 text-sm">No active monitoring items yet.</p>
+          <p className="text-muted-foreground text-sm leading-relaxed">
+            Create a price or portfolio alert so Wavjor can start watching for you.
           </p>
           <Link href="/alerts" className={buttonVariants({ variant: "outline", size: "sm" })}>
             Create alert
           </Link>
         </div>
       ) : (
-        <div className="border-border/40 flex flex-col divide-y divide-[var(--border)]/40 border-t">
-          {activeRules.map((rule, index) => (
-            <div
-              key={rule.id}
-              style={{ animationDelay: `${index * 70}ms` }}
-              className="animate-in fade-in flex items-center gap-3 py-3.5 duration-500"
-            >
-              <span className="relative flex size-2 shrink-0 items-center justify-center">
-                <span
-                  className="bg-intelligence/50 animate-glow-pulse absolute inset-0 rounded-full blur-[2px]"
-                  aria-hidden="true"
-                />
-                <span className="bg-intelligence relative size-1.5 rounded-full" />
+        <>
+          <div className="border-border/40 flex flex-col divide-y divide-[var(--border)]/40 border-t">
+            {rows.map((row, index) => (
+              <MonitoringRowView key={row.id} row={row} index={index} />
+            ))}
+          </div>
+
+          <div className="flex flex-wrap items-center justify-between gap-3 text-xs">
+            {monitoringStatus.lastCheckedAt ? (
+              <span className="text-muted-foreground">
+                Last background check {formatRelativeTime(monitoringStatus.lastCheckedAt)}
               </span>
-              <div className="min-w-0 flex-1">
-                <p className="truncate text-sm font-medium">{rule.targetLabel}</p>
-                <p className="text-muted-foreground truncate text-xs">{rule.metricLabel}</p>
-              </div>
-              <Badge variant={rule.triggeredToday ? "signal" : "outline"} className="shrink-0">
-                {rule.triggeredToday ? "Triggered today" : "Monitoring"}
-              </Badge>
-            </div>
-          ))}
-          {backgroundRows.map((row, index) => {
-            const content = (
-              <>
-                <span className="relative flex size-2 shrink-0 items-center justify-center">
-                  <span
-                    className="bg-intelligence/50 animate-glow-pulse absolute inset-0 rounded-full blur-[2px]"
-                    aria-hidden="true"
-                  />
-                  <span className="bg-intelligence relative size-1.5 rounded-full" />
-                </span>
-                <div className="min-w-0 flex-1">
-                  <p className="truncate text-sm font-medium">{row.label}</p>
-                  <p className="text-muted-foreground truncate text-xs">{row.sublabel}</p>
-                </div>
-                <Badge variant="outline" className="shrink-0">
-                  {row.badgeLabel}
-                </Badge>
-              </>
-            );
-            const rowClassName = "animate-in fade-in flex items-center gap-3 py-3.5 duration-500";
-            return row.href ? (
-              <Link
-                key={row.key}
-                href={row.href}
-                style={{ animationDelay: `${(activeRules.length + index) * 70}ms` }}
-                className={rowClassName}
-              >
-                {content}
-              </Link>
             ) : (
-              <div
-                key={row.key}
-                style={{ animationDelay: `${(activeRules.length + index) * 70}ms` }}
-                className={rowClassName}
+              <span />
+            )}
+            {hasMore && (
+              <Link
+                href="/alerts"
+                className="text-intelligence inline-flex shrink-0 items-center gap-1 font-semibold"
               >
-                {content}
-              </div>
-            );
-          })}
-        </div>
+                View all monitoring
+                <ArrowRight className="size-3 shrink-0" aria-hidden="true" />
+              </Link>
+            )}
+          </div>
+        </>
       )}
     </section>
   );
