@@ -12,7 +12,6 @@ import { WavjorRadar } from "@/components/dashboard/wavjor-radar";
 import { buildRadarCandidates } from "@/components/dashboard/wavjor-radar-helpers";
 import { WavjorWatching } from "@/components/dashboard/wavjor-watching";
 import { WhileYouWereAway } from "@/components/dashboard/while-you-were-away";
-import { QuickActions } from "@/components/dashboard/quick-actions";
 import { AskWavjorFloatingButton } from "@/components/ai/ask-wavjor-floating-button";
 import {
   runAlertCheckForSession,
@@ -110,10 +109,6 @@ export default async function DashboardPage() {
             backgroundItems={backgroundIntelligence.wavjorIsWatching}
             monitoringStatus={backgroundIntelligence.monitoringStatus}
           />
-        </div>
-
-        <div className="border-border/40 border-t pt-8">
-          <QuickActions />
         </div>
       </div>
 

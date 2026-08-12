@@ -336,6 +336,21 @@
   text-shadow: 0 0 20px color-mix(in oklch, var(--intelligence) 45%, transparent);
 }
 
+/* Restrained top-edge illumination for the Dashboard's "What Matters"
+ * intelligence cards — a 1px inset highlight only, never a full glow.
+ * Applied on hover only, so the premium signature is felt through
+ * interaction rather than seen at rest (visual-correction pass, Section 7:
+ * "more FELT than SEEN"). */
+@utility shadow-edge-intelligence {
+  box-shadow: inset 0 1px 0 0 color-mix(in oklch, var(--intelligence) 35%, transparent);
+}
+
+/* Same restrained top-edge treatment in the opportunity/exploratory purple —
+ * scoped to Wavjor Radar cards alone, never any other Dashboard surface. */
+@utility shadow-edge-opportunity {
+  box-shadow: inset 0 1px 0 0 color-mix(in oklch, var(--opportunity) 30%, transparent);
+}
+
 /* A very slow, barely-perceptible ambient breathe for the Dashboard's
  * background glow fields — distinct from `glow-pulse` (4s, used for small
  * icon halos): large-surface ambience needs a much longer period or it reads

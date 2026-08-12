@@ -31,13 +31,13 @@ function FindingCard({
       type="button"
       onClick={() => onSelect(finding)}
       style={{ animationDelay: `${index * 80}ms` }}
-      className="group animate-in fade-in slide-in-from-bottom-1 border-border/50 hover:border-border/90 relative flex h-full flex-col gap-3 rounded-2xl border bg-white/[0.02] p-5 text-left duration-300 hover:-translate-y-0.5 hover:bg-white/[0.035] focus-visible:ring-ring/50 focus-visible:ring-2 focus-visible:outline-none"
+      className="group animate-in fade-in slide-in-from-bottom-1 border-border/50 hover:border-intelligence/30 hover:shadow-edge-intelligence focus-visible:ring-ring/50 relative flex h-full flex-col gap-3 rounded-2xl border bg-white/[0.02] p-5 text-left duration-300 hover:-translate-y-0.5 hover:bg-white/[0.035] focus-visible:ring-2 focus-visible:outline-none"
     >
       <div className="flex items-start justify-between gap-3">
         <span className="flex flex-wrap items-center gap-x-1.5 text-[11px] font-semibold tracking-[0.14em] uppercase">
           <span className={CATEGORY_ACCENT_CLASS[finding.category]}>{finding.category}</span>
           {showEntity && (
-            <span className="text-muted-foreground/80 font-medium normal-case tracking-normal">
+            <span className="text-muted-foreground/80 font-medium tracking-normal normal-case">
               · {finding.title}
             </span>
           )}
@@ -111,7 +111,7 @@ export function IntelligenceSurface({
   return (
     <section className={cn("flex flex-col gap-5", className)}>
       <div className="flex flex-col gap-1.5">
-        <p className="text-muted-foreground text-xs font-semibold tracking-[0.14em] uppercase">
+        <p className="text-foreground/85 text-[13px] font-bold tracking-[0.12em] uppercase">
           What matters to you today
         </p>
         <p className="text-foreground/80 text-sm leading-relaxed">

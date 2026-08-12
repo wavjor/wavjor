@@ -121,7 +121,7 @@ export function WhileYouWereAway({ items, monitoringStatus, className }: WhileYo
   return (
     <section className={cn("flex flex-col gap-5", className)}>
       <div className="flex items-baseline justify-between gap-3">
-        <p className="text-muted-foreground text-xs font-semibold tracking-[0.14em] uppercase">
+        <p className="text-foreground/85 text-[13px] font-bold tracking-[0.12em] uppercase">
           While You Were Away
         </p>
         {showMonitoringProof && <MonitoringActiveIndicator />}
@@ -175,11 +175,14 @@ export function WhileYouWereAway({ items, monitoringStatus, className }: WhileYo
               >
                 <div className="flex flex-col items-start gap-2 pt-0.5">
                   <span className="text-muted-foreground text-[11px] tabular-nums">{row.time}</span>
-                  <span className={cn("size-1.5 shrink-0 rounded-full", dotClass)} aria-hidden="true" />
+                  <span
+                    className={cn("size-1.5 shrink-0 rounded-full", dotClass)}
+                    aria-hidden="true"
+                  />
                 </div>
 
                 <div className="flex min-w-0 flex-col gap-1.5">
-                  <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
+                  <div className="flex max-w-lg flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
                     <span
                       className={cn(
                         "text-sm",

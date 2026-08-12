@@ -107,7 +107,7 @@ export function WavjorWatching({
   return (
     <section className={cn("flex flex-col gap-4", className)}>
       <div className="flex items-baseline justify-between gap-4">
-        <p className="text-muted-foreground text-xs font-semibold tracking-[0.14em] uppercase">
+        <p className="text-foreground/85 text-[13px] font-bold tracking-[0.12em] uppercase">
           Wavjor Is Watching
         </p>
         {totalMonitoredCount > 0 && (

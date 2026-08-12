@@ -4,12 +4,13 @@ import { cn } from "@/lib/utils";
 import type { RadarCandidate } from "@/components/dashboard/wavjor-radar-helpers";
 
 function RadarCard({ candidate, index }: { candidate: RadarCandidate; index: number }) {
-  const accentClass = candidate.source === "brain-opportunity" ? "text-opportunity" : "text-intelligence";
+  const accentClass =
+    candidate.source === "brain-opportunity" ? "text-opportunity" : "text-intelligence";
 
   return (
     <div
       style={{ animationDelay: `${index * 80}ms` }}
-      className="group animate-in fade-in slide-in-from-bottom-1 border-border/50 hover:border-border/90 relative flex h-full flex-col gap-3 rounded-2xl border bg-white/[0.02] p-5 duration-300 hover:-translate-y-0.5 hover:bg-white/[0.035]"
+      className="group animate-in fade-in slide-in-from-bottom-1 border-border/50 hover:border-opportunity/25 hover:shadow-edge-opportunity relative flex h-full flex-col gap-3 rounded-2xl border bg-white/[0.02] p-5 duration-300 hover:-translate-y-0.5 hover:bg-white/[0.035]"
     >
       <div className="flex items-start justify-between gap-3">
         <span className={cn("text-[11px] font-semibold tracking-[0.14em] uppercase", accentClass)}>
@@ -43,7 +44,9 @@ function RadarCard({ candidate, index }: { candidate: RadarCandidate; index: num
           />
         </Link>
       ) : (
-        <span className="text-muted-foreground mt-1 text-sm font-semibold">{candidate.ctaLabel}</span>
+        <span className="text-muted-foreground mt-1 text-sm font-semibold">
+          {candidate.ctaLabel}
+        </span>
       )}
     </div>
   );
@@ -73,17 +76,25 @@ export function WavjorRadar({
   return (
     <section className={cn("flex flex-col gap-5", className)}>
       <div className="flex flex-col gap-1.5">
-        <p className="text-muted-foreground text-xs font-semibold tracking-[0.14em] uppercase">
+        <p className="text-foreground/85 text-[13px] font-bold tracking-[0.12em] uppercase">
           Wavjor Radar
         </p>
-        <p className="text-foreground/80 text-sm leading-relaxed">Developments worth a closer look.</p>
+        <p className="text-foreground/80 text-sm leading-relaxed">
+          Developments worth a closer look.
+        </p>
       </div>
 
       {candidates.length === 0 ? (
-        <div className="border-border/40 flex flex-col gap-1.5 border-t pt-5">
-          <p className="text-foreground/80 text-sm">No new developments stand out right now.</p>
+        <div className="border-border/40 flex items-center gap-2.5 border-t pt-4">
+          <span
+            className="relative flex size-1.5 shrink-0 items-center justify-center"
+            aria-hidden="true"
+          >
+            <span className="bg-muted-foreground/40 absolute inset-0 rounded-full blur-[1px]" />
+            <span className="bg-muted-foreground/60 relative inline-flex size-1.5 rounded-full" />
+          </span>
           <p className="text-muted-foreground text-sm leading-relaxed">
-            Wavjor is continuing to watch your portfolio and watchlist for meaningful changes.
+            No new developments stand out right now — Wavjor is continuing to watch.
           </p>
         </div>
       ) : candidates.length === 1 ? (

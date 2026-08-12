@@ -175,6 +175,88 @@ export function categoryForRankedEntry(
 }
 
 // ---------------------------------------------------------------------------
+// What Matters presentation-only semantic-theme diversity (visual-correction
+// pass). Distinct from `categoryForRankedEntry` above: category is a
+// user-facing label shown on every card; `WhatMattersTheme` exists only to
+// decide, for THIS surface's 3 primary slots, whether two ranked entries are
+// "the same underlying condition" and should never both occupy a primary
+// slot. The only evaluator family demonstrated (visual review) to restate
+// the same real condition across DIFFERENT anchor entities is the
+// concentration family: concentration/diversification/single-position-risk/
+// portfolio-health are all variations on the same HHI-derived concentration
+// math, so a single-position-risk story about BTC and a diversification
+// story about the whole portfolio are the same fact from the user's point of
+// view even though their anchor entities differ ("BTC" vs "Portfolio").
+// Deliberately narrow — every other finding gets its own unique theme (its
+// `id`), so two genuinely distinct findings that merely share a
+// `FindingCategory` (e.g. two different watchlist symbols) are never
+// collapsed. This does not replace or widen the Brain's own upstream
+// evaluator-pair absorption (`brain.ts`'s redundant-evaluator path, added in
+// f2a022e) — that fix already suppresses ONE specific literal-subset
+// restatement before this module ever sees `brain.ranked`; this catches the
+// remaining cases where 2+ concentration-family findings survive that
+// suppression because they're not a literal subset/pair match.
+// ---------------------------------------------------------------------------
+
+/** Presentation-only "broad semantic theme" — see the block comment above. `${string}` themes are never equal to `"CONCENTRATION"` and never equal to each other unless the ids match, so they act as an always-unique key per finding. */
+export type WhatMattersTheme = "CONCENTRATION" | `finding:${string}`;
+
+const CONCENTRATION_FAMILY_EVALUATORS: ReadonlySet<EvaluatorId> = new Set([
+  "portfolio-health",
+  "concentration",
+  "single-position-risk",
+  "diversification",
+]);
+
+function signalIdsForRankedEntry(entry: RankedFinding): string[] {
+  if (entry.kind === "conflict") return (entry.finding as ConflictFinding).signalIds;
+  if (entry.kind === "compound") return (entry.finding as CompoundFinding).signalIds;
+  return (entry.finding as IntelligenceStory).signalIds;
+}
+
+/** `compounding-portfolio-risk` compounds are always concentration-family by construction (see `categoryForRankedEntry`'s own comment on that relationship rule) — checked directly rather than relying on constituent lookup succeeding. Every other entry (story, same-category/shared-entity compound, conflict) is concentration-family only if at least one of its real constituent signals resolves to a concentration-family evaluator. */
+export function themeForRankedEntry(
+  entry: RankedFinding,
+  signalById: Map<string, IntelligenceSignal>,
+): WhatMattersTheme {
+  if (entry.kind === "compound") {
+    const compound = entry.finding as CompoundFinding;
+    if (compound.relationshipKind === "compounding-portfolio-risk") return "CONCENTRATION";
+  }
+  const isConcentrationFamily = signalIdsForRankedEntry(entry).some((id) => {
+    const signal = signalById.get(id);
+    return signal !== undefined && CONCENTRATION_FAMILY_EVALUATORS.has(signal.evaluator);
+  });
+  return isConcentrationFamily ? "CONCENTRATION" : `finding:${entry.id}`;
+}
+
+/**
+ * Collapses the concentration family to its single strongest representative
+ * — every other theme (each its own unique key) passes through untouched.
+ * Pure and presentation-only: never mutates `entries`, never reorders them
+ * (the Brain's own importance order is preserved — "strongest" simply means
+ * "first, since the input is already importance-sorted"), and never revives
+ * a suppressed entry (callers filter those out before this runs). The full,
+ * uncollapsed `entries` a caller passed in remain whatever they were —
+ * `context.brain.ranked` itself is never touched, so drawers/reasoning/
+ * research/other consumers of the Brain's own output are unaffected.
+ */
+export function selectThemeDiverseEntries(
+  entries: RankedFinding[],
+  signalById: Map<string, IntelligenceSignal>,
+): RankedFinding[] {
+  const seenThemes = new Set<WhatMattersTheme>();
+  const diverse: RankedFinding[] = [];
+  for (const entry of entries) {
+    const theme = themeForRankedEntry(entry, signalById);
+    if (seenThemes.has(theme)) continue;
+    seenThemes.add(theme);
+    diverse.push(entry);
+  }
+  return diverse;
+}
+
+// ---------------------------------------------------------------------------
 // RankedFinding -> IntelligenceFinding
 // ---------------------------------------------------------------------------
 
@@ -341,11 +423,14 @@ function rankedEntryToFinding(
  * desc, conflict > compound > story tie-break) and already filtered to
  * non-suppressed by the Brain itself (Phase B's redundant-portfolio-risk
  * absorption fix runs upstream of this function, inside
- * `buildWavjorIntelligenceContext()` — never re-implemented here). Slices
- * to at most `MAX_WHAT_MATTERS_FINDINGS` (3) for this section's own display
- * cap — distinct from and never widening the Brain's own 5-finding primary
- * cap. Never pads: 1 or 2 genuinely distinct findings render as 1 or 2
- * cards, not artificially filled to 3.
+ * `buildWavjorIntelligenceContext()` — never re-implemented here). After
+ * dropping suppressed entries, applies this module's own presentation-only
+ * `selectThemeDiverseEntries()` (visual-correction pass) so the concentration
+ * family never occupies more than one of this section's primary slots, then
+ * slices to at most `MAX_WHAT_MATTERS_FINDINGS` (3) for this section's own
+ * display cap — distinct from and never widening the Brain's own 5-finding
+ * primary cap. Never pads: 1 or 2 genuinely distinct findings render as 1 or
+ * 2 cards, not artificially filled to 3.
  *
  * Falls back to the plain V1 `context.stories` (identical to this
  * function's pre-Brain behavior, each mapped to "OTHER" category — no
@@ -362,8 +447,8 @@ export function buildWhatMattersFindings(
   if (context.brain) {
     const { brain } = context;
     const signalById = new Map(context.signals.map((signal) => [signal.id, signal] as const));
-    return brain.ranked
-      .filter((entry) => !entry.suppressed)
+    const nonSuppressed = brain.ranked.filter((entry) => !entry.suppressed);
+    return selectThemeDiverseEntries(nonSuppressed, signalById)
       .slice(0, MAX_WHAT_MATTERS_FINDINGS)
       .map((entry) =>
         rankedEntryToFinding(

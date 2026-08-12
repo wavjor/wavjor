@@ -3,14 +3,22 @@ import {
   buildCompoundFinding,
   buildConflictFinding,
 } from "@/features/intelligence-engine/brain/shared";
-import { buildSignal, storiesFromSignals } from "@/features/intelligence-engine/brain/test-fixtures";
+import {
+  buildSignal,
+  storiesFromSignals,
+} from "@/features/intelligence-engine/brain/test-fixtures";
 import type { RankedFinding } from "@/features/intelligence-engine/brain/types";
-import type { IntelligenceSignal, WavjorIntelligenceContext } from "@/features/intelligence-engine/types";
+import type {
+  IntelligenceSignal,
+  WavjorIntelligenceContext,
+} from "@/features/intelligence-engine/types";
 import type { FindingCategory } from "@/components/dashboard/intelligence-types";
 import {
   buildWhatMattersFindings,
   categoryForRankedEntry,
   MAX_WHAT_MATTERS_FINDINGS,
+  selectThemeDiverseEntries,
+  themeForRankedEntry,
 } from "@/components/dashboard/intelligence-surface-helpers";
 
 const FINDING_CATEGORIES: FindingCategory[] = [
@@ -159,8 +167,95 @@ describe("categoryForRankedEntry", () => {
   });
 });
 
+describe("themeForRankedEntry / selectThemeDiverseEntries", () => {
+  it("groups concentration, diversification, single-position-risk, and portfolio-health under one CONCENTRATION theme even with different anchor entities", () => {
+    const concentration = buildSignal({
+      evaluator: "concentration",
+      entity: { type: "category", symbol: null, label: "Crypto" },
+    });
+    const diversification = buildSignal({
+      evaluator: "diversification",
+      entity: { type: "portfolio", symbol: null, label: "Portfolio" },
+    });
+    const singlePosition = buildSignal({
+      evaluator: "single-position-risk",
+      entity: { type: "holding", symbol: "BTC", label: "BTC" },
+    });
+    const portfolioHealth = buildSignal({
+      evaluator: "portfolio-health",
+      entity: { type: "portfolio", symbol: null, label: "Portfolio" },
+    });
+    const signals = [concentration, diversification, singlePosition, portfolioHealth];
+    const byId = signalMap(signals);
+    for (const signal of signals) {
+      expect(themeForRankedEntry(rankedStory([signal]), byId)).toBe("CONCENTRATION");
+    }
+  });
+
+  it("categorizes a compounding-portfolio-risk compound as CONCENTRATION regardless of constituents", () => {
+    const concentration = buildSignal({ evaluator: "concentration", direction: "negative" });
+    const diversification = buildSignal({ evaluator: "diversification", direction: "negative" });
+    const compound = buildCompoundFinding({
+      relationshipKind: "compounding-portfolio-risk",
+      constituents: [concentration, diversification],
+      entity: { type: "portfolio", symbol: null, label: "Portfolio" },
+      headline: "h",
+      summary: "s",
+    });
+    const entry: RankedFinding = {
+      id: compound.id,
+      kind: "compound",
+      finding: compound,
+      importance: 80,
+      suppressed: false,
+    };
+    expect(themeForRankedEntry(entry, signalMap([concentration, diversification]))).toBe(
+      "CONCENTRATION",
+    );
+  });
+
+  it("gives two different watchlist findings distinct themes — sharing a FindingCategory alone never collapses them", () => {
+    const watchlistA = buildSignal({
+      evaluator: "watchlist-signal",
+      entity: { type: "watchlist-asset", symbol: "TSLA", label: "TSLA" },
+    });
+    const watchlistB = buildSignal({
+      evaluator: "watchlist-signal",
+      entity: { type: "watchlist-asset", symbol: "AMD", label: "AMD" },
+    });
+    const byId = signalMap([watchlistA, watchlistB]);
+    const themeA = themeForRankedEntry(rankedStory([watchlistA]), byId);
+    const themeB = themeForRankedEntry(rankedStory([watchlistB]), byId);
+    expect(themeA).not.toBe(themeB);
+  });
+
+  it("is deterministic — the same entry always resolves to the same theme", () => {
+    const signal = buildSignal({ evaluator: "concentration" });
+    const byId = signalMap([signal]);
+    const entry = rankedStory([signal]);
+    expect(themeForRankedEntry(entry, byId)).toBe(themeForRankedEntry(entry, byId));
+  });
+
+  it("selectThemeDiverseEntries keeps only the first (strongest, already importance-sorted) entry per theme and never reorders the survivors", () => {
+    const concentrationA = buildSignal({ evaluator: "concentration" });
+    const concentrationB = buildSignal({ evaluator: "diversification" });
+    const performance = buildSignal({ evaluator: "performance-driver" });
+    const byId = signalMap([concentrationA, concentrationB, performance]);
+    const entries = [
+      rankedStory([concentrationA], { importance: 90 }),
+      rankedStory([performance], { importance: 85 }),
+      rankedStory([concentrationB], { importance: 80 }),
+    ];
+    const diverse = selectThemeDiverseEntries(entries, byId);
+    expect(diverse.map((entry) => entry.id)).toEqual([entries[0].id, entries[1].id]);
+  });
+});
+
 describe("buildWhatMattersFindings", () => {
-  function contextWithRanked(ranked: RankedFinding[], signals: IntelligenceSignal[]): WavjorIntelligenceContext {
+  function contextWithRanked(
+    ranked: RankedFinding[],
+    signals: IntelligenceSignal[],
+  ): WavjorIntelligenceContext {
     return {
       stories: [],
       signals,
@@ -267,9 +362,93 @@ describe("buildWhatMattersFindings", () => {
     });
     // Deliberately pass entries in a NON-importance order — buildWhatMattersFindings
     // must trust the array order it's given (the Brain's own sort), not re-sort.
-    const entries = [rankedStory([low], { importance: 40 }), rankedStory([high], { importance: 95 })];
+    const entries = [
+      rankedStory([low], { importance: 40 }),
+      rankedStory([high], { importance: 95 }),
+    ];
     const findings = buildWhatMattersFindings(contextWithRanked(entries, [high, low]), {}, {});
     expect(findings.map((f) => f.title)).toEqual(["AAPL", "Crypto"]);
+  });
+
+  it("collapses 3 concentration-family findings to only the strongest one (Section 3 visual-correction pass)", () => {
+    const single = buildSignal({
+      evaluator: "single-position-risk",
+      entity: { type: "holding", symbol: "BTC", label: "BTC" },
+    });
+    const concentration = buildSignal({
+      evaluator: "concentration",
+      entity: { type: "category", symbol: null, label: "Crypto" },
+    });
+    const diversification = buildSignal({
+      evaluator: "diversification",
+      entity: { type: "portfolio", symbol: null, label: "Portfolio" },
+    });
+    const entries = [
+      rankedStory([single], { importance: 95 }),
+      rankedStory([concentration], { importance: 90 }),
+      rankedStory([diversification], { importance: 85 }),
+    ];
+    const findings = buildWhatMattersFindings(
+      contextWithRanked(entries, [single, concentration, diversification]),
+      {},
+      {},
+    );
+    expect(findings).toHaveLength(1);
+    expect(findings[0].title).toBe("BTC");
+  });
+
+  it("lets a concentration finding and a performance finding both survive (different themes)", () => {
+    const concentration = buildSignal({ evaluator: "concentration" });
+    const performance = buildSignal({
+      evaluator: "performance-driver",
+      entity: { type: "holding", symbol: "AAPL", label: "AAPL" },
+    });
+    const entries = [
+      rankedStory([concentration], { importance: 90 }),
+      rankedStory([performance], { importance: 85 }),
+    ];
+    const findings = buildWhatMattersFindings(
+      contextWithRanked(entries, [concentration, performance]),
+      {},
+      {},
+    );
+    expect(findings).toHaveLength(2);
+  });
+
+  it("lets concentration + market + opportunity all survive and fill all 3 ranked slots", () => {
+    const concentration = buildSignal({ evaluator: "concentration" });
+    const market = buildSignal({
+      evaluator: "market-environment",
+      entity: { type: "market-index", symbol: "SPX", label: "S&P 500" },
+    });
+    const opportunity = buildSignal({
+      evaluator: "emerging-opportunity",
+      entity: { type: "holding", symbol: "NVDA", label: "NVDA" },
+    });
+    const entries = [
+      rankedStory([concentration], { importance: 90 }),
+      rankedStory([market], { importance: 85 }),
+      rankedStory([opportunity], { importance: 80 }),
+    ];
+    const findings = buildWhatMattersFindings(
+      contextWithRanked(entries, [concentration, market, opportunity]),
+      {},
+      {},
+    );
+    expect(findings).toHaveLength(3);
+  });
+
+  it("never pads back to 3 after a theme collapse — 3 concentration-family findings still render as 1 card, not 3", () => {
+    const a = buildSignal({ evaluator: "concentration" });
+    const b = buildSignal({ evaluator: "diversification" });
+    const c = buildSignal({ evaluator: "portfolio-health" });
+    const entries = [
+      rankedStory([a], { importance: 90 }),
+      rankedStory([b], { importance: 85 }),
+      rankedStory([c], { importance: 80 }),
+    ];
+    const findings = buildWhatMattersFindings(contextWithRanked(entries, [a, b, c]), {}, {});
+    expect(findings).toHaveLength(1);
   });
 
   it("falls back to context.stories (category OTHER) when context.brain is null", () => {
