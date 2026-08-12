@@ -184,6 +184,18 @@ export type BackgroundIntelligenceForDashboard = {
   whileYouWereAway: BackgroundIntelligenceItem[];
   /** WATCHING-tier items — ongoing, not urgent, "Wavjor Is Watching" material. */
   wavjorIsWatching: BackgroundIntelligenceItem[];
+  /**
+   * `sourceEngine === "radar"` items at NOTABLE/WATCHING tier — "Wavjor
+   * Radar" material, bounded (see `service.ts`). Deliberately NOT filtered
+   * by `isNewSinceLastVisit` (unlike `whileYouWereAway`) — Radar is an
+   * ongoing "what's worth a look" surface, not a since-you-left digest, so
+   * it never touches the watermark and is never acknowledged. Excludes
+   * CRITICAL/ATTENTION (that urgency belongs to `whileYouWereAway`'s risk
+   * framing, not Radar's exploratory one) and BACKGROUND_ONLY (the same
+   * fail-closed floor as every other bucket here — a simulated/non-
+   * evidentiary/resolved/invalidated record never reaches this list).
+   */
+  radarHighlights: BackgroundIntelligenceItem[];
   /** `false` only when NEITHER `signal_states` nor `radar_situations` has ever produced a row for this user — the honest "background hasn't evaluated you yet" signal, distinct from "evaluated and found nothing." */
   hasAnyBackgroundHistory: boolean;
   /**
@@ -204,6 +216,7 @@ export type BackgroundIntelligenceForDashboard = {
 export const EMPTY_BACKGROUND_INTELLIGENCE: BackgroundIntelligenceForDashboard = {
   whileYouWereAway: [],
   wavjorIsWatching: [],
+  radarHighlights: [],
   hasAnyBackgroundHistory: false,
   unavailable: false,
   monitoringStatus: NEVER_RUN_MONITORING_STATUS,
@@ -213,6 +226,7 @@ export const EMPTY_BACKGROUND_INTELLIGENCE: BackgroundIntelligenceForDashboard =
 export const UNAVAILABLE_BACKGROUND_INTELLIGENCE: BackgroundIntelligenceForDashboard = {
   whileYouWereAway: [],
   wavjorIsWatching: [],
+  radarHighlights: [],
   hasAnyBackgroundHistory: false,
   unavailable: true,
   monitoringStatus: UNAVAILABLE_MONITORING_STATUS,

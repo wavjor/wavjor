@@ -37,6 +37,8 @@ export type BackgroundIntelligenceRepositories = {
 
 const MAX_WHILE_YOU_WERE_AWAY = 3;
 const MAX_WAVJOR_IS_WATCHING = 6;
+/** Generous upstream bound — "Wavjor Radar" (`wavjor-radar-helpers.ts`) further selects/caps this down to at most 2 for actual Dashboard display, same "service.ts computes a bounded raw bucket, the presentation layer selects further" pattern as the other two buckets here. */
+const MAX_RADAR_HIGHLIGHTS = 5;
 
 const ATTENTION_RANK: Record<BackgroundIntelligenceAttentionClass, number> = {
   CRITICAL: 0,
@@ -136,6 +138,14 @@ export async function getBackgroundIntelligenceForUser(
       allItems.filter((item) => item.attentionClass === "WATCHING"),
     ).slice(0, MAX_WAVJOR_IS_WATCHING);
 
+    const radarHighlights = sortByAttention(
+      allItems.filter(
+        (item) =>
+          item.sourceEngine === "radar" &&
+          (item.attentionClass === "NOTABLE" || item.attentionClass === "WATCHING"),
+      ),
+    ).slice(0, MAX_RADAR_HIGHLIGHTS);
+
     const monitoringStatus = deriveBackgroundMonitoringStatus({
       signalRecords,
       radarRecords,
@@ -145,6 +155,7 @@ export async function getBackgroundIntelligenceForUser(
     return {
       whileYouWereAway,
       wavjorIsWatching,
+      radarHighlights,
       hasAnyBackgroundHistory,
       unavailable: false,
       monitoringStatus,

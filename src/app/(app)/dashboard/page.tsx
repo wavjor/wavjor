@@ -14,6 +14,9 @@ import { DashboardAmbient } from "@/components/dashboard/dashboard-ambient";
 import { DashboardHeader } from "@/components/dashboard/dashboard-header";
 import { PortfolioCommand } from "@/components/dashboard/portfolio-command";
 import { IntelligenceSurface } from "@/components/dashboard/intelligence-surface";
+import { buildWhatMattersFindings } from "@/components/dashboard/intelligence-surface-helpers";
+import { WavjorRadar } from "@/components/dashboard/wavjor-radar";
+import { buildRadarCandidates } from "@/components/dashboard/wavjor-radar-helpers";
 import { MarketShifts } from "@/components/dashboard/market-shifts";
 import { WavjorWatching } from "@/components/dashboard/wavjor-watching";
 import { WhileYouWereAway } from "@/components/dashboard/while-you-were-away";
@@ -28,19 +31,40 @@ import {
   runPersonalAlertCheckForSession,
 } from "@/features/alerts/trigger-engine";
 import { getBackgroundIntelligenceAction } from "@/features/background-intelligence/actions";
+import { getWavjorIntelligenceAction } from "@/features/intelligence-engine/actions";
 
 export const metadata: Metadata = { title: "Dashboard" };
 
 const REVEAL = "animate-in fade-in slide-in-from-bottom-2 duration-700";
 
 export default async function DashboardPage() {
-  const [displayName, instruments, , , backgroundIntelligence] = await Promise.all([
-    getDisplayName(),
-    getMarketIndices(),
-    runAlertCheckForSession(),
-    runPersonalAlertCheckForSession(),
-    getBackgroundIntelligenceAction(),
-  ]);
+  const [displayName, instruments, , , backgroundIntelligence, intelligenceResult] =
+    await Promise.all([
+      getDisplayName(),
+      getMarketIndices(),
+      runAlertCheckForSession(),
+      runPersonalAlertCheckForSession(),
+      getBackgroundIntelligenceAction(),
+      getWavjorIntelligenceAction(),
+    ]);
+
+  // The ONE Brain run this Dashboard load performs — "What Matters to You
+  // Today" and "Wavjor Radar" both derive from this single
+  // `intelligenceResult`, never a second `getWavjorIntelligenceAction()`
+  // call each.
+  const hasIntelligenceError = "error" in intelligenceResult;
+  const whatMattersFindings = hasIntelligenceError
+    ? []
+    : buildWhatMattersFindings(
+        intelligenceResult.context,
+        intelligenceResult.memory,
+        intelligenceResult.reasoning,
+      );
+  const radarCandidates = buildRadarCandidates({
+    backgroundRadarItems: backgroundIntelligence.radarHighlights,
+    context: hasIntelligenceError ? null : intelligenceResult.context,
+    excludeFindingIds: new Set(whatMattersFindings.map((finding) => finding.id)),
+  });
 
   const environmentSignals = buildEnvironmentSignals(instruments);
   const marketHighlight = strongestEnvironmentSignal(environmentSignals);
@@ -75,7 +99,7 @@ export default async function DashboardPage() {
           style={{ animationDelay: "240ms" }}
           className="animate-in fade-in slide-in-from-bottom-1 duration-300"
         >
-          <IntelligenceSurface />
+          <IntelligenceSurface findings={whatMattersFindings} hasError={hasIntelligenceError} />
         </div>
 
         <div style={{ animationDelay: "300ms" }} className={REVEAL}>
@@ -85,7 +109,14 @@ export default async function DashboardPage() {
           />
         </div>
 
-        <div style={{ animationDelay: "360ms" }} className={REVEAL}>
+        <div
+          style={{ animationDelay: "340ms" }}
+          className="animate-in fade-in slide-in-from-bottom-1 duration-300"
+        >
+          <WavjorRadar candidates={radarCandidates} />
+        </div>
+
+        <div style={{ animationDelay: "380ms" }} className={REVEAL}>
           <MarketShifts instruments={instruments} />
         </div>
 

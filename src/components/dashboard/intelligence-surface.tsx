@@ -1,11 +1,8 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { ArrowRight } from "lucide-react";
-import { Skeleton } from "@/components/ui/skeleton";
 import { cn } from "@/lib/utils";
-import { getWavjorIntelligenceAction } from "@/features/intelligence-engine/actions";
-import { buildWhatMattersFindings } from "@/components/dashboard/intelligence-surface-helpers";
 import type { IntelligenceFinding } from "@/components/dashboard/intelligence-types";
 import { CATEGORY_ACCENT_CLASS } from "@/components/dashboard/intelligence-kind-meta";
 import { IntelligenceSignalDrawer } from "@/components/dashboard/intelligence-signal-drawer";
@@ -79,44 +76,32 @@ function FindingCard({
 
 /**
  * "What Matters to You Today" — the Dashboard's curated, diversity-aware
- * insight surface. Consumes the Wavjor Intelligence Brain's own ranked,
- * already-non-suppressed output (`buildWhatMattersFindings()`,
- * `intelligence-surface-helpers.ts`) — never a second Intelligence Engine/
- * Brain run, never an AI call. Renders at most
+ * insight surface. Purely presentational: `findings` is already fully
+ * selected/capped/diversity-filtered by `buildWhatMattersFindings()`
+ * (`intelligence-surface-helpers.ts`), computed once server-side in
+ * `page.tsx` from the ONE `getWavjorIntelligenceAction()` call the whole
+ * Dashboard now shares with "Wavjor Radar" — this component itself never
+ * fetches anything and never runs the Brain. Renders at most
  * `MAX_WHAT_MATTERS_FINDINGS` (3) cards, never padded: 1 or 2 genuinely
  * distinct findings render as 1 or 2 cards, and zero renders a calm empty
  * state rather than a fabricated placeholder.
  *
- * `getWavjorIntelligenceAction()` derives holdings/watchlist/alerts itself
- * server-side, so this component fetches once on mount — the ONLY client
- * fetch of the Brain pipeline on the Dashboard now that the standalone
- * "Next Consideration" section (which used to fetch this same action a
- * second, independent time) no longer exists.
+ * Still a Client Component (only) for the click-to-open drawer interaction
+ * (`IntelligenceSignalDrawer`) — `findings`/`hasError` arrive as props from
+ * the very first server-rendered paint, so there is no loading/skeleton
+ * state to manage here anymore.
  */
-export function IntelligenceSurface({ className }: { className?: string } = {}) {
-  const [findings, setFindings] = useState<IntelligenceFinding[] | null>(null);
-  const [hasError, setHasError] = useState(false);
-  const [isLoading, setIsLoading] = useState(true);
+export function IntelligenceSurface({
+  findings,
+  hasError,
+  className,
+}: {
+  findings: IntelligenceFinding[];
+  hasError: boolean;
+  className?: string;
+}) {
   const [selected, setSelected] = useState<IntelligenceFinding | null>(null);
   const [drawerOpen, setDrawerOpen] = useState(false);
-
-  useEffect(() => {
-    let cancelled = false;
-    setIsLoading(true);
-    getWavjorIntelligenceAction().then((result) => {
-      if (cancelled) return;
-      if ("error" in result) {
-        setHasError(true);
-      } else {
-        setFindings(buildWhatMattersFindings(result.context, result.memory, result.reasoning));
-        setHasError(false);
-      }
-      setIsLoading(false);
-    });
-    return () => {
-      cancelled = true;
-    };
-  }, []);
 
   function handleSelect(finding: IntelligenceFinding) {
     setSelected(finding);
@@ -134,17 +119,11 @@ export function IntelligenceSurface({ className }: { className?: string } = {}) 
         </p>
       </div>
 
-      {isLoading ? (
-        <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3">
-          <Skeleton className="h-40 w-full rounded-2xl" />
-          <Skeleton className="h-40 w-full rounded-2xl" />
-          <Skeleton className="h-40 w-full rounded-2xl" />
-        </div>
-      ) : hasError ? (
+      {hasError ? (
         <p className="text-muted-foreground text-sm">
           Wavjor couldn&apos;t refresh your intelligence feed right now.
         </p>
-      ) : !findings || findings.length === 0 ? (
+      ) : findings.length === 0 ? (
         <div className="border-border/40 flex flex-col gap-1.5 border-t pt-5">
           <p className="text-foreground/80 text-sm">Nothing needs your attention right now.</p>
           <p className="text-muted-foreground text-sm leading-relaxed">
