@@ -133,6 +133,31 @@ export function computeBenchmarkRelativeReturn(
   return { assetReturn, benchmarkReturn, relativeReturn: assetReturn - benchmarkReturn };
 }
 
+/**
+ * Market Intelligence V2 Phase 2 — the honest outperform/neutral/underperform
+ * read on an already-computed `BENCHMARK_RELATIVE_RETURN` (excess-return)
+ * value. `1.5` percentage points is the same conservative "moved together
+ * vs diverged" band `sector-intelligence/metrics.ts`'s `ALIGNED_BAND_PERCENT`
+ * already uses for the analogous asset-vs-sector-proxy question — kept as
+ * its own local constant (not imported) rather than introducing a
+ * market-intelligence -> sector-intelligence dependency where none exists
+ * today; both modules independently converge on the same real-world
+ * threshold rather than sharing code that would only save one line.
+ */
+export const RELATIVE_STRENGTH_ALIGNED_BAND_PERCENT = 1.5;
+
+export type RelativeStrengthClassification = "OUTPERFORMING" | "NEUTRAL" | "UNDERPERFORMING";
+
+/** Pure classification over an already-computed excess-return value — never a second computation of the return itself. `null` in, `null` out: an unavailable relative return can never be silently treated as "neutral" (that would be a fabricated claim, not an honest "unknown"). */
+export function classifyRelativeStrength(
+  excessReturnPercent: number | null,
+): RelativeStrengthClassification | null {
+  if (excessReturnPercent === null) return null;
+  if (excessReturnPercent > RELATIVE_STRENGTH_ALIGNED_BAND_PERCENT) return "OUTPERFORMING";
+  if (excessReturnPercent < -RELATIVE_STRENGTH_ALIGNED_BAND_PERCENT) return "UNDERPERFORMING";
+  return "NEUTRAL";
+}
+
 /** Day-over-day simple returns, keyed by the LATER date of each consecutive pair — the join key `computeCorrelation` aligns two series on. */
 function dailyReturnsByDate(closes: AssetChartPoint[]): Map<string, number> {
   const returns = new Map<string, number>();

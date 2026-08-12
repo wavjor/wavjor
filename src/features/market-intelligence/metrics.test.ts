@@ -2,6 +2,8 @@ import { describe, expect, it } from "vitest";
 import {
   MIN_CORRELATION_OVERLAP,
   MIN_OBSERVATIONS_FOR_52W,
+  RELATIVE_STRENGTH_ALIGNED_BAND_PERCENT,
+  classifyRelativeStrength,
   computeBenchmarkRelativeReturn,
   computeCorrelation,
   computeMomentum,
@@ -181,5 +183,47 @@ describe("computeCorrelation", () => {
     const bPrices = Array.from({ length: MIN_CORRELATION_OVERLAP + 5 }, (_, i) => 100 + i);
     const b = datedSeries(bPrices);
     expect(computeCorrelation(a, b)).toBeCloseTo(1, 5);
+  });
+});
+
+describe("classifyRelativeStrength (Market Intelligence V2 Phase 2)", () => {
+  it("classifies a clearly positive excess return as OUTPERFORMING (test #6)", () => {
+    expect(classifyRelativeStrength(RELATIVE_STRENGTH_ALIGNED_BAND_PERCENT + 0.01)).toBe(
+      "OUTPERFORMING",
+    );
+    expect(classifyRelativeStrength(10)).toBe("OUTPERFORMING");
+  });
+
+  it("classifies a clearly negative excess return as UNDERPERFORMING (test #7)", () => {
+    expect(classifyRelativeStrength(-RELATIVE_STRENGTH_ALIGNED_BAND_PERCENT - 0.01)).toBe(
+      "UNDERPERFORMING",
+    );
+    expect(classifyRelativeStrength(-10)).toBe("UNDERPERFORMING");
+  });
+
+  it("classifies an excess return within the aligned band (inclusive) as NEUTRAL", () => {
+    expect(classifyRelativeStrength(0)).toBe("NEUTRAL");
+    expect(classifyRelativeStrength(RELATIVE_STRENGTH_ALIGNED_BAND_PERCENT)).toBe("NEUTRAL");
+    expect(classifyRelativeStrength(-RELATIVE_STRENGTH_ALIGNED_BAND_PERCENT)).toBe("NEUTRAL");
+  });
+
+  it("fails closed to null when the excess return itself is unavailable — never silently NEUTRAL (test #8)", () => {
+    expect(classifyRelativeStrength(null)).toBeNull();
+  });
+
+  it("classification is a pure read of the already-computed excess return — never a second computation (test #10 — raw value retained upstream)", () => {
+    const asset = seriesFromReturns(100, [0.01, 0.02, -0.005, 0.03, 0.015]);
+    const benchmark = seriesFromReturns(100, [0.001, 0.001, 0.001, 0.001, 0.001]);
+    const relative = computeBenchmarkRelativeReturn(asset, benchmark, 5);
+    expect(relative).not.toBeNull();
+    // classifyRelativeStrength consumes the exact relativeReturn value
+    // computeBenchmarkRelativeReturn already produced, no re-derivation.
+    expect(classifyRelativeStrength(relative!.relativeReturn)).toBe(
+      relative!.relativeReturn > RELATIVE_STRENGTH_ALIGNED_BAND_PERCENT
+        ? "OUTPERFORMING"
+        : relative!.relativeReturn < -RELATIVE_STRENGTH_ALIGNED_BAND_PERCENT
+          ? "UNDERPERFORMING"
+          : "NEUTRAL",
+    );
   });
 });

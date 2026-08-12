@@ -3,6 +3,7 @@ import {
   buildMarketFacts,
   type MarketFactHoldingInput,
 } from "@/features/market-intelligence/builder";
+import { MOMENTUM_HORIZON_LABEL } from "@/features/market-intelligence/types";
 import type { AssetChartPoint } from "@/lib/market-data";
 
 const NOW = "2026-06-15T12:00:00.000Z";
@@ -25,11 +26,13 @@ function holding(
   symbol: string,
   historicalPrices: AssetChartPoint[],
   currentPrice?: number,
+  extra: Partial<MarketFactHoldingInput> = {},
 ): MarketFactHoldingInput {
   return {
     symbol,
     currentPrice: currentPrice ?? historicalPrices[historicalPrices.length - 1]?.price ?? 100,
     historicalPrices,
+    ...extra,
   };
 }
 
@@ -173,5 +176,140 @@ describe("buildMarketFacts — MarketFact identity stability (Phase 5A Unified I
       observedAt: NOW,
     });
     expect(facts.every((f) => f.isSimulated === false)).toBe(true);
+  });
+});
+
+describe("buildMarketFacts — VOLUME (Market Intelligence V2 Phase 2)", () => {
+  it("emits a single VOLUME fact when a real current-day volume is provided (test #11 — availability)", () => {
+    const facts = buildMarketFacts({
+      holdings: [holding("AAPL", datedSeries(30), undefined, { currentVolume: 52_000_000 })],
+      benchmark: null,
+      observedAt: NOW,
+    });
+    const volume = facts.filter((f) => f.factType === "VOLUME");
+    expect(volume).toHaveLength(1);
+    expect(volume[0].value).toBe(52_000_000);
+    expect(volume[0].window).toBeNull();
+  });
+
+  it("never claims an expansion/baseline ratio — the fact is a single raw number, nothing else (test #12)", () => {
+    const facts = buildMarketFacts({
+      holdings: [holding("AAPL", datedSeries(30), undefined, { currentVolume: 9_000_000 })],
+      benchmark: null,
+      observedAt: NOW,
+    });
+    const volume = facts.find((f) => f.factType === "VOLUME")!;
+    // The fact's own value is exactly the raw observed number — no derived
+    // multiplier/ratio field exists anywhere on MarketFact for VOLUME.
+    expect(volume.value).toBe(9_000_000);
+    expect(volume.previousValue).toBeNull();
+  });
+
+  it("emits no VOLUME fact when no current-day volume was fetched — missing stays missing, never a fabricated fact (test #13 — unsupported/unavailable)", () => {
+    const facts = buildMarketFacts({
+      holdings: [holding("AAPL", datedSeries(30))], // currentVolume omitted
+      benchmark: null,
+      observedAt: NOW,
+    });
+    expect(facts.filter((f) => f.factType === "VOLUME")).toEqual([]);
+  });
+
+  it("emits no VOLUME fact for a null or non-positive volume reading — never a fabricated zero", () => {
+    const nullVolume = buildMarketFacts({
+      holdings: [holding("AAPL", datedSeries(30), undefined, { currentVolume: null })],
+      benchmark: null,
+      observedAt: NOW,
+    });
+    const zeroVolume = buildMarketFacts({
+      holdings: [holding("AAPL", datedSeries(30), undefined, { currentVolume: 0 })],
+      benchmark: null,
+      observedAt: NOW,
+    });
+    expect(nullVolume.filter((f) => f.factType === "VOLUME")).toEqual([]);
+    expect(zeroVolume.filter((f) => f.factType === "VOLUME")).toEqual([]);
+  });
+
+  it("a VOLUME fact is always honestly labeled real, never simulated (test #14 — simulated never promoted to live)", () => {
+    const facts = buildMarketFacts({
+      holdings: [holding("AAPL", datedSeries(30), undefined, { currentVolume: 1_000_000 })],
+      benchmark: null,
+      observedAt: NOW,
+    });
+    expect(facts.find((f) => f.factType === "VOLUME")!.isSimulated).toBe(false);
+  });
+});
+
+describe("buildMarketFacts — asset-class benchmark (Market Intelligence V2 Phase 2 relative strength)", () => {
+  it("computes BENCHMARK_RELATIVE_RETURN against BOTH the broad-market benchmark and a holding's own asset-class benchmark, additively", () => {
+    const facts = buildMarketFacts({
+      holdings: [
+        holding("THYAO", datedSeries(150), undefined, {
+          assetClassBenchmark: { symbol: "XU100", closes: datedSeries(150, 9000) },
+        }),
+      ],
+      benchmark: { symbol: "SPX", closes: datedSeries(150, 4000) },
+      observedAt: NOW,
+    });
+    const relative = facts.filter((f) => f.factType === "BENCHMARK_RELATIVE_RETURN");
+    const benchmarkSymbols = new Set(relative.map((f) => f.benchmarkSymbol));
+    expect(benchmarkSymbols).toEqual(new Set(["SPX", "XU100"]));
+  });
+
+  it("a holding with no asset-class benchmark only ever gets the broad-market comparison — never a fabricated second benchmark", () => {
+    const facts = buildMarketFacts({
+      holdings: [holding("AAPL", datedSeries(150))],
+      benchmark: { symbol: "SPX", closes: datedSeries(150, 4000) },
+      observedAt: NOW,
+    });
+    const relative = facts.filter((f) => f.factType === "BENCHMARK_RELATIVE_RETURN");
+    expect(new Set(relative.map((f) => f.benchmarkSymbol))).toEqual(new Set(["SPX"]));
+  });
+});
+
+describe("MOMENTUM_HORIZON_LABEL — honest horizon mapping", () => {
+  it("maps every window to a label supported by real daily-close data, with no SHORT_TERM/INTRADAY entry", () => {
+    expect(MOMENTUM_HORIZON_LABEL["5D"]).toBe("SWING");
+    expect(MOMENTUM_HORIZON_LABEL["20D"]).toBe("SWING");
+    expect(MOMENTUM_HORIZON_LABEL["60D"]).toBe("MEDIUM_TERM");
+    expect(MOMENTUM_HORIZON_LABEL["120D"]).toBe("LONG_TERM");
+    expect(Object.values(MOMENTUM_HORIZON_LABEL)).not.toContain("SHORT_TERM");
+    expect(Object.values(MOMENTUM_HORIZON_LABEL)).not.toContain("INTRADAY");
+  });
+
+  it("multi-horizon momentum values are preserved per-window, never averaged into one number (test #4 — disagreement preserved)", () => {
+    // A series that rises early then reverses hard near the end, so the
+    // short (5D) and long (120D) momentum windows genuinely disagree in
+    // sign — a real, deterministic case for "don't average away disagreement."
+    const points: AssetChartPoint[] = [];
+    let price = 100;
+    const start = new Date("2024-01-01T00:00:00.000Z");
+    for (let i = 0; i < 130; i += 1) {
+      price = i < 120 ? price * 1.01 : price * 0.9;
+      const date = new Date(start.getTime() + i * 86_400_000).toISOString().slice(0, 10);
+      points.push({ date, price });
+    }
+    const facts = buildMarketFacts({
+      holdings: [holding("AAPL", points)],
+      benchmark: null,
+      observedAt: NOW,
+    });
+    const momentum = facts.filter((f) => f.factType === "MOMENTUM");
+    const bySign = new Map(momentum.map((f) => [f.window, Math.sign(f.value)]));
+    // 5D captures only the late reversal (negative); 120D still nets
+    // positive from the long earlier climb — genuinely different signs,
+    // and both are present as separate facts rather than one blended value.
+    expect(bySign.get("5D")).toBe(-1);
+    expect(bySign.get("120D")).toBe(1);
+    expect(momentum).toHaveLength(4);
+  });
+
+  it("insufficient history yields no momentum fact for that window rather than a weak/fabricated one (test #5)", () => {
+    const facts = buildMarketFacts({
+      holdings: [holding("AAPL", datedSeries(10))], // enough for 5D only
+      benchmark: null,
+      observedAt: NOW,
+    });
+    const windows = facts.filter((f) => f.factType === "MOMENTUM").map((f) => f.window);
+    expect(windows).toEqual(["5D"]);
   });
 });

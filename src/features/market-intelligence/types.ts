@@ -13,13 +13,14 @@
  */
 
 /**
- * V1 only ever emits MOMENTUM, POSITION_52W, BENCHMARK_RELATIVE_RETURN,
- * CORRELATION, VOLATILITY, and VOLATILITY_PERCENTILE (see `builder.ts`).
- * PRICE/DAILY_RETURN/PERIOD_RETURN are part of the contract for forward
- * compatibility (a future consumer may want them normalized this way) but
- * are intentionally NOT populated in V1 — that data is already available
- * directly off `MarketQuote`, so re-wrapping it here today would be pure
- * duplication with no new consumer.
+ * V1 emits MOMENTUM, POSITION_52W, BENCHMARK_RELATIVE_RETURN, CORRELATION,
+ * VOLATILITY, and VOLATILITY_PERCENTILE; Market Intelligence V2 Phase 2
+ * additionally emits VOLUME (see `builder.ts`). PRICE/DAILY_RETURN/
+ * PERIOD_RETURN are part of the contract for forward compatibility (a
+ * future consumer may want them normalized this way) but are intentionally
+ * NOT populated — that data is already available directly off `MarketQuote`,
+ * so re-wrapping it here today would be pure duplication with no new
+ * consumer.
  */
 export type MarketFactType =
   | "PRICE"
@@ -30,9 +31,10 @@ export type MarketFactType =
   | "VOLATILITY_PERCENTILE"
   | "POSITION_52W"
   | "BENCHMARK_RELATIVE_RETURN"
-  | "CORRELATION";
+  | "CORRELATION"
+  | "VOLUME";
 
-/** Bounded trading-day windows V1 supports for window-scoped fact types (MOMENTUM, BENCHMARK_RELATIVE_RETURN). `null` on a fact means "not window-scoped" (e.g. POSITION_52W, CORRELATION use their own fixed methodology instead). */
+/** Bounded trading-day windows V1 supports for window-scoped fact types (MOMENTUM, BENCHMARK_RELATIVE_RETURN). `null` on a fact means "not window-scoped" (e.g. POSITION_52W, CORRELATION, VOLUME use their own fixed methodology instead — VOLUME is a single current-day reading, not a windowed return). */
 export type MarketFactWindow = "5D" | "20D" | "60D" | "120D";
 
 export const MOMENTUM_WINDOWS: { window: MarketFactWindow; tradingDays: number }[] = [
@@ -41,6 +43,25 @@ export const MOMENTUM_WINDOWS: { window: MarketFactWindow; tradingDays: number }
   { window: "60D", tradingDays: 60 },
   { window: "120D", tradingDays: 120 },
 ];
+
+/**
+ * Market Intelligence V2 Phase 2 — the honest horizon label for each
+ * `MOMENTUM`/`BENCHMARK_RELATIVE_RETURN` window, chosen from what this app's
+ * data actually supports (daily EOD closes only — no intraday bars, see
+ * `lib/market-data.ts`'s `getHistoricalPrices()` doc comment), never an
+ * arbitrary label. There is deliberately NO `SHORT_TERM`/`INTRADAY` entry:
+ * this app has no sub-daily price data to honestly support one, and a
+ * consumer needing that horizon must fail closed rather than have `5D`
+ * silently relabeled as "short term."
+ */
+export type MomentumHorizonLabel = "SWING" | "MEDIUM_TERM" | "LONG_TERM";
+
+export const MOMENTUM_HORIZON_LABEL: Record<MarketFactWindow, MomentumHorizonLabel> = {
+  "5D": "SWING",
+  "20D": "SWING",
+  "60D": "MEDIUM_TERM",
+  "120D": "LONG_TERM",
+};
 
 export type MarketFact = {
   id: string;

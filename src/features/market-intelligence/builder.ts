@@ -34,6 +34,28 @@ export type MarketFactHoldingInput = {
   symbol: string;
   currentPrice: number;
   historicalPrices: AssetChartPoint[];
+  /**
+   * Market Intelligence V2 Phase 2 — a single current-day volume reading,
+   * when this holding was already selected for company enrichment (see
+   * `CompanyFundamentals.volume`'s own doc comment for why this rides that
+   * same, longer-lived cache rather than a dedicated fetch). `null`/`undefined`
+   * for any holding outside that bounded set, or one FMP genuinely returned
+   * no volume for — never fabricated, never backfilled from a different
+   * holding. No historical volume series exists anywhere in this app (see
+   * `buildVolumeFact()`'s own doc comment), so this can only ever produce a
+   * single raw data point, never an expansion/breakout claim.
+   */
+  currentVolume?: number | null;
+  /**
+   * Market Intelligence V2 Phase 2 — an ADDITIONAL, same-asset-class
+   * benchmark for this specific holding (e.g. XU100 for a BIST equity),
+   * alongside (never instead of) the one broad-market `benchmark` below.
+   * `null`/`undefined` when no honest same-asset-class benchmark exists for
+   * this holding today (crypto/commodity/US equities all still only get the
+   * broad-market comparison) — Phase 2 deliberately does not invent a
+   * synthetic crypto index or force a semantically weak proxy.
+   */
+  assetClassBenchmark?: MarketFactBenchmarkInput | null;
 };
 
 export type MarketFactBenchmarkInput = {
@@ -175,6 +197,26 @@ function buildBenchmarkFacts(
 }
 
 /**
+ * Market Intelligence V2 Phase 2 — a single current-day `VOLUME` fact.
+ * Deliberately the narrowest honest claim this app's data can support: FMP's
+ * `historical-price-eod/light` endpoint (the ONLY historical series this app
+ * fetches, see `lib/market-data.ts`'s `getHistoricalPrices()`) returns
+ * `{date, price}` only — no historical volume column exists anywhere in this
+ * codebase to compute a "20-day average volume" baseline against. This
+ * function therefore NEVER computes or claims an expansion/contraction
+ * ratio ("1.8x normal volume") — it emits exactly one raw observed number,
+ * full stop. A future phase with a real historical-volume data source can
+ * safely add a second, distinct fact type for expansion without touching
+ * this one. Returns `null` (no fact) for `undefined`/`null`/non-positive
+ * volume — "no real value" stays missing, never a fabricated zero.
+ */
+function buildVolumeFact(holding: MarketFactHoldingInput, observedAt: string): MarketFact | null {
+  const volume = holding.currentVolume;
+  if (volume === null || volume === undefined || !(volume > 0)) return null;
+  return buildFact("VOLUME", holding.symbol, volume, { observedAt });
+}
+
+/**
  * Builds every V1 `MarketFact` for a request's holdings, once. Cost is
  * strictly linear in `holdings.length` (already bounded upstream by
  * `fact-builder.ts`'s own `MAX_HOLDINGS_FOR_HISTORY`) — no I/O, no
@@ -192,8 +234,16 @@ export function buildMarketFacts(input: BuildMarketFactsInput): MarketFact[] {
 
     facts.push(...buildVolatilityFacts(holding, input.observedAt));
 
+    const volumeFact = buildVolumeFact(holding, input.observedAt);
+    if (volumeFact) facts.push(volumeFact);
+
     if (input.benchmark) {
       facts.push(...buildBenchmarkFacts(holding, input.benchmark, input.observedAt));
+    }
+    // Additive same-asset-class benchmark (e.g. XU100 for a BIST holding) —
+    // never replaces the broad-market benchmark facts above.
+    if (holding.assetClassBenchmark) {
+      facts.push(...buildBenchmarkFacts(holding, holding.assetClassBenchmark, input.observedAt));
     }
   }
 

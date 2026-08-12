@@ -1387,6 +1387,21 @@ export type CompanyFundamentals = {
   industry: string | null;
   /** `0` (not `null`) means "no real value" — matches `AssetCore.marketCap`'s own existing convention (`Number(entry.marketCap) || 0`) rather than introducing a second missing-value sentinel for the same underlying field. */
   marketCap: number;
+  /**
+   * Phase Market Intelligence V2 — `core.volume` was already fetched by
+   * `getAssetCore()` below and previously discarded; surfacing it here costs
+   * zero additional FMP requests. `null` when `core.volume` is `null`/`0`
+   * (no real value, e.g. the enrichment call itself 402'd on this plan —
+   * see `market-data.ts`'s own quote-volume doc comments). Rides the SAME
+   * `COMPANY_FUNDAMENTALS_CACHE_TTL_MS` (6h) as every other field in this
+   * type — appropriate for `sector`/`marketCap`/ratios (quarterly-moving),
+   * but means this is never a live intraday volume reading. Callers must
+   * treat it as a single, possibly several-hours-old data point, never a
+   * real-time "volume right now" claim — `market-intelligence/builder.ts`'s
+   * `buildVolumeFact()` reflects this by never claiming expansion/breakout
+   * from it, only the raw observed value.
+   */
+  volume: number | null;
   peRatio: number | null;
   eps: number | null;
   profitMargin: number | null;
@@ -1440,6 +1455,7 @@ export async function getCompanyFundamentals(symbol: string): Promise<CompanyFun
     sector: core.sector,
     industry: core.industry,
     marketCap: core.marketCap,
+    volume: core.volume || null,
     ...ratios,
     financials,
   };
