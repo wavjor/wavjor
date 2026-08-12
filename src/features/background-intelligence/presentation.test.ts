@@ -10,6 +10,7 @@ import {
   signalToBackgroundItem,
 } from "@/features/background-intelligence/presentation";
 import {
+  BI_FIXTURE_TIME,
   buildRadarSituationRecordFixture,
   buildSignalRecordFixture,
 } from "@/features/background-intelligence/test-fixtures";
@@ -259,6 +260,78 @@ describe("radarToBackgroundItem / signalToBackgroundItem — mapping", () => {
   it("id is the stable underlying engine id, safe as a React key across re-evaluations", () => {
     const item = signalToBackgroundItem(buildSignalRecordFixture());
     expect(item.id).toBe("sig:asset:AAPL");
+  });
+
+  it("Market Intelligence V2 Phase 11 — a radar item with thesis/cause/personal-relevance/decision-guidance surfaces every field verbatim", () => {
+    const item = radarToBackgroundItem(
+      buildRadarSituationRecordFixture({
+        thesis: {
+          state: "CONFIRMING",
+          sinceAt: BI_FIXTURE_TIME,
+          reasonCodes: [],
+          confirmationScore: 55,
+          horizon: "SWING",
+          cause: null,
+          materialUpdates: [],
+        },
+        cause: {
+          classification: "LIKELY_DRIVER",
+          primaryDriver: null,
+          supportingDrivers: [],
+          contradictingEvidence: [],
+          confidenceScore: 70,
+          temporalFit: "STRONG",
+          directionFit: "ALIGNED",
+          reasonCodes: [],
+        },
+        personalRelevance: {
+          relevanceClass: "BROADER_OPPORTUNITY",
+          isHeld: false,
+          isWatchlisted: false,
+          portfolioWeightPercent: 0,
+          riskAlignment: "NOT_ALIGNED_WITH_YOUR_RISK_PROFILE",
+          horizonAlignment: "ALIGNED",
+          reasonCodes: [],
+        },
+        decisionGuidance: {
+          setupQuality: {
+            score: 60,
+            band: "HIGH_QUALITY",
+            hardGateApplied: false,
+            reasonCodes: [],
+          },
+          actionConfidence: { score: 50, band: "MODERATE", reasonCodes: [] },
+          action: "INVESTIGATE",
+          strongActionEligibility: "BLOCKED_POLICY",
+          positionSizing: { status: "POSITION_SIZE_UNAVAILABLE", reasonCodes: [] },
+          reasonCodes: [],
+        },
+      }),
+    );
+    expect(item.thesisState).toBe("CONFIRMING");
+    expect(item.causeClassification).toBe("LIKELY_DRIVER");
+    expect(item.relevanceClass).toBe("BROADER_OPPORTUNITY");
+    expect(item.riskAlignment).toBe("NOT_ALIGNED_WITH_YOUR_RISK_PROFILE");
+    expect(item.decisionAction).toBe("INVESTIGATE");
+    expect(item.setupQualityBand).toBe("HIGH_QUALITY");
+  });
+
+  it("Market Intelligence V2 Phase 11 — a radar item whose Phase 4/5/6 layers never ran degrades every new field to null, never fabricated", () => {
+    const item = radarToBackgroundItem(buildRadarSituationRecordFixture());
+    expect(item.thesisState).toBeNull();
+    expect(item.causeClassification).toBeNull();
+    expect(item.relevanceClass).toBeNull();
+    expect(item.riskAlignment).toBeNull();
+    expect(item.decisionAction).toBeNull();
+    expect(item.setupQualityBand).toBeNull();
+  });
+
+  it("Market Intelligence V2 Phase 11 — a signal item never carries thesis/cause/personal-relevance/decision-guidance fields (Radar-only concepts)", () => {
+    const item = signalToBackgroundItem(buildSignalRecordFixture());
+    expect(item.thesisState).toBeNull();
+    expect(item.causeClassification).toBeNull();
+    expect(item.relevanceClass).toBeNull();
+    expect(item.decisionAction).toBeNull();
   });
 });
 

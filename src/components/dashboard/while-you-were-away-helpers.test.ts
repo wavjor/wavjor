@@ -30,6 +30,12 @@ function makeItem(overrides: Partial<BackgroundIntelligenceItem> = {}): Backgrou
     firstSeenAt: "2026-08-10T12:00:00.000Z",
     lastSeenAt: "2026-08-11T23:10:00.000Z",
     href: "/assets/AAPL",
+    thesisState: null,
+    causeClassification: null,
+    relevanceClass: null,
+    riskAlignment: null,
+    decisionAction: null,
+    setupQualityBand: null,
     ...overrides,
   };
 }

@@ -124,8 +124,16 @@ describe("dedupeByStructuredThreshold", () => {
   });
 
   it("never collapses genuinely distinct thresholds on the same symbol (BTC above $70k vs BTC below $55k)", () => {
-    const above = buildStructuredRule({ id: "above", alertType: "price_above", targetValue: 70000 });
-    const below = buildStructuredRule({ id: "below", alertType: "price_below", targetValue: 55000 });
+    const above = buildStructuredRule({
+      id: "above",
+      alertType: "price_above",
+      targetValue: 70000,
+    });
+    const below = buildStructuredRule({
+      id: "below",
+      alertType: "price_below",
+      targetValue: 55000,
+    });
     const result = dedupeByStructuredThreshold([above, below]);
     expect(result).toHaveLength(2);
   });
@@ -170,8 +178,14 @@ describe("dedupeMonitoringRules", () => {
   it("composes both dedup passes: an alertName duplicate AND a structured duplicate both collapse", () => {
     const aiOlder = buildRule({ id: "ai-older", createdAt: "2026-08-02T21:04:41.674Z" });
     const aiNewer = buildRule({ id: "ai-newer", createdAt: "2026-08-02T21:05:25.681Z" });
-    const priceOlder = buildStructuredRule({ id: "price-older", createdAt: "2026-08-02T20:00:00.000Z" });
-    const priceNewer = buildStructuredRule({ id: "price-newer", createdAt: "2026-08-02T21:00:00.000Z" });
+    const priceOlder = buildStructuredRule({
+      id: "price-older",
+      createdAt: "2026-08-02T20:00:00.000Z",
+    });
+    const priceNewer = buildStructuredRule({
+      id: "price-newer",
+      createdAt: "2026-08-02T21:00:00.000Z",
+    });
 
     const result = dedupeMonitoringRules([aiOlder, aiNewer, priceOlder, priceNewer]);
     expect(result.map((r) => r.id).sort()).toEqual(["ai-newer", "price-newer"].sort());
@@ -201,6 +215,12 @@ function buildBackgroundWatchingItem(
     firstSeenAt: "2026-08-01T12:00:00.000Z",
     lastSeenAt: "2026-08-11T20:00:00.000Z",
     href: "/assets/AAPL",
+    thesisState: null,
+    causeClassification: null,
+    relevanceClass: null,
+    riskAlignment: null,
+    decisionAction: null,
+    setupQualityBand: null,
     ...overrides,
   };
 }

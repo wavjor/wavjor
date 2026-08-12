@@ -24,6 +24,14 @@ function RadarCard({ candidate, index }: { candidate: RadarCandidate; index: num
       <div className="flex flex-1 flex-col gap-1.5">
         <p className="text-foreground text-base leading-snug font-semibold">{candidate.headline}</p>
         <p className="text-muted-foreground text-sm leading-relaxed">{candidate.relevanceReason}</p>
+        {(candidate.thesisLabel || candidate.causeLabel) && (
+          <p className="text-muted-foreground/80 text-xs">
+            {[candidate.thesisLabel, candidate.causeLabel].filter(Boolean).join(" · ")}
+          </p>
+        )}
+        {candidate.riskMismatchLabel && (
+          <p className="text-gold text-xs font-medium">{candidate.riskMismatchLabel}</p>
+        )}
         {candidate.trustCaveat && (
           <p className="text-muted-foreground/70 text-xs italic">{candidate.trustCaveat}</p>
         )}

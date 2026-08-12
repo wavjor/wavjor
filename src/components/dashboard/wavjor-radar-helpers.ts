@@ -1,5 +1,11 @@
 import { entityOf } from "@/features/intelligence-engine/brain/shared";
 import { categoryForRankedEntry } from "@/components/dashboard/intelligence-surface-helpers";
+import {
+  CAUSE_CLASSIFICATION_LABEL,
+  DECISION_ACTION_LABEL,
+  RISK_MISMATCH_LABEL,
+  THESIS_STATE_LABEL,
+} from "@/features/background-intelligence/presentation";
 import type {
   BackgroundIntelligenceAttentionClass,
   BackgroundIntelligenceConfidenceLabel,
@@ -51,6 +57,17 @@ export type RadarCandidate = {
   ctaLabel: string;
   /** 0-100 internal ranking key ONLY — never displayed. Brain-origin candidates reuse the Brain's own `RankedFinding.importance` directly; radar-origin candidates use a fixed, documented attention-tier heuristic so both streams sort on a comparable scale. */
   rank: number;
+  /**
+   * Market Intelligence V2 Phase 11 — Phase 4/5/6 badges, radar-origin only
+   * (`null` for every `brain-opportunity` candidate, which has no thesis/
+   * cause/decision-guidance lineage at all). `null` also for a radar-origin
+   * candidate whose source record predates that layer running.
+   */
+  thesisLabel: string | null;
+  causeLabel: string | null;
+  actionLabel: string | null;
+  /** Set only when the situation is flagged `NOT_ALIGNED_WITH_YOUR_RISK_PROFILE` — the candidate itself is never hidden alongside it. */
+  riskMismatchLabel: string | null;
 };
 
 export const MAX_RADAR_ITEMS = 2;
@@ -98,8 +115,15 @@ function radarCandidateFromBackgroundItem(item: BackgroundIntelligenceItem): Rad
     trustCaveat: item.trustCaveat,
     observedAt: item.observedAt,
     href: item.href,
-    ctaLabel: "Worth watching",
+    ctaLabel: item.decisionAction ? DECISION_ACTION_LABEL[item.decisionAction] : "Worth watching",
     rank: RADAR_ATTENTION_RANK[item.attentionClass] ?? 45,
+    thesisLabel: item.thesisState ? THESIS_STATE_LABEL[item.thesisState] : null,
+    causeLabel: item.causeClassification
+      ? CAUSE_CLASSIFICATION_LABEL[item.causeClassification]
+      : null,
+    actionLabel: item.decisionAction ? DECISION_ACTION_LABEL[item.decisionAction] : null,
+    riskMismatchLabel:
+      item.riskAlignment === "NOT_ALIGNED_WITH_YOUR_RISK_PROFILE" ? RISK_MISMATCH_LABEL : null,
   };
 }
 
@@ -135,6 +159,10 @@ function radarCandidateFromRankedFinding(entry: RankedFinding): RadarCandidate {
     href: entity.symbol ? `/assets/${entity.symbol}` : null,
     ctaLabel: "View context",
     rank: entry.importance,
+    thesisLabel: null,
+    causeLabel: null,
+    actionLabel: null,
+    riskMismatchLabel: null,
   };
 }
 

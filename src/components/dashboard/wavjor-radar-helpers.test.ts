@@ -1,5 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { buildSignal, storiesFromSignals } from "@/features/intelligence-engine/brain/test-fixtures";
+import {
+  buildSignal,
+  storiesFromSignals,
+} from "@/features/intelligence-engine/brain/test-fixtures";
 import type { RankedFinding } from "@/features/intelligence-engine/brain/types";
 import type {
   IntelligenceSignal,
@@ -35,6 +38,12 @@ function makeBackgroundItem(
     firstSeenAt: "2026-08-10T12:00:00.000Z",
     lastSeenAt: "2026-08-11T22:48:00.000Z",
     href: "/assets/MSFT",
+    thesisState: null,
+    causeClassification: null,
+    relevanceClass: null,
+    riskAlignment: null,
+    decisionAction: null,
+    setupQualityBand: null,
     ...overrides,
   };
 }
@@ -173,7 +182,11 @@ describe("buildRadarCandidates", () => {
   });
 
   it("ignores a non-OPPORTUNITY Brain finding (e.g. concentration risk) even when highly ranked", () => {
-    const signal = buildSignal({ evaluator: "concentration", direction: "negative", confidence: 90 });
+    const signal = buildSignal({
+      evaluator: "concentration",
+      direction: "negative",
+      confidence: 90,
+    });
     const [story] = storiesFromSignals([signal]);
     const entry: RankedFinding = {
       id: story.id,
@@ -192,7 +205,11 @@ describe("buildRadarCandidates", () => {
 
   it("prefers the higher-ranked of two candidates sharing the same symbol (not redundant with each other)", () => {
     const weaker = makeBackgroundItem({ id: "weak", symbol: "AAPL", attentionClass: "WATCHING" });
-    const stronger = makeBackgroundItem({ id: "strong", symbol: "AAPL", attentionClass: "NOTABLE" });
+    const stronger = makeBackgroundItem({
+      id: "strong",
+      symbol: "AAPL",
+      attentionClass: "NOTABLE",
+    });
     const result = buildRadarCandidates({
       backgroundRadarItems: [weaker, stronger],
       context: null,
@@ -253,5 +270,61 @@ describe("buildRadarCandidates", () => {
       const displayed = `${candidate.headline} ${candidate.relevanceReason} ${candidate.ctaLabel}`;
       expect(displayed).not.toMatch(forbidden);
     }
+  });
+});
+
+describe("buildRadarCandidates — Market Intelligence V2 Phase 11 badges", () => {
+  it("surfaces thesis/cause/action labels and the risk-mismatch note for a radar-origin candidate", () => {
+    const item = makeBackgroundItem({
+      thesisState: "CONFIRMING",
+      causeClassification: "LIKELY_DRIVER",
+      decisionAction: "INVESTIGATE",
+      riskAlignment: "NOT_ALIGNED_WITH_YOUR_RISK_PROFILE",
+    });
+    const [candidate] = buildRadarCandidates({
+      backgroundRadarItems: [item],
+      context: null,
+      excludeFindingIds: new Set(),
+    });
+    expect(candidate.thesisLabel).toBe("Confirming");
+    expect(candidate.causeLabel).toBe("Likely driver");
+    expect(candidate.actionLabel).toBe("Investigate");
+    expect(candidate.ctaLabel).toBe("Investigate");
+    expect(candidate.riskMismatchLabel).toBe("Not aligned with your risk profile");
+  });
+
+  it("never fabricates a risk-mismatch note for an ALIGNED or UNKNOWN situation", () => {
+    const item = makeBackgroundItem({ riskAlignment: "ALIGNED" });
+    const [candidate] = buildRadarCandidates({
+      backgroundRadarItems: [item],
+      context: null,
+      excludeFindingIds: new Set(),
+    });
+    expect(candidate.riskMismatchLabel).toBeNull();
+  });
+
+  it("degrades to null badges and the default CTA when Phase 4/5/6 layers never ran", () => {
+    const item = makeBackgroundItem();
+    const [candidate] = buildRadarCandidates({
+      backgroundRadarItems: [item],
+      context: null,
+      excludeFindingIds: new Set(),
+    });
+    expect(candidate.thesisLabel).toBeNull();
+    expect(candidate.causeLabel).toBeNull();
+    expect(candidate.riskMismatchLabel).toBeNull();
+    expect(candidate.ctaLabel).toBe("Worth watching");
+  });
+
+  it("a brain-opportunity candidate always has null Phase 4/5/6 badges (no Radar lineage)", () => {
+    const { entry, signal } = buildOpportunityEntry("AAPL");
+    const [candidate] = buildRadarCandidates({
+      backgroundRadarItems: [],
+      context: contextWithRanked([entry], [signal]),
+      excludeFindingIds: new Set(),
+    });
+    expect(candidate.thesisLabel).toBeNull();
+    expect(candidate.causeLabel).toBeNull();
+    expect(candidate.riskMismatchLabel).toBeNull();
   });
 });

@@ -1,6 +1,10 @@
 import type { SourceProvenanceStatus } from "@/features/research-engine/types";
 import type { SignalLifecycleState } from "@/features/signal-engine/types";
 import type { RadarLifecycleState } from "@/features/radar-engine/types";
+import type { CauseClassification } from "@/features/cause-attribution/types";
+import type { ThesisState } from "@/features/thesis-lifecycle/types";
+import type { RelevanceClass, RiskAlignment } from "@/features/personal-relevance/types";
+import type { DecisionGuidanceAction, SetupQualityBand } from "@/features/decision-guidance/types";
 
 /**
  * Background Intelligence UX — the ONE presentation model every Dashboard
@@ -87,6 +91,20 @@ export type BackgroundIntelligenceItem = {
   lastSeenAt: string;
   /** `/assets/<symbol>` when a symbol exists, else `null` — never a fabricated route. */
   href: string | null;
+  /**
+   * Market Intelligence V2 Phase 11 — additive read-only fields surfacing
+   * Phase 4/5/6's thesis/personal-relevance/decision-guidance overlays.
+   * `null` for every `sourceEngine: "signal"` item (those concepts are
+   * Radar-only) and for a `"radar"` item whose source
+   * `RadarSituationRecord` predates that layer running (`thesis`/
+   * `personalRelevance`/`decisionGuidance` absent) — never guessed.
+   */
+  thesisState: ThesisState | null;
+  causeClassification: CauseClassification | null;
+  relevanceClass: RelevanceClass | null;
+  riskAlignment: RiskAlignment | null;
+  decisionAction: DecisionGuidanceAction | null;
+  setupQualityBand: SetupQualityBand | null;
 };
 
 // ---------------------------------------------------------------------------

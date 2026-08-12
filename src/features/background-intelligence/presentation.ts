@@ -1,6 +1,9 @@
 import { isEvidentiaryProvenance } from "@/features/research-engine/types";
 import type { SignalRecord } from "@/features/signal-engine/types";
 import type { RadarSituationRecord } from "@/features/radar-engine/types";
+import type { CauseClassification } from "@/features/cause-attribution/types";
+import type { ThesisState } from "@/features/thesis-lifecycle/types";
+import type { DecisionGuidanceAction } from "@/features/decision-guidance/types";
 import type {
   BackgroundIntelligenceAttentionClass,
   BackgroundIntelligenceConfidenceLabel,
@@ -8,6 +11,44 @@ import type {
   BackgroundIntelligenceNovelty,
   BackgroundMonitoringStatus,
 } from "@/features/background-intelligence/types";
+
+/**
+ * Market Intelligence V2 Phase 11 — deterministic, calm, plain-language
+ * vocabulary for the Phase 4/5/6 fields `BackgroundIntelligenceItem` now
+ * carries. Fixed `Record` lookups, same discipline as
+ * `while-you-were-away-helpers.ts`'s `ATTENTION_LABEL` — a UI layer must
+ * never invent its own wording for a thesis/cause/action state.
+ * `CAUSE_UNKNOWN` intentionally reads as a plain, non-alarming statement of
+ * fact ("No verified cause found") rather than an absence/error — an
+ * unknown cause is itself honest, trustworthy information, never hidden.
+ */
+export const THESIS_STATE_LABEL: Record<ThesisState, string> = {
+  EARLY_SETUP: "Early setup",
+  CONFIRMING: "Confirming",
+  CONFIRMED: "Confirmed",
+  WEAKENING: "Weakening",
+  INVALIDATED: "Invalidated",
+  RESOLVED: "Resolved",
+};
+
+export const CAUSE_CLASSIFICATION_LABEL: Record<CauseClassification, string> = {
+  CONFIRMED_CATALYST: "Confirmed catalyst",
+  LIKELY_DRIVER: "Likely driver",
+  CONTRIBUTING_FACTORS: "Supporting factors",
+  CAUSE_UNKNOWN: "No verified cause found",
+};
+
+export const DECISION_ACTION_LABEL: Record<DecisionGuidanceAction, string> = {
+  NO_ACTION: "No action needed",
+  MONITOR: "Monitor",
+  INVESTIGATE: "Investigate",
+  WAIT_FOR_CONFIRMATION: "Wait for confirmation",
+  REVIEW_POSITION: "Review position",
+  REVIEW_RISK: "Review risk",
+};
+
+/** Shown only when `BackgroundIntelligenceItem.riskAlignment === "NOT_ALIGNED_WITH_YOUR_RISK_PROFILE"` — the opportunity/position itself is never hidden alongside it (Phase 5's "never hidden" rule). */
+export const RISK_MISMATCH_LABEL = "Not aligned with your risk profile";
 
 /**
  * Pure, deterministic mapping from the frozen Signal/Radar engines' own
@@ -230,6 +271,12 @@ export function radarToBackgroundItem(record: RadarSituationRecord): BackgroundI
     firstSeenAt: record.firstDetectedAt,
     lastSeenAt: record.lastChangedAt,
     href: record.primarySymbol ? `/assets/${record.primarySymbol}` : null,
+    thesisState: record.thesis?.state ?? null,
+    causeClassification: record.cause?.classification ?? null,
+    relevanceClass: record.personalRelevance?.relevanceClass ?? null,
+    riskAlignment: record.personalRelevance?.riskAlignment ?? null,
+    decisionAction: record.decisionGuidance?.action ?? null,
+    setupQualityBand: record.decisionGuidance?.setupQuality.band ?? null,
   };
 }
 
@@ -257,6 +304,14 @@ export function signalToBackgroundItem(record: SignalRecord): BackgroundIntellig
     firstSeenAt: record.createdAt,
     lastSeenAt: record.updatedAt,
     href: `/assets/${record.symbol}`,
+    // Thesis/cause/personal-relevance/decision-guidance are Radar-only
+    // concepts — a Signal Engine record has no equivalent to read.
+    thesisState: null,
+    causeClassification: null,
+    relevanceClass: null,
+    riskAlignment: null,
+    decisionAction: null,
+    setupQualityBand: null,
   };
 }
 
