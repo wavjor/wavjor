@@ -17,6 +17,7 @@ import {
   type PersonalRelevanceHolding,
   type PersonalRelevanceProfile,
 } from "@/features/personal-relevance/types";
+import { applyDecisionGuidance } from "@/features/decision-guidance/builder";
 
 /**
  * Radar Engine V1 — server-only production entry point, and the ONLY
@@ -145,6 +146,24 @@ export async function runRadarEngine(params: RunRadarEngineParams): Promise<Rada
       error,
     );
     warnings.push("personal-relevance-failed");
+  }
+
+  // Market Intelligence V2 Phase 6 — another purely additive, read-only
+  // pass, same degrade discipline as the two above: a Decision Guidance
+  // failure must never block or corrupt Radar's own evaluation/persistence,
+  // and it runs AFTER Personal Relevance so it can read this run's own
+  // `record.personalRelevance`.
+  try {
+    situations = applyDecisionGuidance(
+      situations,
+      (params.personalProfile ?? DEFAULT_PERSONAL_RELEVANCE_PROFILE).riskProfile,
+    );
+  } catch (error) {
+    console.error(
+      "[radar-engine/service] decision guidance assessment failed — persisting Radar's own result unchanged",
+      error,
+    );
+    warnings.push("decision-guidance-failed");
   }
 
   // Persist ONLY when the previous state genuinely loaded — writing

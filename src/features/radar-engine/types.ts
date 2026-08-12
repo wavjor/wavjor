@@ -18,6 +18,7 @@ import type {
 import type { CauseAttributionResult, CauseSnapshot } from "@/features/cause-attribution/types";
 import type { ThesisSnapshot } from "@/features/thesis-lifecycle/types";
 import type { PersonalRelevanceAssessment } from "@/features/personal-relevance/types";
+import type { DecisionGuidanceAssessment } from "@/features/decision-guidance/types";
 
 /**
  * Radar Engine V1 — the deterministic situation-tracking contract.
@@ -310,6 +311,17 @@ export type RadarSituation = {
    * fields computed inside `assessment.ts`.
    */
   personalRelevance?: PersonalRelevanceAssessment | null;
+  /**
+   * Market Intelligence V2 Phase 6 — a read-only, purely additive Setup
+   * Quality / Personal Action Confidence / Decision Guidance assessment
+   * layered on top of this situation (and its `personalRelevance` above) by
+   * `decision-guidance/builder.ts`'s `applyDecisionGuidance()`. Same
+   * optionality contract as `personalRelevance`: `undefined`/absent means
+   * the layer did not run at all (an older persisted row, or a caller that
+   * never invokes `applyDecisionGuidance()`). Never emits a BUY/SELL
+   * instruction — see that module's own doc comment.
+   */
+  decisionGuidance?: DecisionGuidanceAssessment | null;
   routing: RadarRouting;
   lifecycle: RadarLifecycleState;
   /** Machine-readable codes explaining the CURRENT state (top-level view over the per-dimension reasons). */
