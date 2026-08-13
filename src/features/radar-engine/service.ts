@@ -18,6 +18,8 @@ import {
   type PersonalRelevanceProfile,
 } from "@/features/personal-relevance/types";
 import { applyDecisionGuidance } from "@/features/decision-guidance/builder";
+import { buildDiscoveryRadarInputForUser } from "@/features/discovery-bridge/service";
+import type { GlobalCandidateState } from "@/features/market-scanner/types";
 
 /**
  * Radar Engine V1 — server-only production entry point, and the ONLY
@@ -56,6 +58,16 @@ export type RunRadarEngineParams = {
   watchlistSymbols: string[];
   /** Market Intelligence V2 Phase 5 — this user's stated risk/horizon preferences; defaults to `DEFAULT_PERSONAL_RELEVANCE_PROFILE` (BALANCED/MEDIUM_TERM) when omitted, same as an unset `user_settings` row. */
   personalProfile?: PersonalRelevanceProfile;
+  /**
+   * Market Intelligence V2 Final Bridge Phase — the shared, already-computed
+   * Global Candidate list (read once from `market-scanner`'s persisted
+   * `global_candidates`, NEVER re-scanned per user or per call). Defaults to
+   * `[]` — every pre-bridge caller/test simply gets today's exact behavior
+   * back. `features/discovery-bridge` decides, per user, which of these are
+   * eligible to materialize into THIS run's situations (see that module's
+   * own doc comment for the bounded eligibility rule).
+   */
+  discoveryCandidates?: GlobalCandidateState[];
   /** Explicit evaluation clock for determinism/testing; defaults to now — the ONLY wall-clock read in this feature, at this outermost boundary. */
   evaluatedAt?: string;
   /** Injectable for tests; defaults to the Supabase-backed repository. */
@@ -75,8 +87,36 @@ export async function runRadarEngine(params: RunRadarEngineParams): Promise<Rada
   const evaluatedAt = params.evaluatedAt ?? new Date().toISOString();
   const warnings: string[] = [];
 
+  // Market Intelligence V2 Final Bridge Phase — turns this user's eligible
+  // slice of the shared Global Candidate list into additional
+  // FusedSituation/CauseAttributionResult entries, MERGED into the same
+  // arrays the user's own portfolio/watchlist Fusion run already produced.
+  // `assessRadar`'s existing `groupSituationsByIdentity` (identity.ts) then
+  // handles same-symbol/same-direction merging automatically — a discovery
+  // situation for a symbol the user already holds/watches naturally
+  // combines into ONE Radar situation, never a duplicate (Phase V of the
+  // bridge spec). A bridge failure degrades to zero discovery situations
+  // this run, never blocks the user's own normal Radar evaluation.
+  let discoveryFusedSituations: RadarEngineInput["situations"] = [];
+  let discoveryCauseAttributions: NonNullable<RadarEngineInput["causeAttributions"]> = [];
+  try {
+    const discoveryInput = buildDiscoveryRadarInputForUser(
+      params.discoveryCandidates ?? [],
+      params.holdings.map((holding) => holding.symbol),
+      params.watchlistSymbols,
+    );
+    discoveryFusedSituations = discoveryInput.situations;
+    discoveryCauseAttributions = discoveryInput.causeAttributions;
+  } catch (error) {
+    console.error(
+      "[radar-engine/service] discovery bridge failed — evaluating with this user's own Fusion situations only",
+      error,
+    );
+    warnings.push("discovery-bridge-failed");
+  }
+
   const input: RadarEngineInput = {
-    situations: params.context.fusedSituations ?? [],
+    situations: [...(params.context.fusedSituations ?? []), ...discoveryFusedSituations],
     fusionMeta: params.context.fusionMeta ?? EMPTY_FUSION_META,
     evaluatorSignals: params.context.signals,
     wavjorSignals: params.wavjorSignals,
@@ -90,7 +130,7 @@ export async function runRadarEngine(params: RunRadarEngineParams): Promise<Rada
     })),
     watchlistSymbols: params.watchlistSymbols,
     evaluatedAt,
-    causeAttributions: params.context.causeAttributions ?? [],
+    causeAttributions: [...(params.context.causeAttributions ?? []), ...discoveryCauseAttributions],
   };
 
   let repository: RadarRepository | null = params.repository ?? null;
