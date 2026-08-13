@@ -225,6 +225,65 @@ describe("getBackgroundIntelligenceForUser", () => {
     expect(result.monitoringStatus.hasReliableFindings).toBe(false);
   });
 
+  it("Dashboard V2 consolidation — a signal item and a radar item for the same symbol in whileYouWereAway collapse to just the richer radar one", async () => {
+    const signalAapl = buildSignalRecordFixture({
+      relevance: {
+        tier: "HOLDING",
+        positionWeightPercent: 30,
+        portfolioConcentrationFlag: true,
+        assetConcentrationFlag: true,
+        reasons: [],
+      },
+    });
+    const radarAapl = buildRadarSituationRecordFixture({
+      radarSituationId: "radar:asset_move:asset:AAPL:movement:5D:v2",
+      primarySymbol: "AAPL",
+      relevance: { tier: "OWNED", personalImpact: 90, reasons: ["fixture"] },
+    });
+    const { signalRepository, radarRepository } = await seedRepos({
+      signals: [signalAapl],
+      situations: [radarAapl],
+    });
+    const result = await getBackgroundIntelligenceForUser(USER_A, null, {
+      signalRepository,
+      radarRepository,
+    });
+    expect(result.whileYouWereAway).toHaveLength(1);
+    expect(result.whileYouWereAway[0].sourceEngine).toBe("radar");
+    expect(result.whileYouWereAway[0].symbol).toBe("AAPL");
+  });
+
+  it("Dashboard V2 consolidation — the same collapse rule applies to wavjorIsWatching", async () => {
+    const signalMsft = buildSignalRecordFixture({
+      signalId: "sig:asset:MSFT",
+      symbol: "MSFT",
+      relevance: {
+        tier: "NONE",
+        positionWeightPercent: null,
+        portfolioConcentrationFlag: false,
+        assetConcentrationFlag: false,
+        reasons: [],
+      },
+    });
+    const radarMsft = buildRadarSituationRecordFixture({
+      radarSituationId: "radar:asset_move:asset:MSFT:movement:5D",
+      primarySymbol: "MSFT",
+      relevance: { tier: "GENERAL", personalImpact: 10, reasons: ["fixture"] },
+      severity: { score: 20, band: "NORMAL", components: ["fixture"] },
+    });
+    const { signalRepository, radarRepository } = await seedRepos({
+      signals: [signalMsft],
+      situations: [radarMsft],
+    });
+    const result = await getBackgroundIntelligenceForUser(USER_A, null, {
+      signalRepository,
+      radarRepository,
+    });
+    const msftItems = result.wavjorIsWatching.filter((item) => item.symbol === "MSFT");
+    expect(msftItems).toHaveLength(1);
+    expect(msftItems[0].sourceEngine).toBe("radar");
+  });
+
   it("never leaks another user's records — scoping is by the userId argument only", async () => {
     const forUserA = buildSignalRecordFixture({ signalId: "sig:asset:AAA", symbol: "AAA" });
     const forUserB = buildSignalRecordFixture({ signalId: "sig:asset:BBB", symbol: "BBB" });

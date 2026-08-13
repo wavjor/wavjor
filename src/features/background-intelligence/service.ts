@@ -7,6 +7,7 @@ import { getSignalRepository } from "@/features/signal-engine/persistence";
 import { getRadarRepository } from "@/features/radar-engine/persistence";
 import {
   applyLastVisitWatermark,
+  dedupeCrossEngineBySymbol,
   radarToBackgroundItem,
   signalToBackgroundItem,
 } from "@/features/background-intelligence/presentation";
@@ -154,17 +155,19 @@ export async function getBackgroundIntelligenceForUser(
     const allItems = applyLastVisitWatermark(allItemsRaw, lastSeenWatermark);
 
     const whileYouWereAway = sortByAttention(
-      allItems.filter(
-        (item) =>
-          item.isNewSinceLastVisit &&
-          (item.attentionClass === "CRITICAL" ||
-            item.attentionClass === "ATTENTION" ||
-            item.attentionClass === "NOTABLE"),
+      dedupeCrossEngineBySymbol(
+        allItems.filter(
+          (item) =>
+            item.isNewSinceLastVisit &&
+            (item.attentionClass === "CRITICAL" ||
+              item.attentionClass === "ATTENTION" ||
+              item.attentionClass === "NOTABLE"),
+        ),
       ),
     ).slice(0, MAX_WHILE_YOU_WERE_AWAY);
 
     const wavjorIsWatching = sortByAttention(
-      allItems.filter((item) => item.attentionClass === "WATCHING"),
+      dedupeCrossEngineBySymbol(allItems.filter((item) => item.attentionClass === "WATCHING")),
     ).slice(0, MAX_WAVJOR_IS_WATCHING);
 
     const radarHighlights = sortByAttention(

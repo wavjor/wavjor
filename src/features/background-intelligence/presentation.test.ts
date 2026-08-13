@@ -3,6 +3,7 @@ import {
   applyLastVisitWatermark,
   classifyRadarAttention,
   classifySignalAttention,
+  dedupeCrossEngineBySymbol,
   radarNovelty,
   radarToBackgroundItem,
   resolveWhileYouWereAwayDisplayState,
@@ -476,5 +477,58 @@ describe("resolveWhileYouWereAwayDisplayState", () => {
         itemCount: 0,
       }),
     ).toBe("calm-partial");
+  });
+});
+
+describe("dedupeCrossEngineBySymbol — Dashboard V2 consolidation", () => {
+  it("drops a signal-origin item when a radar-origin item shares its symbol", () => {
+    const signalItem = signalToBackgroundItem(buildSignalRecordFixture({ symbol: "AAPL" }));
+    const radarItem = radarToBackgroundItem(
+      buildRadarSituationRecordFixture({ primarySymbol: "AAPL" }),
+    );
+    const result = dedupeCrossEngineBySymbol([signalItem, radarItem]);
+    expect(result).toEqual([radarItem]);
+  });
+
+  it("is order-independent — the radar item wins no matter which one comes first", () => {
+    const signalItem = signalToBackgroundItem(buildSignalRecordFixture({ symbol: "AAPL" }));
+    const radarItem = radarToBackgroundItem(
+      buildRadarSituationRecordFixture({ primarySymbol: "AAPL" }),
+    );
+    expect(dedupeCrossEngineBySymbol([radarItem, signalItem])).toEqual([radarItem]);
+  });
+
+  it("leaves a symbol covered by only one engine untouched", () => {
+    const signalOnly = signalToBackgroundItem(buildSignalRecordFixture({ symbol: "MSFT" }));
+    const radarOnly = radarToBackgroundItem(
+      buildRadarSituationRecordFixture({ primarySymbol: "GOOGL" }),
+    );
+    const result = dedupeCrossEngineBySymbol([signalOnly, radarOnly]);
+    expect(result).toEqual([signalOnly, radarOnly]);
+  });
+
+  it("does not collapse two distinct real events for different symbols", () => {
+    const aapl = radarToBackgroundItem(buildRadarSituationRecordFixture({ primarySymbol: "AAPL" }));
+    const nvda = signalToBackgroundItem(buildSignalRecordFixture({ symbol: "NVDA" }));
+    const result = dedupeCrossEngineBySymbol([aapl, nvda]);
+    expect(result).toEqual([aapl, nvda]);
+  });
+
+  it("leaves a null-symbol signal item untouched even when a radar item exists", () => {
+    const nullSymbolSignal = signalToBackgroundItem(buildSignalRecordFixture({ symbol: "AAPL" }));
+    nullSymbolSignal.symbol = null;
+    const radarItem = radarToBackgroundItem(
+      buildRadarSituationRecordFixture({ primarySymbol: "AAPL" }),
+    );
+    const result = dedupeCrossEngineBySymbol([nullSymbolSignal, radarItem]);
+    expect(result).toEqual([nullSymbolSignal, radarItem]);
+  });
+
+  it("returns the input unchanged when no radar items are present", () => {
+    const items = [
+      signalToBackgroundItem(buildSignalRecordFixture({ symbol: "AAPL" })),
+      signalToBackgroundItem(buildSignalRecordFixture({ symbol: "NVDA" })),
+    ];
+    expect(dedupeCrossEngineBySymbol(items)).toEqual(items);
   });
 });

@@ -369,3 +369,45 @@ export function applyLastVisitWatermark(
     isNewSinceLastVisit: item.observedAt > lastSeenWatermark,
   }));
 }
+
+// ---------------------------------------------------------------------------
+// Cross-engine duplicate suppression — Dashboard V2 consolidation
+// ---------------------------------------------------------------------------
+
+/**
+ * When a `signal`-origin item and a `radar`-origin item for the SAME symbol
+ * both land in the same candidate set (e.g. both notable enough for "While
+ * You Were Away", or both quiet enough for "Wavjor Is Watching"), they are
+ * very likely describing the same underlying real-world move — Radar's
+ * thesis/cause/decision-guidance layer is strictly richer than a plain
+ * Signal record's generic "SYMBOL: improving outlook" wording, so the
+ * Signal-origin item is suppressed in favor of the Radar one rather than
+ * showing what reads as two separate events. A symbol present in only one
+ * engine, or a `null` symbol, is left untouched — this only collapses a
+ * genuine same-symbol overlap, never removes a signal that has no Radar
+ * counterpart in this same candidate set.
+ *
+ * Deliberately scoped to whatever candidate array the caller passes in
+ * (`service.ts` calls this per-bucket, after filtering, before capping) —
+ * it does NOT decide bucket membership itself, so a Radar item that's
+ * irrelevant/resolved and never reaches this bucket can never silently
+ * suppress a real, currently-eligible Signal item for the same symbol.
+ *
+ * Mirrors the same same-symbol collapse convention already used by
+ * `wavjor-radar-helpers.ts`'s `dedupeBySymbol` and
+ * `wavjor-watching-helpers.ts`'s cross-source entity collapse.
+ */
+export function dedupeCrossEngineBySymbol(
+  items: BackgroundIntelligenceItem[],
+): BackgroundIntelligenceItem[] {
+  const radarSymbols = new Set(
+    items
+      .filter((item) => item.sourceEngine === "radar" && item.symbol !== null)
+      .map((item) => item.symbol as string),
+  );
+  if (radarSymbols.size === 0) return items;
+  return items.filter(
+    (item) =>
+      !(item.sourceEngine === "signal" && item.symbol !== null && radarSymbols.has(item.symbol)),
+  );
+}
