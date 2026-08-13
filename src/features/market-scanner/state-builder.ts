@@ -23,6 +23,15 @@ export function buildGlobalCandidateState(
   evaluatedAt: string,
   previous: GlobalCandidateState | null,
 ): GlobalCandidateState {
+  // The caller (service.ts) passes the SAME `previous.enrichment` object
+  // reference verbatim when the Enrichment Freshness Gate decided to reuse
+  // it rather than re-fetch — this reference-equality check is how a reused
+  // enrichment inherits its ORIGINAL `enrichmentComputedAt` instead of
+  // falsely appearing freshly computed this scan.
+  const enrichmentReused = enrichment !== null && enrichment === previous?.enrichment;
+  const enrichmentComputedAt =
+    enrichment === null ? null : enrichmentReused ? previous!.enrichmentComputedAt : evaluatedAt;
+
   return {
     candidateId: candidateIdFor(pulse.assetClass, pulse.symbol),
     symbol: pulse.symbol,
@@ -32,6 +41,7 @@ export function buildGlobalCandidateState(
     cheapPulse: pulse,
     filter,
     enrichment,
+    enrichmentComputedAt,
     isSimulated: pulse.isSimulated,
     firstDetectedAt: previous?.firstDetectedAt ?? evaluatedAt,
     lastObservedAt: evaluatedAt,

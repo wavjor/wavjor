@@ -2,6 +2,7 @@ import "server-only";
 import { getCheapPulse } from "@/features/market-scanner/cheap-pulse";
 import { filterCandidates } from "@/features/market-scanner/candidate-filter";
 import { enrichCandidates } from "@/features/market-scanner/enrichment";
+import { isEnrichmentStillFresh } from "@/features/market-scanner/enrichment-freshness";
 import type { MarketScannerRepository } from "@/features/market-scanner/in-memory-repository";
 import { getMarketScannerRepository } from "@/features/market-scanner/persistence";
 import { buildGlobalCandidateState, candidateIdFor } from "@/features/market-scanner/state-builder";
@@ -69,16 +70,13 @@ export async function runMarketScanner(
   // Stage 3: Candidate Filter — cheap, zero-I/O, bounds what proceeds.
   const filtered = filterCandidates(pulses);
 
-  // Stage 4: Selective Enrichment — expensive, runs ONLY over the
-  // filter-selected, capped subset.
-  const toEnrich = filtered.filter((entry) => entry.filter.qualifies).map((entry) => entry.pulse);
-  const enrichmentBySymbol =
-    toEnrich.length > 0 ? await fetchEnrichment(toEnrich) : EMPTY_ENRICHMENT_MAP;
-
-  // Stage 5: Global Candidate State — load previous state, build this
-  // run's records, persist. Same fail-closed degrade discipline as
-  // `radar-engine/service.ts`: a broken store evaluates statelessly rather
-  // than fabricating "everything is new."
+  // Stage 4: load previous candidate state — moved ahead of Selective
+  // Enrichment (rather than its historical position after it) because the
+  // Enrichment Freshness Gate below needs it to decide what to re-fetch.
+  // Same fail-closed degrade discipline as `radar-engine/service.ts`: a
+  // broken store evaluates statelessly (never skips real enrichment based
+  // on state it couldn't actually load) rather than fabricating "everything
+  // is new" OR wrongly trusting stale data it can't verify.
   let repository: MarketScannerRepository | null = params.repository ?? null;
   let previousByCandidateId = new Map<string, GlobalCandidateState>();
   let previousStateLoaded = false;
@@ -97,16 +95,31 @@ export async function runMarketScanner(
     warnings.push("previous-state-unavailable");
   }
 
+  // Stage 5: Selective Enrichment — expensive, runs ONLY over the
+  // filter-selected, capped subset, further bounded by the Enrichment
+  // Freshness Gate (enrichment-freshness.ts): a symbol re-enriched within
+  // the last ~60 minutes with no meaningful reacceleration is skipped and
+  // its previous enrichment reused verbatim, rather than re-fetching
+  // historical prices every ~20-minute scan for no new information.
+  const toEnrich = filtered
+    .filter((entry) => entry.filter.qualifies)
+    .filter((entry) => {
+      const candidateId = candidateIdFor(entry.pulse.assetClass, entry.pulse.symbol);
+      const previous = previousByCandidateId.get(candidateId) ?? null;
+      return !isEnrichmentStillFresh(entry.pulse, previous, evaluatedAt);
+    })
+    .map((entry) => entry.pulse);
+  const freshlyEnrichedBySymbol =
+    toEnrich.length > 0 ? await fetchEnrichment(toEnrich) : EMPTY_ENRICHMENT_MAP;
+
+  // Stage 6: Global Candidate State — build this run's records, persist.
   const candidates: GlobalCandidateState[] = filtered.map((entry) => {
     const candidateId = candidateIdFor(entry.pulse.assetClass, entry.pulse.symbol);
     const previous = previousByCandidateId.get(candidateId) ?? null;
-    return buildGlobalCandidateState(
-      entry.pulse,
-      entry.filter,
-      enrichmentBySymbol.get(entry.pulse.symbol) ?? null,
-      evaluatedAt,
-      previous,
-    );
+    const enrichment = !entry.filter.qualifies
+      ? null
+      : (freshlyEnrichedBySymbol.get(entry.pulse.symbol) ?? previous?.enrichment ?? null);
+    return buildGlobalCandidateState(entry.pulse, entry.filter, enrichment, evaluatedAt, previous);
   });
 
   let persisted = false;
@@ -130,6 +143,7 @@ export async function runMarketScanner(
     universeSize: universe.length,
     filteredCount: candidates.filter((candidate) => candidate.filter.qualifies).length,
     enrichedCount: candidates.filter((candidate) => candidate.enrichment !== null).length,
+    enrichmentComputedCount: toEnrich.length,
     evaluatedAt,
     persisted,
     warnings,

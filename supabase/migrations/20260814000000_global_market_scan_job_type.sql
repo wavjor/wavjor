@@ -1,0 +1,16 @@
+-- Market Intelligence V2 Final Production Wiring Phase: adds the
+-- `GLOBAL_MARKET_SCAN` orchestration job type so the existing pg_cron ->
+-- orchestration_jobs architecture (20260810010000_background_orchestration.sql,
+-- 20260810020000_orchestration_pg_cron_scheduler.sql) can schedule and run
+-- the Global Market Scanner (features/market-scanner/service.ts) as a
+-- normal, shared-scope job — reusing the same claim/lease/retry/idempotency
+-- machinery as SHARED_CHEAP_WATCH and USER_EVALUATION rather than a second
+-- scheduler.
+--
+-- Additive only: a new enum value on an existing type, no column/table
+-- changes. Safe additive local migration — NOT applied to the shared/
+-- linked Supabase project as part of this phase; see
+-- FINAL_V2_PRODUCTION_WIRING_REPORT.md for the required migration-first
+-- deployment note (new code enqueuing a GLOBAL_MARKET_SCAN job requires this
+-- value to exist first).
+alter type public.orchestration_job_type add value 'GLOBAL_MARKET_SCAN';

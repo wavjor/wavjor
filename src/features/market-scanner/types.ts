@@ -81,6 +81,14 @@ export type GlobalCandidateState = {
   filter: CandidateFilterResult;
   /** `null` when the candidate didn't qualify for selective enrichment this scan. */
   enrichment: SelectiveEnrichment | null;
+  /**
+   * When `enrichment` was last actually (re)computed via a real
+   * historical-price fetch — distinct from `updatedAt`, which advances on
+   * every scan regardless of whether enrichment itself was recomputed or
+   * carried over unchanged (see `enrichment-freshness.ts`'s ~60-minute
+   * gate). `null` iff `enrichment` is `null`.
+   */
+  enrichmentComputedAt: string | null;
   isSimulated: boolean;
   firstDetectedAt: string;
   lastObservedAt: string;
@@ -91,7 +99,10 @@ export type MarketScanResult = {
   candidates: GlobalCandidateState[];
   universeSize: number;
   filteredCount: number;
+  /** Candidates carrying non-null enrichment this scan — freshly computed OR reused from a still-fresh previous scan. */
   enrichedCount: number;
+  /** Real historical-price fetches actually performed this scan (bounded, observable cost) — always `<= enrichedCount`, and `< enrichedCount` whenever the freshness gate skipped a re-fetch. */
+  enrichmentComputedCount: number;
   evaluatedAt: string;
   /** False when previous state could not be loaded or writes failed — evaluation still ran, nothing was written. */
   persisted: boolean;

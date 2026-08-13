@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
 /**
  * `service.ts` statically imports `persistence.ts` (server-only Supabase
@@ -13,6 +13,11 @@ vi.mock("@/features/background-orchestration/persistence", () => ({
   getAffinityProvider: vi.fn(async () => {
     throw new Error("real affinity must not be reached from tests");
   }),
+  // Defaults to enabled so pre-existing scheduling tests (which don't
+  // exercise the flag gate itself) keep their original behavior; the
+  // dedicated feature-flag-gating tests below inject `isScannerEnabled`
+  // explicitly and never rely on this default.
+  resolveGlobalScannerFlagForProduction: vi.fn(async () => true),
 }));
 vi.mock("@/lib/market-data", () => ({
   getQuotes: vi.fn(async (symbols: string[]) => {
@@ -31,12 +36,17 @@ vi.mock("@/lib/market-data", () => ({
     return map;
   }),
 }));
+const mockRunMarketScanner = vi.fn();
+vi.mock("@/features/market-scanner/service", () => ({
+  runMarketScanner: (...args: unknown[]) => mockRunMarketScanner(...args),
+}));
 
 import {
   createProductionExecutors,
   runDueOrchestration,
   scheduleSharedCheapWatch,
   scheduleSharedCheapWatchFromTrackedUniverse,
+  scheduleGlobalMarketScan,
 } from "@/features/background-orchestration/service";
 import { createInMemoryOrchestrationRepository } from "@/features/background-orchestration/in-memory-repository";
 import { createInMemoryAffinityProvider } from "@/features/background-orchestration/fanout";
@@ -214,5 +224,161 @@ describe("scheduleSharedCheapWatchFromTrackedUniverse", () => {
     expect(second.enqueued).toBe(false);
     expect(second.reason).toBe("duplicate-idempotency-key");
     expect(await repository.listJobs({ status: "PENDING" })).toHaveLength(1);
+  });
+});
+
+describe("scheduleGlobalMarketScan", () => {
+  it("enqueues a shared-scope GLOBAL_MARKET_SCAN job with no symbols and no userId", async () => {
+    const repository = createInMemoryOrchestrationRepository();
+    const result = await scheduleGlobalMarketScan({ evaluatedAt: ORCH_FIXTURE_NOW, repository });
+    expect(result.enqueued).toBe(true);
+    const jobs = await repository.listJobs({ status: "PENDING" });
+    expect(jobs).toHaveLength(1);
+    expect(jobs[0]).toMatchObject({
+      jobType: "GLOBAL_MARKET_SCAN",
+      scopeKind: "shared",
+      userId: null,
+      symbols: [],
+    });
+  });
+
+  it("dedupes within its OWN 20-minute bucket, independent of SHARED_CHEAP_WATCH's 15-minute bucket", async () => {
+    const repository = createInMemoryOrchestrationRepository();
+    const first = await scheduleGlobalMarketScan({ evaluatedAt: ORCH_FIXTURE_NOW, repository });
+    // 15 minutes later — still inside the SAME 20-minute global-scan bucket,
+    // but would already be a NEW bucket under SHARED_CHEAP_WATCH's cadence.
+    const second = await scheduleGlobalMarketScan({
+      evaluatedAt: "2026-08-10T12:15:00.000Z",
+      repository,
+    });
+    expect(first.enqueued).toBe(true);
+    expect(second.enqueued).toBe(false);
+    expect(second.reason).toBe("duplicate-idempotency-key");
+
+    // 20 minutes later — a genuinely new global-scan bucket.
+    const third = await scheduleGlobalMarketScan({
+      evaluatedAt: "2026-08-10T12:20:00.000Z",
+      repository,
+    });
+    expect(third.enqueued).toBe(true);
+    expect(await repository.listJobs({ status: "PENDING" })).toHaveLength(2);
+  });
+
+  it("Stage 0 — the flag disabled (or missing) never enqueues the job at all", async () => {
+    const repository = createInMemoryOrchestrationRepository();
+    const result = await scheduleGlobalMarketScan({
+      evaluatedAt: ORCH_FIXTURE_NOW,
+      repository,
+      isScannerEnabled: async () => false,
+    });
+    expect(result).toEqual({ jobId: null, enqueued: false, reason: "feature-disabled" });
+    expect(await repository.listJobs({ status: "PENDING" })).toHaveLength(0);
+  });
+
+  it("Stage 1+ — the flag enabled enqueues normally", async () => {
+    const repository = createInMemoryOrchestrationRepository();
+    const result = await scheduleGlobalMarketScan({
+      evaluatedAt: ORCH_FIXTURE_NOW,
+      repository,
+      isScannerEnabled: async () => true,
+    });
+    expect(result.enqueued).toBe(true);
+  });
+
+  it("a flag-check failure fails closed — never enqueues on an evaluation error", async () => {
+    const repository = createInMemoryOrchestrationRepository();
+    const result = await scheduleGlobalMarketScan({
+      evaluatedAt: ORCH_FIXTURE_NOW,
+      repository,
+      isScannerEnabled: async () => {
+        throw new Error("flag table unavailable");
+      },
+    });
+    expect(result).toEqual({ jobId: null, enqueued: false, reason: "feature-disabled" });
+    expect(await repository.listJobs({ status: "PENDING" })).toHaveLength(0);
+  });
+});
+
+describe("createProductionExecutors — runGlobalMarketScan", () => {
+  beforeEach(() => {
+    mockRunMarketScanner.mockReset();
+  });
+
+  it("dispatches to runMarketScanner and reports honest, non-user counts", async () => {
+    mockRunMarketScanner.mockResolvedValue({
+      candidates: [{ symbol: "NVDA" }, { symbol: "TSLA" }],
+      universeSize: 50,
+      filteredCount: 2,
+      enrichedCount: 2,
+      evaluatedAt: ORCH_FIXTURE_NOW,
+      persisted: true,
+      warnings: [],
+    });
+    const repository = createInMemoryOrchestrationRepository();
+    const affinityProvider = createInMemoryAffinityProvider(buildAffinities());
+    const executors = createProductionExecutors({
+      repository,
+      affinityProvider,
+      now: ORCH_FIXTURE_NOW,
+    });
+    const job = (await scheduleGlobalMarketScan({ evaluatedAt: ORCH_FIXTURE_NOW, repository }))
+      .jobId;
+    const jobs = await repository.listJobs({ status: "PENDING" });
+    const result = await executors.runGlobalMarketScan(jobs[0]);
+    expect(job).toBe(jobs[0].jobId);
+    expect(result.ok).toBe(true);
+    if (result.ok) {
+      expect(result.counts).toEqual({
+        universeSize: 50,
+        filteredCount: 2,
+        enrichedCount: 2,
+        candidatesPersisted: 2,
+      });
+      // No user-shaped keys (userId, holdings, watchlist, ...) anywhere in the reported counts.
+      expect(Object.keys(result.counts).some((key) => /user/i.test(key))).toBe(false);
+    }
+    expect(mockRunMarketScanner).toHaveBeenCalledWith({ evaluatedAt: ORCH_FIXTURE_NOW });
+  });
+
+  it("fails closed (RETRYABLE) on a genuine provider throw — never fabricates an empty-but-successful scan", async () => {
+    mockRunMarketScanner.mockRejectedValue(new Error("provider outage"));
+    const repository = createInMemoryOrchestrationRepository();
+    const affinityProvider = createInMemoryAffinityProvider(buildAffinities());
+    const executors = createProductionExecutors({
+      repository,
+      affinityProvider,
+      now: ORCH_FIXTURE_NOW,
+    });
+    const job = await scheduleGlobalMarketScan({ evaluatedAt: ORCH_FIXTURE_NOW, repository });
+    const jobs = await repository.listJobs({ status: "PENDING" });
+    expect(job.enqueued).toBe(true);
+    const result = await executors.runGlobalMarketScan(jobs[0]);
+    expect(result.ok).toBe(false);
+    if (!result.ok) {
+      expect(result.failure.classification).toBe("RETRYABLE");
+    }
+  });
+
+  it("an honestly-empty scan (zero qualifying candidates) is still ok:true, never a failure", async () => {
+    mockRunMarketScanner.mockResolvedValue({
+      candidates: [],
+      universeSize: 30,
+      filteredCount: 0,
+      enrichedCount: 0,
+      evaluatedAt: ORCH_FIXTURE_NOW,
+      persisted: true,
+      warnings: [],
+    });
+    const repository = createInMemoryOrchestrationRepository();
+    const affinityProvider = createInMemoryAffinityProvider(buildAffinities());
+    const executors = createProductionExecutors({
+      repository,
+      affinityProvider,
+      now: ORCH_FIXTURE_NOW,
+    });
+    const result = await executors.runGlobalMarketScan({
+      jobId: "job:GLOBAL_MARKET_SCAN:shared:shared:x:b1",
+    } as never);
+    expect(result.ok).toBe(true);
   });
 });

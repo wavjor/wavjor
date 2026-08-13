@@ -71,10 +71,16 @@ import type { SignalRepository } from "@/features/signal-engine/in-memory-reposi
 import { buildEngineInput } from "@/features/signal-engine/test-fixtures";
 import type { WavjorSignal } from "@/features/signal-engine/types";
 import { runRadarEngine } from "@/features/radar-engine/service";
+import type { RunRadarEngineParams } from "@/features/radar-engine/service";
 import { createInMemoryRadarRepository } from "@/features/radar-engine/in-memory-repository";
 import type { RadarRepository } from "@/features/radar-engine/in-memory-repository";
+import { buildRadarFusedSituation } from "@/features/radar-engine/test-fixtures";
 import type { WavjorIntelligenceContext } from "@/features/intelligence-engine/types";
 import type { TrustedUserAccess } from "@/features/personal-intelligence/types";
+import { buildDiscoveryCandidate } from "@/features/discovery-bridge/test-fixtures";
+import { MAX_GLOBAL_BROADER_OPPORTUNITY_CANDIDATES } from "@/features/discovery-bridge/eligibility";
+import type { GlobalCandidateState } from "@/features/market-scanner/types";
+import { buildHolding } from "@/lib/mock-portfolio-data";
 
 const NOW = "2026-08-10T12:00:00.000Z";
 const USER = "11111111-1111-4111-8111-111111111111";
@@ -118,6 +124,7 @@ type Harness = {
   radarRepo: RadarRepository;
   calls: string[];
   radarReceivedSignals: () => WavjorSignal[] | null;
+  radarReceivedPersonalProfile: () => RunRadarEngineParams["personalProfile"] | undefined;
 };
 
 function makeHarness(overrides: Partial<UserPipelineDependencies> = {}): Harness {
@@ -125,6 +132,7 @@ function makeHarness(overrides: Partial<UserPipelineDependencies> = {}): Harness
   const radarRepo = createInMemoryRadarRepository();
   const calls: string[] = [];
   let receivedSignals: WavjorSignal[] | null = null;
+  let receivedPersonalProfile: RunRadarEngineParams["personalProfile"] | undefined;
 
   const deps: UserPipelineDependencies = {
     now: NOW,
@@ -146,12 +154,20 @@ function makeHarness(overrides: Partial<UserPipelineDependencies> = {}): Harness
     runRadar: async (params) => {
       calls.push("radar");
       receivedSignals = params.wavjorSignals;
+      receivedPersonalProfile = params.personalProfile;
       return runRadarEngine({ ...params, repository: radarRepo });
     },
     ...overrides,
   };
 
-  return { deps, signalRepo, radarRepo, calls, radarReceivedSignals: () => receivedSignals };
+  return {
+    deps,
+    signalRepo,
+    radarRepo,
+    calls,
+    radarReceivedSignals: () => receivedSignals,
+    radarReceivedPersonalProfile: () => receivedPersonalProfile,
+  };
 }
 
 function pipelineExecutors(
@@ -170,6 +186,7 @@ function pipelineExecutors(
     }),
     fanOutSharedChange: async () => ({ ok: true, counts: {} }),
     runUserPipeline: pipeline,
+    runGlobalMarketScan: async () => ({ ok: true, counts: {} }),
   };
 }
 
@@ -353,6 +370,314 @@ describe("user pipeline — bootstrap execution", () => {
   });
 });
 
+describe("user pipeline — real risk profile / investment horizon loading (Final Production Wiring Phase)", () => {
+  it("1. a valid loaded profile reaches the real runRadarEngine call", async () => {
+    const harness = makeHarness({
+      loadPersonalProfile: async () => ({ riskProfile: "AGGRESSIVE", investmentHorizon: "SWING" }),
+    });
+    const { run } = await execute(buildChangeDrivenJob(), harness);
+    expect(run?.status).toBe("SUCCEEDED");
+    expect(harness.radarReceivedPersonalProfile()).toEqual({
+      riskProfile: "AGGRESSIVE",
+      investmentHorizon: "SWING",
+    });
+  });
+
+  it("2. no loadPersonalProfile dependency injected — defaults safely, never crashes", async () => {
+    const harness = makeHarness(); // no loadPersonalProfile override
+    const { run } = await execute(buildChangeDrivenJob(), harness);
+    expect(run?.status).toBe("SUCCEEDED");
+    expect(harness.radarReceivedPersonalProfile()).toEqual({
+      riskProfile: "BALANCED",
+      investmentHorizon: "MEDIUM_TERM",
+    });
+  });
+
+  it("3. loadPersonalProfile throwing (e.g. migration not yet applied) defaults safely and the pipeline still succeeds", async () => {
+    const harness = makeHarness({
+      loadPersonalProfile: async () => {
+        throw new Error("column risk_profile does not exist");
+      },
+    });
+    const { run } = await execute(buildChangeDrivenJob(), harness);
+    expect(run?.status).toBe("SUCCEEDED");
+    expect(harness.radarReceivedPersonalProfile()).toEqual({
+      riskProfile: "BALANCED",
+      investmentHorizon: "MEDIUM_TERM",
+    });
+  });
+
+  it("4. a CONSERVATIVE risk profile genuinely changes the persisted Radar risk-alignment assessment for a real situation", async () => {
+    // BTC is on the known-crypto symbol heuristic (asset-risk.ts) — a HIGH
+    // risk tier regardless of typed assetType, since `RunRadarEngineParams.holdings`
+    // only ever carries `{symbol, weightPercent}`, not a typed assetType.
+    const btcSituation = buildRadarFusedSituation({
+      id: "fus:asset_move:asset:BTC:movement:5D",
+      subjectKey: "asset:BTC:movement:5D",
+      primaryEntity: "BTC",
+      affectedAssets: ["BTC"],
+      direction: "POSITIVE",
+    });
+    const btcContext: WavjorIntelligenceContext = {
+      stories: [],
+      signals: [],
+      generatedAt: NOW,
+      brain: null,
+      fusedSituations: [btcSituation],
+      fusionMeta: {
+        hasVerifiedLiveEventEvidence: false,
+        hasSimulatedEventEvidence: false,
+        hasMacroEvidence: false,
+      },
+    };
+    const holdingUserContext: LoadBackgroundUserContextResult = {
+      ok: true,
+      context: {
+        userId: USER,
+        personalInput: {
+          holdings: [
+            buildHolding({
+              symbol: "BTC",
+              name: "Bitcoin",
+              shares: 1,
+              avgPrice: 30_000,
+              currentPrice: 60_000,
+              currency: "USD",
+              assetType: "crypto",
+            }),
+          ],
+          cashBalance: 0,
+          exchangeRates: {},
+          watchlistSymbols: [],
+        },
+        activeAlertRules: [],
+        trustedAccess: { userId: USER, client: {} as TrustedUserAccess["client"] },
+      },
+    };
+    const conservative = makeHarness({
+      loadUserContext: async (userId) =>
+        userId === USER ? holdingUserContext : okUserContext("nope"),
+      buildContext: async () => btcContext,
+      loadPersonalProfile: async () => ({
+        riskProfile: "CONSERVATIVE",
+        investmentHorizon: "MEDIUM_TERM",
+      }),
+    });
+    const aggressive = makeHarness({
+      loadUserContext: async (userId) =>
+        userId === USER ? holdingUserContext : okUserContext("nope"),
+      buildContext: async () => btcContext,
+      loadPersonalProfile: async () => ({
+        riskProfile: "AGGRESSIVE",
+        investmentHorizon: "MEDIUM_TERM",
+      }),
+    });
+
+    await execute(buildChangeDrivenJob(), conservative);
+    await execute(buildChangeDrivenJob(), aggressive);
+
+    const conservativeBtc = (await conservative.radarRepo.listSituations(USER)).find(
+      (s) => s.primarySymbol === "BTC",
+    );
+    const aggressiveBtc = (await aggressive.radarRepo.listSituations(USER)).find(
+      (s) => s.primarySymbol === "BTC",
+    );
+    // Same underlying situation, same holding — only the stated risk
+    // profile differs, and that alone is enough to flip risk alignment
+    // (personalization changes relevance/alignment, never the situation's
+    // own truth fields, which stay identical below).
+    expect(conservativeBtc?.personalRelevance?.riskAlignment).toBe(
+      "NOT_ALIGNED_WITH_YOUR_RISK_PROFILE",
+    );
+    expect(aggressiveBtc?.personalRelevance?.riskAlignment).toBe("ALIGNED");
+    expect(conservativeBtc?.direction).toBe(aggressiveBtc?.direction);
+    expect(conservativeBtc?.relevance.tier).toBe(aggressiveBtc?.relevance.tier);
+  });
+});
+
+describe("user pipeline — Global Scanner discovery bridge (Final Production Wiring Phase)", () => {
+  function unknownDiscoveryCandidate(overrides: Partial<GlobalCandidateState> = {}) {
+    return buildDiscoveryCandidate({
+      symbol: "NVDA",
+      cheapPulse: {
+        ...buildDiscoveryCandidate().cheapPulse,
+        symbol: "NVDA",
+        changePercent: 9,
+        observedAt: NOW,
+      },
+      ...overrides,
+    });
+  }
+
+  it("1. reads the injected discoveryCandidates and passes them into the REAL runRadarEngine — no bridge reimplementation here", async () => {
+    const harness = makeHarness({ discoveryCandidates: [unknownDiscoveryCandidate()] });
+    const { run } = await execute(buildChangeDrivenJob(), harness);
+    expect(run?.status).toBe("SUCCEEDED");
+    const situations = await harness.radarRepo.listSituations(USER);
+    expect(situations.some((s) => s.primarySymbol === "NVDA")).toBe(true);
+  });
+
+  it("2. an unknown, never-held/watchlisted symbol (NVDA) reaches a real BROADER_OPPORTUNITY situation through the production path", async () => {
+    const harness = makeHarness({ discoveryCandidates: [unknownDiscoveryCandidate()] });
+    await execute(buildChangeDrivenJob(), harness);
+    const situations = await harness.radarRepo.listSituations(USER);
+    const nvda = situations.find((s) => s.primarySymbol === "NVDA");
+    expect(nvda?.relevance.tier).toBe("OPPORTUNITY");
+    expect(nvda?.personalRelevance?.relevanceClass).toBe("BROADER_OPPORTUNITY");
+    expect(nvda?.personalRelevance?.isHeld).toBe(false);
+  });
+
+  it("3. a held symbol that ALSO appears as a global discovery merges into ONE situation and stays DIRECTLY_AFFECTS_YOU (no duplicate global/personal Radar)", async () => {
+    // The user's own portfolio holds AAPL — the SAME symbol buildTestContext's
+    // fixture already produces a real portfolio-driven ASSET_MOVE(POSITIVE)
+    // FusedSituation for (signal-engine/test-fixtures.ts's buildSituation).
+    const holdingUserContext: LoadBackgroundUserContextResult = {
+      ok: true,
+      context: {
+        userId: USER,
+        personalInput: {
+          holdings: [
+            buildHolding({
+              symbol: "AAPL",
+              name: "Apple Inc.",
+              shares: 50,
+              avgPrice: 150,
+              currentPrice: 200,
+              currency: "USD",
+              assetType: "equity",
+            }),
+          ],
+          cashBalance: 0,
+          exchangeRates: {},
+          watchlistSymbols: [],
+        },
+        activeAlertRules: [],
+        trustedAccess: { userId: USER, client: {} as TrustedUserAccess["client"] },
+      },
+    };
+    const aaplDiscovery = buildDiscoveryCandidate({
+      symbol: "AAPL",
+      cheapPulse: {
+        ...buildDiscoveryCandidate().cheapPulse,
+        symbol: "AAPL",
+        changePercent: 7,
+        observedAt: NOW,
+      },
+    });
+    const harness = makeHarness({
+      loadUserContext: async (userId) =>
+        userId === USER ? holdingUserContext : okUserContext("nope"),
+      discoveryCandidates: [aaplDiscovery],
+    });
+
+    const { run } = await execute(buildChangeDrivenJob(), harness);
+    expect(run?.status).toBe("SUCCEEDED");
+    const situations = await harness.radarRepo.listSituations(USER);
+    const aaplSituations = situations.filter((s) => s.primarySymbol === "AAPL");
+    expect(aaplSituations).toHaveLength(1); // dedup — never two
+    expect(aaplSituations[0].relevance.tier).toBe("OWNED");
+    expect(aaplSituations[0].personalRelevance?.relevanceClass).toBe("DIRECTLY_AFFECTS_YOU");
+  });
+
+  it("4. the per-user bound is preserved through the real production path — more than the global cap qualifies, only the bounded set materializes for an unrelated user", async () => {
+    const manyCandidates: GlobalCandidateState[] = Array.from(
+      { length: MAX_GLOBAL_BROADER_OPPORTUNITY_CANDIDATES + 5 },
+      (_, index) =>
+        buildDiscoveryCandidate({
+          symbol: `SYM${index}`,
+          candidateId: `global:us-stock:SYM${index}`,
+          cheapPulse: {
+            ...buildDiscoveryCandidate().cheapPulse,
+            symbol: `SYM${index}`,
+            // Distinct, decreasing magnitude so the top-N selection is deterministic.
+            changePercent: 20 - index,
+            observedAt: NOW,
+          },
+        }),
+    );
+    const harness = makeHarness({ discoveryCandidates: manyCandidates });
+    await execute(buildChangeDrivenJob(), harness);
+    const situations = await harness.radarRepo.listSituations(USER);
+    const discoveryOrigin = situations.filter((s) => s.primarySymbol?.startsWith("SYM"));
+    expect(discoveryOrigin).toHaveLength(MAX_GLOBAL_BROADER_OPPORTUNITY_CANDIDATES);
+  });
+
+  it("5. regression — omitting discoveryCandidates entirely behaves exactly as before (zero discovery situations, no crash)", async () => {
+    const harness = makeHarness(); // no discoveryCandidates override — undefined
+    const { run } = await execute(buildChangeDrivenJob(), harness);
+    expect(run?.status).toBe("SUCCEEDED");
+    const situations = await harness.radarRepo.listSituations(USER);
+    expect(
+      situations.some((s) => s.personalRelevance?.relevanceClass === "BROADER_OPPORTUNITY"),
+    ).toBe(false);
+  });
+
+  it("6. an explicitly empty discoveryCandidates array is equally a safe no-op", async () => {
+    const harness = makeHarness({ discoveryCandidates: [] });
+    const { run } = await execute(buildChangeDrivenJob(), harness);
+    expect(run?.status).toBe("SUCCEEDED");
+  });
+});
+
+describe("user pipeline — per-user discovery rollout gate (Final Production Wiring Phase)", () => {
+  function unknownDiscoveryCandidate() {
+    return buildDiscoveryCandidate({
+      symbol: "NVDA",
+      cheapPulse: {
+        ...buildDiscoveryCandidate().cheapPulse,
+        symbol: "NVDA",
+        changePercent: 9,
+        observedAt: NOW,
+      },
+    });
+  }
+
+  it("1. enabled for this user — discovery candidates flow through unchanged", async () => {
+    const harness = makeHarness({
+      discoveryCandidates: [unknownDiscoveryCandidate()],
+      isDiscoveryEnabledForUser: async () => true,
+    });
+    const { run } = await execute(buildChangeDrivenJob(), harness);
+    expect(run?.status).toBe("SUCCEEDED");
+    const situations = await harness.radarRepo.listSituations(USER);
+    expect(situations.some((s) => s.primarySymbol === "NVDA")).toBe(true);
+  });
+
+  it("2. NOT enabled for this user — discovery is withheld, but this user's own Radar evaluation still succeeds", async () => {
+    const harness = makeHarness({
+      discoveryCandidates: [unknownDiscoveryCandidate()],
+      isDiscoveryEnabledForUser: async () => false,
+    });
+    const { run } = await execute(buildChangeDrivenJob(), harness);
+    expect(run?.status).toBe("SUCCEEDED");
+    const situations = await harness.radarRepo.listSituations(USER);
+    expect(situations.some((s) => s.primarySymbol === "NVDA")).toBe(false);
+    // The user's own AAPL portfolio-driven situation (from buildTestContext) still persisted.
+    expect(situations.length).toBeGreaterThan(0);
+  });
+
+  it("3. the flag check throwing withholds discovery safely rather than crashing or leaking fan-out", async () => {
+    const harness = makeHarness({
+      discoveryCandidates: [unknownDiscoveryCandidate()],
+      isDiscoveryEnabledForUser: async () => {
+        throw new Error("feature_flags table unavailable");
+      },
+    });
+    const { run } = await execute(buildChangeDrivenJob(), harness);
+    expect(run?.status).toBe("SUCCEEDED");
+    const situations = await harness.radarRepo.listSituations(USER);
+    expect(situations.some((s) => s.primarySymbol === "NVDA")).toBe(false);
+  });
+
+  it("4. no gate injected at all — discovery flows through unchanged (no gating requested, matches historical default)", async () => {
+    const harness = makeHarness({ discoveryCandidates: [unknownDiscoveryCandidate()] });
+    const { run } = await execute(buildChangeDrivenJob(), harness);
+    expect(run?.status).toBe("SUCCEEDED");
+    const situations = await harness.radarRepo.listSituations(USER);
+    expect(situations.some((s) => s.primarySymbol === "NVDA")).toBe(true);
+  });
+});
+
 describe("user pipeline — failure semantics", () => {
   it("Signal persistence failure prevents success and maps to bounded retry", async () => {
     const base = makeHarness();
@@ -505,6 +830,7 @@ describe("user pipeline — mock/stale evidence stays fail-closed", () => {
           return { ok: true, counts: {} };
         },
         runUserPipeline: async () => ({ ok: true, stageCounts: {}, reusedUpstreamResult: false }),
+        runGlobalMarketScan: async () => ({ ok: true, counts: {} }),
       },
       workerId: "w1",
       now: NOW,

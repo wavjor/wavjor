@@ -21,6 +21,14 @@ import {
   type BootstrapSymbolResolution,
 } from "@/features/background-orchestration/user-context";
 import { resolveSharedWatchUniverse } from "@/features/background-orchestration/shared-watch-universe";
+import { createSupabaseMarketScannerRepository } from "@/features/market-scanner/repository";
+import type { GlobalCandidateState } from "@/features/market-scanner/types";
+import { loadPersonalRelevanceProfileForUser } from "@/features/personal-relevance/profile-service";
+import { isFeatureFlagEnabled } from "@/features/feature-flags/service";
+import {
+  GLOBAL_MARKET_SCANNER_FLAG_KEY,
+  USER_DISCOVERY_ROLLOUT_FLAG_KEY,
+} from "@/features/feature-flags/keys";
 
 /**
  * Server-only production wiring — mirrors the signal/radar `persistence.ts`
@@ -36,6 +44,17 @@ import { resolveSharedWatchUniverse } from "@/features/background-orchestration/
 export async function getOrchestrationRepository(): Promise<OrchestrationRepository> {
   const adminClient = createAdminClient();
   return createSupabaseOrchestrationRepository({ adminClient });
+}
+
+/**
+ * The `global_market_scanner` flag check `service.ts`'s
+ * `scheduleGlobalMarketScan` defaults to — evaluated with no `userId` (a
+ * purely global, non-per-user concern; see `feature-flags/keys.ts`).
+ * Service-role client, same rationale as every other read in this file.
+ */
+export async function resolveGlobalScannerFlagForProduction(): Promise<boolean> {
+  const adminClient = createAdminClient();
+  return isFeatureFlagEnabled({ key: GLOBAL_MARKET_SCANNER_FLAG_KEY, client: adminClient });
 }
 
 export async function getAffinityProvider(): Promise<AffinityProvider> {
@@ -64,6 +83,41 @@ export async function getAffinityProvider(): Promise<AffinityProvider> {
  * never propagated — the pipeline's own "no partial-success lying"
  * guarantee is about Signal/Radar persistence, not about this.
  */
+/**
+ * Reads the Global Scanner's already-persisted `global_candidates` ONCE —
+ * the caller (`getBackgroundUserPipeline`) is itself called once per
+ * `runDueOrchestration` tick, so this one read is shared by every
+ * `USER_EVALUATION` job the tick processes (never re-fetched per user —
+ * the same O(global symbols), not O(users), discipline the scanner itself
+ * follows). Service-role client for BOTH read and write, same rationale as
+ * every other repository construction in this file: no request-bound RLS
+ * client exists in a background worker.
+ *
+ * Fails closed to `[]` on any read failure — a Global Scanner outage or a
+ * not-yet-applied `global_candidates` migration must never block a user's
+ * own portfolio/watchlist Radar evaluation (`discoveryCandidates` is an
+ * additive input; an empty list simply means zero discovery-origin
+ * situations get merged in this run, exactly like "the scanner hasn't
+ * found anything yet").
+ */
+async function resolveDiscoveryCandidatesForProduction(
+  adminClient: ReturnType<typeof createAdminClient>,
+): Promise<GlobalCandidateState[]> {
+  try {
+    const marketScannerRepository = createSupabaseMarketScannerRepository({
+      client: adminClient,
+      adminClient,
+    });
+    return await marketScannerRepository.listCandidates();
+  } catch (error) {
+    console.error(
+      "[background-orchestration/persistence] loading global_candidates failed — continuing with zero discovery candidates this tick",
+      error,
+    );
+    return [];
+  }
+}
+
 export async function getBackgroundUserPipeline(
   now: string,
 ): Promise<ReturnType<typeof createUserPipelineExecutor>> {
@@ -77,6 +131,7 @@ export async function getBackgroundUserPipeline(
     adminClient,
   });
   const notificationRepository = createSupabaseBackgroundNotificationRepository(adminClient);
+  const discoveryCandidates = await resolveDiscoveryCandidatesForProduction(adminClient);
 
   const runUserPipeline = createUserPipelineExecutor({
     now,
@@ -84,6 +139,10 @@ export async function getBackgroundUserPipeline(
     buildContext: (input) => buildWavjorIntelligenceContext(input),
     runSignal: (params) => runSignalEngine({ ...params, repository: signalRepository }),
     runRadar: (params) => runRadarEngine({ ...params, repository: radarRepository }),
+    loadPersonalProfile: (userId) => loadPersonalRelevanceProfileForUser(userId, adminClient),
+    discoveryCandidates,
+    isDiscoveryEnabledForUser: (userId) =>
+      isFeatureFlagEnabled({ key: USER_DISCOVERY_ROLLOUT_FLAG_KEY, userId, client: adminClient }),
   });
 
   return async (params) => {

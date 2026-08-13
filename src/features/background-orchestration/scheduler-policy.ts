@@ -23,6 +23,9 @@ export const DEFAULT_DUE_JOB_LIMIT = 10;
 /** Default scheduling priority for ordinary (non-change-driven) shared watch jobs. */
 export const SCHEDULED_WATCH_BASE_PRIORITY = 50;
 
+/** Below routine shared-watch priority — the scanner is exploratory (discovers new candidates), never reactive to an already-known change, so it never outranks change-driven or bootstrap work. */
+export const GLOBAL_MARKET_SCAN_BASE_PRIORITY = 40;
+
 /** PENDING + due, ordered by priority DESC, then dueAt ASC, then jobId ASC — fully deterministic for equal priorities. */
 export function selectDueJobs(
   jobs: OrchestrationJob[],
@@ -123,6 +126,49 @@ export function buildSharedCheapWatchJob(params: {
     symbols,
     priority: params.priority ?? SCHEDULED_WATCH_BASE_PRIORITY,
     reasonCodes: params.reasonCodes ?? ["schedule:shared-cheap-watch"],
+    sharedChangeKey: null,
+    dueAt: params.evaluatedAt,
+    status: params.status ?? "PENDING",
+    attemptCount: 0,
+    leaseOwner: null,
+    leaseExpiresAt: null,
+    createdAt: params.evaluatedAt,
+    updatedAt: params.evaluatedAt,
+  };
+}
+
+/**
+ * Builds a `GLOBAL_MARKET_SCAN` job — always shared-scope, no userId. Unlike
+ * `buildSharedCheapWatchJob`, an EMPTY `symbols` list is valid and expected:
+ * the scanner discovers its own universe at run time
+ * (features/market-scanner/universe.ts) rather than being handed a fixed
+ * symbol set, so rejecting empty symbols here would make the job
+ * unschedulable. `null` only when the clock cannot honestly mint an
+ * identity (fail closed) — the same as every other builder in this module.
+ */
+export function buildGlobalMarketScanJob(params: {
+  evaluatedAt: string;
+  priority?: number;
+  reasonCodes?: string[];
+  status?: OrchestrationJobStatus;
+}): OrchestrationJob | null {
+  const jobId = buildIdempotencyKey({
+    jobType: "GLOBAL_MARKET_SCAN",
+    scopeKind: "shared",
+    userId: null,
+    symbols: [],
+    evaluatedAt: params.evaluatedAt,
+  });
+  if (!jobId) return null;
+  return {
+    jobId,
+    idempotencyKey: jobId,
+    jobType: "GLOBAL_MARKET_SCAN",
+    scopeKind: "shared",
+    userId: null,
+    symbols: [],
+    priority: params.priority ?? GLOBAL_MARKET_SCAN_BASE_PRIORITY,
+    reasonCodes: params.reasonCodes ?? ["schedule:global-market-scan"],
     sharedChangeKey: null,
     dueAt: params.evaluatedAt,
     status: params.status ?? "PENDING",

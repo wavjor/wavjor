@@ -26,6 +26,7 @@ export function buildDiscoveryCandidate(
     },
     filter: { qualifies: true, reasonCodes: ["fixture"] },
     enrichment: { momentumPercent: 12.5, momentumWindowTradingDays: 20, reasonCodes: ["fixture"] },
+    enrichmentComputedAt: BRIDGE_FIXTURE_EVALUATED_AT,
     isSimulated: false,
     firstDetectedAt: BRIDGE_FIXTURE_EVALUATED_AT,
     lastObservedAt: BRIDGE_FIXTURE_EVALUATED_AT,

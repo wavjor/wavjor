@@ -13,10 +13,22 @@ import type {
  * component exists anywhere in logical identity.
  */
 
-/** Evaluation-bucket size per job type: two shared scans inside one 15-minute bucket are the same logical work; user evaluations dedupe hourly (a fanout fingerprint distinguishes genuinely new changes inside a bucket). */
+/**
+ * Evaluation-bucket size per job type: two shared scans inside one
+ * 15-minute bucket are the same logical work; user evaluations dedupe
+ * hourly (a fanout fingerprint distinguishes genuinely new changes inside a
+ * bucket). `GLOBAL_MARKET_SCAN` gets its own independent 20-minute bucket —
+ * deliberately coarser than `SHARED_CHEAP_WATCH`'s 15 minutes (no working
+ * FMP batch-quote endpoint means a full scan costs ~115-170 provider calls;
+ * see market-scanner/universe.ts and shared-watch-universe.ts) and
+ * deliberately NOT derived from or coupled to `SHARED_CHEAP_WATCH`'s
+ * cadence — the two scans have unrelated symbol sets and unrelated cost
+ * profiles.
+ */
 export const JOB_BUCKET_MINUTES: Record<OrchestrationJobType, number> = {
   SHARED_CHEAP_WATCH: 15,
   USER_EVALUATION: 60,
+  GLOBAL_MARKET_SCAN: 20,
 };
 
 /** djb2 — tiny, stable, deterministic string hash (identity/dedup only, not security). */

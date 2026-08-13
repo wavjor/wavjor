@@ -44,6 +44,11 @@ export const STAGE_ORDER_BY_JOB_TYPE: Record<OrchestrationJobType, Orchestration
     "RADAR_EVALUATION",
     "PERSIST_RESULTS",
   ],
+  // Single-stage — the runner dispatches GLOBAL_MARKET_SCAN through its own
+  // early-return branch (runner.ts), bypassing ACQUIRE_CONTEXT/CHEAP_WATCH/
+  // planStages() entirely. Listed here only so orderStageResults() has a
+  // canonical position for its one stage result.
+  GLOBAL_MARKET_SCAN: ["GLOBAL_MARKET_SCAN"],
 };
 
 const GATED_STAGES: ReadonlySet<OrchestrationStage> = new Set([

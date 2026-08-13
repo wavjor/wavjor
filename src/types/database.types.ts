@@ -104,7 +104,8 @@ export type RadarSeverityBandRow = "NORMAL" | "IMPORTANT" | "CRITICAL";
 
 // Background Orchestration (V1) — see `20260810010000_background_orchestration.sql`.
 // Every enum here mirrors a union type in `src/features/background-orchestration/types.ts` 1:1.
-export type OrchestrationJobTypeRow = "SHARED_CHEAP_WATCH" | "USER_EVALUATION";
+export type OrchestrationJobTypeRow =
+  "SHARED_CHEAP_WATCH" | "USER_EVALUATION" | "GLOBAL_MARKET_SCAN";
 export type OrchestrationJobStatusRow =
   "PENDING" | "RUNNING" | "SUCCEEDED" | "FAILED" | "SKIPPED" | "DEFERRED";
 export type OrchestrationRunStatusRow = "SUCCEEDED" | "FAILED" | "SKIPPED";

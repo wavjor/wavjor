@@ -132,6 +132,78 @@ describe("market-scanner/service — runMarketScanner", () => {
     expect(enrichedSymbols).toEqual(["STRONG"]);
   });
 
+  it("8. Enrichment Freshness Gate — a rescan inside the 60-minute window with no reacceleration skips re-fetching and reuses the previous enrichment verbatim", async () => {
+    const repository = createInMemoryMarketScannerRepository();
+    const enrichSpy = vi.fn(async (pulses: CheapPulseSnapshot[]) => {
+      return new Map(
+        pulses.map((p) => [
+          p.symbol,
+          { momentumPercent: 5, momentumWindowTradingDays: 20, reasonCodes: [] },
+        ]),
+      );
+    });
+
+    const first = await runMarketScanner({
+      evaluatedAt: SCANNER_FIXTURE_EVALUATED_AT,
+      repository,
+      fetchUniverse: async () => [NVDA],
+      fetchCheapPulse: async () => [buildCheapPulseSnapshot({ changePercent: 9 })],
+      fetchEnrichment: enrichSpy,
+    });
+    expect(enrichSpy).toHaveBeenCalledTimes(1);
+    expect(first.enrichmentComputedCount).toBe(1);
+
+    // 20 minutes later — the next GLOBAL_MARKET_SCAN tick, well inside the
+    // 60-minute freshness window, same real move.
+    const second = await runMarketScanner({
+      evaluatedAt: "2026-08-13T12:20:00.000Z",
+      repository,
+      fetchUniverse: async () => [NVDA],
+      fetchCheapPulse: async () => [
+        buildCheapPulseSnapshot({ changePercent: 9, observedAt: "2026-08-13T12:20:00.000Z" }),
+      ],
+      fetchEnrichment: enrichSpy,
+    });
+
+    expect(enrichSpy).toHaveBeenCalledTimes(1); // NOT called again
+    expect(second.enrichmentComputedCount).toBe(0);
+    expect(second.candidates[0].enrichment).toEqual(first.candidates[0].enrichment);
+    expect(second.enrichedCount).toBe(1); // still carries a real enrichment, just reused
+  });
+
+  it("9. Enrichment Freshness Gate — a rescan past 60 minutes re-fetches", async () => {
+    const repository = createInMemoryMarketScannerRepository();
+    const enrichSpy = vi.fn(async (pulses: CheapPulseSnapshot[]) => {
+      return new Map(
+        pulses.map((p) => [
+          p.symbol,
+          { momentumPercent: 5, momentumWindowTradingDays: 20, reasonCodes: [] },
+        ]),
+      );
+    });
+
+    await runMarketScanner({
+      evaluatedAt: SCANNER_FIXTURE_EVALUATED_AT,
+      repository,
+      fetchUniverse: async () => [NVDA],
+      fetchCheapPulse: async () => [buildCheapPulseSnapshot({ changePercent: 9 })],
+      fetchEnrichment: enrichSpy,
+    });
+
+    const later = await runMarketScanner({
+      evaluatedAt: "2026-08-13T13:05:00.000Z", // 65 minutes later
+      repository,
+      fetchUniverse: async () => [NVDA],
+      fetchCheapPulse: async () => [
+        buildCheapPulseSnapshot({ changePercent: 9, observedAt: "2026-08-13T13:05:00.000Z" }),
+      ],
+      fetchEnrichment: enrichSpy,
+    });
+
+    expect(enrichSpy).toHaveBeenCalledTimes(2);
+    expect(later.enrichmentComputedCount).toBe(1);
+  });
+
   it("7. degrades to a stateless, non-persisted run when previous state cannot load", async () => {
     const inner = createInMemoryMarketScannerRepository();
     const broken = {

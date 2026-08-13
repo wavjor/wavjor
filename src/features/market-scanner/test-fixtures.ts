@@ -34,6 +34,7 @@ export function buildGlobalCandidateState(
     cheapPulse: pulse,
     filter: { qualifies: true, reasonCodes: ["fixture"] },
     enrichment: { momentumPercent: 8, momentumWindowTradingDays: 20, reasonCodes: ["fixture"] },
+    enrichmentComputedAt: SCANNER_FIXTURE_EVALUATED_AT,
     isSimulated: false,
     firstDetectedAt: SCANNER_FIXTURE_EVALUATED_AT,
     lastObservedAt: SCANNER_FIXTURE_EVALUATED_AT,

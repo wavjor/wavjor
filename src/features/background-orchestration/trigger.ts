@@ -4,7 +4,9 @@ import { serverEnv } from "@/lib/env.server";
 import {
   runDueOrchestration,
   scheduleSharedCheapWatchFromTrackedUniverse,
+  scheduleGlobalMarketScan,
   type ScheduleSharedCheapWatchFromUniverseResult,
+  type ScheduleSharedCheapWatchResult,
 } from "@/features/background-orchestration/service";
 import type { OrchestrationRepository } from "@/features/background-orchestration/in-memory-repository";
 import type { OrchestrationStageExecutors } from "@/features/background-orchestration/runner";
@@ -99,6 +101,11 @@ export async function runOrchestrationTrigger(
       evaluatedAt?: string;
       repository?: OrchestrationRepository;
     }) => Promise<ScheduleSharedCheapWatchFromUniverseResult>;
+    /** Injectable for tests; defaults to the real global-scan scheduling call. */
+    scheduleGlobalScan?: (params: {
+      evaluatedAt?: string;
+      repository?: OrchestrationRepository;
+    }) => Promise<ScheduleSharedCheapWatchResult>;
   } = {},
 ): Promise<OrchestrationTriggerSummary> {
   const now = params.now ?? new Date().toISOString();
@@ -114,6 +121,21 @@ export async function runOrchestrationTrigger(
     await scheduleSharedWatch({ evaluatedAt: now, repository: params.repository });
   } catch (error) {
     console.error("[background-orchestration/trigger] shared watch scheduling failed", error);
+  }
+
+  // Ensure a Global Market Scan is queued (or already-bucketed) — a
+  // parallel, structurally independent activation from the shared watch
+  // above (own 20-minute idempotency bucket, own job type, own executor).
+  // A scheduling failure here is likewise swallowed: it must never block
+  // already-due SHARED_CHEAP_WATCH/USER_EVALUATION work from running this
+  // tick. Rollout gating (feature flag) is applied inside
+  // `scheduleGlobalMarketScan`'s caller chain once wired — see
+  // FINAL_V2_PRODUCTION_WIRING_REPORT.md.
+  try {
+    const scheduleGlobalScan = params.scheduleGlobalScan ?? scheduleGlobalMarketScan;
+    await scheduleGlobalScan({ evaluatedAt: now, repository: params.repository });
+  } catch (error) {
+    console.error("[background-orchestration/trigger] global market scan scheduling failed", error);
   }
 
   const result = await runDueOrchestration({

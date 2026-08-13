@@ -51,6 +51,9 @@ export type AcquireContextResult =
 export type FanoutExecutorResult =
   { ok: true; counts: Record<string, number> } | { ok: false; failure: OrchestrationFailure };
 
+export type GlobalMarketScanExecutorResult =
+  { ok: true; counts: Record<string, number> } | { ok: false; failure: OrchestrationFailure };
+
 export type HeavyStage =
   "INTELLIGENCE_FUSION" | "SIGNAL_EVALUATION" | "RADAR_EVALUATION" | "PERSIST_RESULTS";
 
@@ -90,6 +93,15 @@ export type OrchestrationStageExecutors = {
     job: OrchestrationJob;
     outcome: CheapWatchOutcome | null;
   }): Promise<UserPipelineResult>;
+  /**
+   * `GLOBAL_MARKET_SCAN` — runs the Global Market Scanner
+   * (features/market-scanner/service.ts). Deliberately NOT routed through
+   * `acquireContext`/`CHEAP_WATCH`: the scanner discovers and prices its
+   * own universe internally (it has no fixed per-job symbol list to
+   * acquire quotes for), so `executeOrchestrationJob` dispatches this job
+   * type through its own single-stage branch before Stage 1 even runs.
+   */
+  runGlobalMarketScan(job: OrchestrationJob): Promise<GlobalMarketScanExecutorResult>;
 };
 
 export type ExecuteJobResult = {
@@ -231,6 +243,32 @@ export async function executeOrchestrationJob(params: {
     }
     return run;
   };
+
+  // GLOBAL_MARKET_SCAN — a single-stage, shared-scope job that bypasses
+  // ACQUIRE_CONTEXT/CHEAP_WATCH/planStages entirely: it has no per-job
+  // symbol list to acquire quotes for (the scanner discovers its own
+  // universe), and its "change detection" is the scanner's own candidate
+  // filter, not the shared cheap-watch snapshot diff. Dispatched here,
+  // before Stage 1, so the SHARED_CHEAP_WATCH/USER_EVALUATION flow below is
+  // completely undisturbed by this job type's existence.
+  if (job.jobType === "GLOBAL_MARKET_SCAN") {
+    const scan = await callExecutor(() => executors.runGlobalMarketScan(job));
+    if (!scan.ok) {
+      results.set(
+        "GLOBAL_MARKET_SCAN",
+        stageResult("GLOBAL_MARKET_SCAN", "FAILED", scan.failure.reasonCode),
+      );
+      return { claimed: true, run: await finish("FAILED", scan.failure) };
+    }
+    results.set(
+      "GLOBAL_MARKET_SCAN",
+      stageResult("GLOBAL_MARKET_SCAN", "RAN", "scan:completed", {
+        counts: scan.counts,
+        providerStageCalled: true,
+      }),
+    );
+    return { claimed: true, run: await finish("SUCCEEDED", null) };
+  }
 
   // Stage 1 — ACQUIRE_CONTEXT (injected; the only stage that may reach a
   // provider, via the existing shared market-data caches).

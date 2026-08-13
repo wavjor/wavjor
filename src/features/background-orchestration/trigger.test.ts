@@ -12,12 +12,14 @@ vi.mock("@/lib/env.server", () => ({
 vi.mock("@/features/background-orchestration/service", () => ({
   runDueOrchestration: vi.fn(),
   scheduleSharedCheapWatchFromTrackedUniverse: vi.fn(),
+  scheduleGlobalMarketScan: vi.fn(),
 }));
 
 import { serverEnv } from "@/lib/env.server";
 import {
   runDueOrchestration,
   scheduleSharedCheapWatchFromTrackedUniverse,
+  scheduleGlobalMarketScan,
 } from "@/features/background-orchestration/service";
 import {
   extractOrchestrationSecret,
@@ -31,6 +33,7 @@ import type { OrchestrationStageExecutors } from "@/features/background-orchestr
 
 const mockedRunDueOrchestration = vi.mocked(runDueOrchestration);
 const mockedScheduleSharedWatch = vi.mocked(scheduleSharedCheapWatchFromTrackedUniverse);
+const mockedScheduleGlobalScan = vi.mocked(scheduleGlobalMarketScan);
 
 beforeEach(() => {
   serverEnv.ORCHESTRATION_INTERNAL_SECRET = "correct-internal-secret";
@@ -47,6 +50,12 @@ beforeEach(() => {
     enqueued: false,
     reason: "no-tracked-symbols",
     symbolCount: 0,
+  });
+  mockedScheduleGlobalScan.mockReset();
+  mockedScheduleGlobalScan.mockResolvedValue({
+    jobId: null,
+    enqueued: false,
+    reason: "invalid-schedule-input",
   });
 });
 
@@ -171,6 +180,36 @@ describe("runOrchestrationTrigger — Shared Cheap Watch activation", () => {
     expect(mockedRunDueOrchestration).toHaveBeenCalled();
   });
 
+  it("also asks for global-market-scan scheduling, independently of shared-watch scheduling", async () => {
+    mockedScheduleGlobalScan.mockResolvedValue({
+      jobId: "job-scan",
+      enqueued: true,
+      reason: "enqueued",
+    });
+
+    await runOrchestrationTrigger({ now: "2026-08-10T12:00:00.000Z" });
+
+    expect(mockedScheduleGlobalScan).toHaveBeenCalledWith({
+      evaluatedAt: "2026-08-10T12:00:00.000Z",
+      repository: undefined,
+    });
+  });
+
+  it("a global-market-scan scheduling failure never blocks processing of already-due work", async () => {
+    mockedScheduleGlobalScan.mockRejectedValue(new Error("scan scheduling exploded"));
+    mockedRunDueOrchestration.mockResolvedValue({
+      evaluatedAt: "2026-08-10T12:00:00.000Z",
+      dueJobs: 1,
+      results: [{ claimed: true, run: { status: "SUCCEEDED" } as never }],
+      warnings: [],
+    });
+
+    const summary = await runOrchestrationTrigger();
+
+    expect(summary).toEqual({ processed: 1, succeeded: 1, failed: 0, deferred: 0 });
+    expect(mockedRunDueOrchestration).toHaveBeenCalled();
+  });
+
   it("the response contract is unchanged by shared-watch activation — still exactly the compact 4 fields", async () => {
     mockedScheduleSharedWatch.mockResolvedValue({
       jobId: "job-x",
@@ -217,6 +256,7 @@ describe("runOrchestrationTrigger — concurrency safety (real claim semantics)"
       }),
       fanOutSharedChange: async () => ({ ok: true, counts: {} }),
       runUserPipeline: async () => ({ ok: true, stageCounts: {}, reusedUpstreamResult: false }),
+      runGlobalMarketScan: async () => ({ ok: true, counts: {} }),
     };
 
     const [first, second] = await Promise.all([

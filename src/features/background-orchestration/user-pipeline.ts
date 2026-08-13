@@ -14,6 +14,11 @@ import type {
   OrchestrationFailure,
   OrchestrationJob,
 } from "@/features/background-orchestration/types";
+import type { GlobalCandidateState } from "@/features/market-scanner/types";
+import {
+  DEFAULT_PERSONAL_RELEVANCE_PROFILE,
+  type PersonalRelevanceProfile,
+} from "@/features/personal-relevance/types";
 
 /**
  * Background User Pipeline Wiring — the real `USER_EVALUATION` executor
@@ -57,6 +62,44 @@ export type UserPipelineDependencies = {
   buildContext(input: IntelligenceFactsInput): Promise<WavjorIntelligenceContext>;
   runSignal(params: RunSignalEngineParams): Promise<SignalEngineRunResult>;
   runRadar(params: RunRadarEngineParams): Promise<RadarEngineRunResult>;
+  /**
+   * This user's stated risk profile / investment horizon
+   * (`personal-relevance/profile-service.ts`'s `loadPersonalRelevanceProfileForUser`,
+   * already hardened to never throw — a query failure, missing row, or
+   * unrecognized stored value all degrade to
+   * `DEFAULT_PERSONAL_RELEVANCE_PROFILE`). Still wrapped in an additional
+   * try/catch below: an injected test double or a future caller COULD
+   * throw, and a personalization input must never be able to fail the
+   * whole pipeline run. Absent → the same safe default.
+   */
+  loadPersonalProfile?(userId: string): Promise<PersonalRelevanceProfile>;
+  /**
+   * The Global Scanner's already-persisted candidate list — read ONCE per
+   * orchestration tick by the caller (`persistence.ts`'s
+   * `getBackgroundUserPipeline`), never re-fetched per user job. Passed
+   * straight through to `runRadar()`'s existing `discoveryCandidates`
+   * bridge parameter (Final Bridge Phase), which applies this user's own
+   * bounded eligibility (top-N shared + this user's held/watched symbols)
+   * internally — this module does no candidate selection of its own.
+   * Defaults to `[]` (never blocks a user's own portfolio/watchlist Radar
+   * run when the scanner has nothing, hasn't run yet, or failed to load).
+   */
+  discoveryCandidates?: GlobalCandidateState[];
+  /**
+   * Per-user staged-rollout gate for Global Scanner discovery fan-out
+   * (`market_intelligence_v2_discovery`) — structurally separate from
+   * whether the scanner itself ran (`global_market_scanner`, checked
+   * before the `GLOBAL_MARKET_SCAN` job is even scheduled — see
+   * `service.ts`). A `false` result withholds ONLY `discoveryCandidates`
+   * for this run; this user's own portfolio/watchlist Radar evaluation is
+   * completely unaffected. Absent → discovery candidates flow through
+   * unchanged (no gating requested by the caller — matches the historical/
+   * test-default behavior). The production binding
+   * (`persistence.ts`) always wires a real check, whose own default (no
+   * flag row yet) is `false` — never inserted automatically, so rollout
+   * stays at 0 users until an operator explicitly enables it.
+   */
+  isDiscoveryEnabledForUser?(userId: string): Promise<boolean>;
 };
 
 function fail(
@@ -172,6 +215,44 @@ export function createUserPipelineExecutor(deps: UserPipelineDependencies) {
       signalHistoryEvents: signalResult.historyEvents.length,
     };
 
+    // This user's stated risk profile / investment horizon — an additive
+    // personalization input, never allowed to fail the pipeline. Even
+    // though `loadPersonalProfile` (production: `loadPersonalRelevanceProfileForUser`)
+    // is itself hardened to never throw, this second try/catch is the
+    // pipeline's own compatibility-safe read: an injected dependency
+    // throwing here degrades to the honest default rather than failing
+    // RADAR_EVALUATION over a personalization-only input.
+    let personalProfile: PersonalRelevanceProfile = DEFAULT_PERSONAL_RELEVANCE_PROFILE;
+    if (deps.loadPersonalProfile) {
+      try {
+        personalProfile = await deps.loadPersonalProfile(userId);
+      } catch (error) {
+        console.error(
+          "[background-orchestration/user-pipeline] loadPersonalProfile threw — defaulting safely",
+          error,
+        );
+      }
+    }
+
+    // Per-user staged-rollout gate for discovery fan-out — withholds ONLY
+    // `discoveryCandidates`, never this user's own portfolio/watchlist
+    // Radar evaluation. Fails closed to "withheld" on any evaluation
+    // error, matching the underlying flag evaluator's own missing/failure
+    // default (never silently leaks fan-out on an error).
+    let discoveryCandidates = deps.discoveryCandidates ?? [];
+    if (discoveryCandidates.length > 0 && deps.isDiscoveryEnabledForUser) {
+      try {
+        const allowed = await deps.isDiscoveryEnabledForUser(userId);
+        if (!allowed) discoveryCandidates = [];
+      } catch (error) {
+        console.error(
+          "[background-orchestration/user-pipeline] isDiscoveryEnabledForUser threw — withholding discovery fan-out safely",
+          error,
+        );
+        discoveryCandidates = [];
+      }
+    }
+
     // Radar — evaluate + persist, consuming THIS run's Signal records as
     // read-only enrichment. Never triggers a Signal re-evaluation.
     let radarResult: RadarEngineRunResult;
@@ -183,6 +264,8 @@ export function createUserPipelineExecutor(deps: UserPipelineDependencies) {
         holdings: holdingsWeights,
         watchlistSymbols,
         evaluatedAt: deps.now,
+        discoveryCandidates,
+        personalProfile,
       });
     } catch {
       return fail(

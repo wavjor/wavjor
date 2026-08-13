@@ -13,6 +13,7 @@ import {
   getOrchestrationRepository,
   resolveBootstrapSymbolsForUser,
   resolveSharedWatchUniverseForProduction,
+  resolveGlobalScannerFlagForProduction,
 } from "@/features/background-orchestration/persistence";
 import type { BootstrapSymbolResolution } from "@/features/background-orchestration/user-context";
 import { isValidUserId } from "@/features/personal-intelligence/sessionless";
@@ -21,11 +22,13 @@ import {
   executeOrchestrationJob,
   type OrchestrationStageExecutors,
   type UserPipelineResult,
+  type GlobalMarketScanExecutorResult,
   type ExecuteJobResult,
 } from "@/features/background-orchestration/runner";
 import {
   buildSharedCheapWatchJob,
   buildUserBootstrapJob,
+  buildGlobalMarketScanJob,
   selectDueJobs,
   DEFAULT_DUE_JOB_LIMIT,
 } from "@/features/background-orchestration/scheduler-policy";
@@ -35,6 +38,7 @@ import type {
   CheapWatchOutcome,
   OrchestrationJob,
 } from "@/features/background-orchestration/types";
+import { runMarketScanner } from "@/features/market-scanner/service";
 
 /**
  * Background Orchestration V1 — the server-only transport surface future
@@ -158,6 +162,66 @@ export async function scheduleSharedCheapWatchFromTrackedUniverse(params: {
     repository: params.repository,
   });
   return { ...result, symbolCount: symbols.length };
+}
+
+/**
+ * Global Market Scanner activation (Final Production Wiring Phase) — the
+ * simplest of the three trigger paths: unlike `scheduleSharedCheapWatchFromTrackedUniverse`,
+ * there is no universe to resolve up front (the scanner discovers its own
+ * universe internally — `market-scanner/universe.ts`), so this is a direct
+ * `buildGlobalMarketScanJob()` + enqueue. `scheduleGlobalMarketScan`'s own
+ * idempotency key buckets every `JOB_BUCKET_MINUTES.GLOBAL_MARKET_SCAN` (20
+ * minutes) — calling this on every 5-minute trigger tick, exactly like the
+ * shared-watch activation, collapses to one real scan every 20-minute
+ * window for free, independent of `SHARED_CHEAP_WATCH`'s own 15-minute
+ * cadence.
+ *
+ * Staged rollout gate (Phase 10): gated by the `global_market_scanner`
+ * feature flag, checked ONCE per call (a purely global, non-per-user
+ * concern — the scanner either runs this tick or it doesn't; there is no
+ * per-cohort variant of "what the market did"). Stage 0 (flag off/missing,
+ * the honest default until an operator creates the row) never enqueues the
+ * job at all. Separate and structurally independent from
+ * `market_intelligence_v2_discovery` (Phase 11), which gates PER-USER
+ * discovery fan-out — the scanner computing global truth and a given user
+ * receiving it are two different decisions.
+ */
+export async function scheduleGlobalMarketScan(params: {
+  evaluatedAt?: string;
+  priority?: number;
+  repository?: OrchestrationRepository;
+  /** Injectable for tests; defaults to the real, service-role-backed `global_market_scanner` flag check. */
+  isScannerEnabled?: () => Promise<boolean>;
+}): Promise<ScheduleSharedCheapWatchResult> {
+  const evaluatedAt = params.evaluatedAt ?? new Date().toISOString();
+
+  const isScannerEnabled = params.isScannerEnabled ?? resolveGlobalScannerFlagForProduction;
+  let enabled: boolean;
+  try {
+    enabled = await isScannerEnabled();
+  } catch (error) {
+    console.error(
+      "[background-orchestration/service] global scanner flag check failed — defaulting to disabled",
+      error,
+    );
+    enabled = false;
+  }
+  if (!enabled) return { jobId: null, enqueued: false, reason: "feature-disabled" };
+
+  const job = buildGlobalMarketScanJob({ evaluatedAt, priority: params.priority });
+  if (!job) return { jobId: null, enqueued: false, reason: "invalid-schedule-input" };
+  try {
+    const repository = params.repository ?? (await getOrchestrationRepository());
+    const { enqueued } = await repository.enqueueJob(job);
+    return {
+      jobId: job.jobId,
+      enqueued,
+      reason: enqueued ? "enqueued" : "duplicate-idempotency-key",
+    };
+  } catch (error) {
+    console.error("[background-orchestration/service] global scan scheduling failed", error);
+    return { jobId: job.jobId, enqueued: false, reason: "repository-unavailable" };
+  }
 }
 
 export type ScheduleUserBootstrapResult = {
@@ -350,6 +414,40 @@ export function createProductionExecutors(options: {
         };
       }
       return userPipeline({ job, outcome });
+    },
+
+    async runGlobalMarketScan(): Promise<GlobalMarketScanExecutorResult> {
+      // `runMarketScanner()` resolves its own Supabase-backed repository
+      // internally (getMarketScannerRepository()) — no injection needed
+      // here, mirroring how `acquireContext` reuses the existing shared
+      // `getQuotes()` cache rather than taking its own client. A genuine
+      // throw here (universe/cheap-pulse/enrichment I/O failure — the only
+      // stages of `runMarketScanner` NOT already wrapped in its own
+      // fail-closed try/catch) is the ONLY thing that fails this job
+      // closed; an honestly-empty scan (zero qualifying candidates, or
+      // `persisted: false` from a degraded store) is still `ok: true` with
+      // truthful counts — it is not a failure to find nothing.
+      try {
+        const result = await runMarketScanner({ evaluatedAt: now });
+        return {
+          ok: true,
+          counts: {
+            universeSize: result.universeSize,
+            filteredCount: result.filteredCount,
+            enrichedCount: result.enrichedCount,
+            candidatesPersisted: result.persisted ? result.candidates.length : 0,
+          },
+        };
+      } catch (error) {
+        console.error(
+          "[background-orchestration/service] global market scan failed — fail closed",
+          error,
+        );
+        return {
+          ok: false,
+          failure: { classification: "RETRYABLE", reasonCode: "provider-unavailable:scanner" },
+        };
+      }
     },
   };
 }

@@ -32,13 +32,17 @@
 // ---------------------------------------------------------------------------
 
 /**
- * V1's two job types. `SHARED_CHEAP_WATCH` owns market-truth change
- * detection for a symbol set (no user attached); `USER_EVALUATION` owns the
- * per-user heavy pipeline (Intelligence/Fusion → Signal → Radar). The union
- * is deliberately closed — a new background concern is a new explicit type,
- * never a stringly-typed variant.
+ * `SHARED_CHEAP_WATCH` owns market-truth change detection for a symbol set
+ * (no user attached); `USER_EVALUATION` owns the per-user heavy pipeline
+ * (Intelligence/Fusion → Signal → Radar). `GLOBAL_MARKET_SCAN` (Final
+ * Production Wiring Phase) owns the Global Market Scanner
+ * (features/market-scanner/service.ts) — always shared-scope, no userId,
+ * no fixed symbol list (it discovers its own universe), and structurally
+ * separate from `SHARED_CHEAP_WATCH`'s fixed-symbol change detection. The
+ * union is deliberately closed — a new background concern is a new
+ * explicit type, never a stringly-typed variant.
  */
-export type OrchestrationJobType = "SHARED_CHEAP_WATCH" | "USER_EVALUATION";
+export type OrchestrationJobType = "SHARED_CHEAP_WATCH" | "USER_EVALUATION" | "GLOBAL_MARKET_SCAN";
 
 /**
  * WHY a `USER_EVALUATION` job exists — the minimum domain distinction the
@@ -104,7 +108,9 @@ export type OrchestrationStage =
   | "INTELLIGENCE_FUSION"
   | "SIGNAL_EVALUATION"
   | "RADAR_EVALUATION"
-  | "PERSIST_RESULTS";
+  | "PERSIST_RESULTS"
+  /** `GLOBAL_MARKET_SCAN`'s single stage — bypasses ACQUIRE_CONTEXT/CHEAP_WATCH entirely (see runner.ts). */
+  | "GLOBAL_MARKET_SCAN";
 
 export type OrchestrationStageStatus = "RAN" | "SKIPPED" | "FAILED";
 
