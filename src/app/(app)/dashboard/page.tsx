@@ -6,6 +6,8 @@ import { buildEnvironmentSignals, strongestEnvironmentSignal } from "@/lib/envir
 import { DashboardAmbient } from "@/components/dashboard/dashboard-ambient";
 import { DashboardHeader } from "@/components/dashboard/dashboard-header";
 import { PortfolioCommand } from "@/components/dashboard/portfolio-command";
+import { DailyBrief } from "@/components/dashboard/daily-brief";
+import { buildDailyBrief } from "@/components/dashboard/daily-brief-helpers";
 import { IntelligenceSurface } from "@/components/dashboard/intelligence-surface";
 import { buildWhatMattersFindings } from "@/components/dashboard/intelligence-surface-helpers";
 import { WavjorRadar } from "@/components/dashboard/wavjor-radar";
@@ -54,6 +56,11 @@ export default async function DashboardPage() {
     excludeFindingIds: new Set(whatMattersFindings.map((finding) => finding.id)),
   });
 
+  // Today's Brief — the Dashboard's synthesis layer, composed purely from
+  // the same `whatMattersFindings`/`backgroundIntelligence` every section
+  // below it already reads. Zero new fetches, zero new engine runs.
+  const dailyBrief = buildDailyBrief(whatMattersFindings, backgroundIntelligence);
+
   // Real environment signals still feed the greeting's subtitle (a real
   // "markets are trending X" sentence) even though the standalone "What
   // changed?" market-shifts section is no longer part of the locked
@@ -87,6 +94,10 @@ export default async function DashboardPage() {
           <div style={{ animationDelay: "100ms" }} className={REVEAL}>
             <PortfolioCommand monitoringStatus={backgroundIntelligence.monitoringStatus} />
           </div>
+        </div>
+
+        <div style={{ animationDelay: "140ms" }} className={REVEAL}>
+          <DailyBrief brief={dailyBrief} presentations={backgroundIntelligence.radarPresentations} />
         </div>
 
         <div style={{ animationDelay: "180ms" }} className={REVEAL}>
