@@ -1,9 +1,25 @@
+"use client";
+
+import { useState } from "react";
 import Link from "next/link";
 import { ArrowRight } from "lucide-react";
+import { Badge } from "@/components/ui/badge";
 import { cn } from "@/lib/utils";
+import { RadarIntelligenceDrawer } from "@/components/dashboard/radar-intelligence-drawer";
 import type { RadarCandidate } from "@/components/dashboard/wavjor-radar-helpers";
+import type { RadarIntelligencePresentation } from "@/features/background-intelligence/radar-intelligence-presentation";
 
-function RadarCard({ candidate, index }: { candidate: RadarCandidate; index: number }) {
+function RadarCard({
+  candidate,
+  presentation,
+  index,
+  onOpenDetail,
+}: {
+  candidate: RadarCandidate;
+  presentation: RadarIntelligencePresentation | null;
+  index: number;
+  onOpenDetail: (presentation: RadarIntelligencePresentation) => void;
+}) {
   const accentClass =
     candidate.source === "brain-opportunity" ? "text-opportunity" : "text-intelligence";
 
@@ -13,9 +29,18 @@ function RadarCard({ candidate, index }: { candidate: RadarCandidate; index: num
       className="group animate-in fade-in slide-in-from-bottom-1 border-border/50 hover:border-opportunity/25 hover:shadow-edge-opportunity relative flex h-full flex-col gap-3 rounded-2xl border bg-white/[0.02] p-5 duration-300 hover:-translate-y-0.5 hover:bg-white/[0.035]"
     >
       <div className="flex items-start justify-between gap-3">
-        <span className={cn("text-[11px] font-semibold tracking-[0.14em] uppercase", accentClass)}>
-          {candidate.symbol ?? "Market"}
-        </span>
+        <div className="flex flex-wrap items-center gap-1.5">
+          <span
+            className={cn("text-[11px] font-semibold tracking-[0.14em] uppercase", accentClass)}
+          >
+            {candidate.symbol ?? "Market"}
+          </span>
+          {candidate.thesisLabel && (
+            <Badge variant="signal" className="shrink-0">
+              {candidate.thesisLabel}
+            </Badge>
+          )}
+        </div>
         <span className="text-muted-foreground shrink-0 text-[10px] font-semibold tracking-wide uppercase">
           {candidate.significanceLabel}
         </span>
@@ -24,10 +49,8 @@ function RadarCard({ candidate, index }: { candidate: RadarCandidate; index: num
       <div className="flex flex-1 flex-col gap-1.5">
         <p className="text-foreground text-base leading-snug font-semibold">{candidate.headline}</p>
         <p className="text-muted-foreground text-sm leading-relaxed">{candidate.relevanceReason}</p>
-        {(candidate.thesisLabel || candidate.causeLabel) && (
-          <p className="text-muted-foreground/80 text-xs">
-            {[candidate.thesisLabel, candidate.causeLabel].filter(Boolean).join(" · ")}
-          </p>
+        {candidate.causeLabel && (
+          <p className="text-muted-foreground/80 text-xs">{candidate.causeLabel}</p>
         )}
         {candidate.riskMismatchLabel && (
           <p className="text-gold text-xs font-medium">{candidate.riskMismatchLabel}</p>
@@ -37,25 +60,78 @@ function RadarCard({ candidate, index }: { candidate: RadarCandidate; index: num
         )}
       </div>
 
-      {candidate.href ? (
-        <Link
-          href={candidate.href}
-          className={cn(
-            "group/cta mt-1 inline-flex items-center gap-1.5 text-sm font-semibold",
-            accentClass,
-          )}
-        >
-          {candidate.ctaLabel}
-          <ArrowRight
-            className="size-3.5 shrink-0 transition-transform duration-200 group-hover/cta:translate-x-1"
-            aria-hidden="true"
-          />
-        </Link>
-      ) : (
-        <span className="text-muted-foreground mt-1 text-sm font-semibold">
-          {candidate.ctaLabel}
-        </span>
+      {candidate.actionLabel && (
+        <div className="flex flex-col gap-0.5">
+          <span className="text-muted-foreground/70 text-[10px] font-semibold tracking-[0.14em] uppercase">
+            Wavjor suggests
+          </span>
+          <span className={cn("text-sm font-semibold", accentClass)}>{candidate.actionLabel}</span>
+        </div>
       )}
+
+      {presentation && (presentation.setupQuality || presentation.actionConfidence) && (
+        <div className="flex items-center gap-3 text-xs">
+          {presentation.setupQuality && (
+            <span className="text-muted-foreground">
+              Setup {presentation.setupQuality.score}/100
+            </span>
+          )}
+          {presentation.actionConfidence && (
+            <span className="text-muted-foreground">
+              Confidence {presentation.actionConfidence.score}/100
+            </span>
+          )}
+        </div>
+      )}
+
+      {presentation && presentation.watchNext.length > 0 && (
+        <p className="text-muted-foreground/70 text-xs">
+          Watching: {presentation.watchNext.join(" · ")}
+        </p>
+      )}
+
+      <div className="mt-1 flex flex-wrap items-center gap-x-4 gap-y-1">
+        {presentation ? (
+          <button
+            type="button"
+            onClick={() => onOpenDetail(presentation)}
+            className={cn(
+              "group/cta inline-flex items-center gap-1.5 text-sm font-semibold",
+              accentClass,
+            )}
+          >
+            Why Wavjor thinks this
+            <ArrowRight
+              className="size-3.5 shrink-0 transition-transform duration-200 group-hover/cta:translate-x-1"
+              aria-hidden="true"
+            />
+          </button>
+        ) : candidate.href ? (
+          <Link
+            href={candidate.href}
+            className={cn(
+              "group/cta inline-flex items-center gap-1.5 text-sm font-semibold",
+              accentClass,
+            )}
+          >
+            {candidate.ctaLabel}
+            <ArrowRight
+              className="size-3.5 shrink-0 transition-transform duration-200 group-hover/cta:translate-x-1"
+              aria-hidden="true"
+            />
+          </Link>
+        ) : (
+          <span className="text-muted-foreground text-sm font-semibold">{candidate.ctaLabel}</span>
+        )}
+        {presentation && candidate.href && (
+          <Link
+            href={candidate.href}
+            className="text-muted-foreground hover:text-foreground text-xs font-medium"
+          >
+            View asset
+          </Link>
+        )}
+      </div>
     </div>
   );
 }
@@ -66,21 +142,37 @@ const GRID_CLASS_FOR_TWO = "grid grid-cols-1 gap-5 sm:grid-cols-2";
  * "Wavjor Radar" — an exploratory "what's worth a closer look" surface,
  * deliberately distinct from "What Matters to You Today"'s risk/importance
  * framing (no risk color, no priority badge — a small significance label
- * and a restrained cyan/purple accent instead). Purely presentational:
- * `candidates` is already fully selected/capped/deduplicated by
- * `wavjor-radar-helpers.ts`'s `buildRadarCandidates()` before this
- * component ever sees it — server-computed once in `page.tsx` from the
- * SAME Background Intelligence + Brain results every other Dashboard
- * section already reads, so this component needs no client fetch and no
- * "use client" at all.
+ * and a restrained cyan/purple accent instead). `candidates` is already
+ * fully selected/capped/deduplicated by `wavjor-radar-helpers.ts`'s
+ * `buildRadarCandidates()` before this component ever sees it — server-
+ * computed once in `page.tsx` from the SAME Background Intelligence + Brain
+ * results every other Dashboard section already reads.
+ *
+ * Radar Intelligence Presentation V2 — a Client Component (only) for the
+ * "Why Wavjor thinks this" detail drawer, following the exact
+ * `IntelligenceSurface`/`IntelligenceSignalDrawer` pattern already
+ * established elsewhere on this Dashboard: `presentations` is looked up
+ * once per candidate at render time, zero client fetch, zero second engine
+ * run — the drawer only ever renders what `page.tsx` already computed
+ * server-side.
  */
 export function WavjorRadar({
   candidates,
+  presentations,
   className,
 }: {
   candidates: RadarCandidate[];
+  presentations: Record<string, RadarIntelligencePresentation>;
   className?: string;
 }) {
+  const [selected, setSelected] = useState<RadarIntelligencePresentation | null>(null);
+  const [drawerOpen, setDrawerOpen] = useState(false);
+
+  function handleOpenDetail(presentation: RadarIntelligencePresentation) {
+    setSelected(presentation);
+    setDrawerOpen(true);
+  }
+
   return (
     <section className={cn("flex flex-col gap-5", className)}>
       <div className="flex flex-col gap-1.5">
@@ -107,15 +199,38 @@ export function WavjorRadar({
         </div>
       ) : candidates.length === 1 ? (
         <div className="max-w-2xl">
-          <RadarCard candidate={candidates[0]} index={0} />
+          <RadarCard
+            candidate={candidates[0]}
+            presentation={
+              candidates[0].presentationId
+                ? (presentations[candidates[0].presentationId] ?? null)
+                : null
+            }
+            index={0}
+            onOpenDetail={handleOpenDetail}
+          />
         </div>
       ) : (
         <div className={GRID_CLASS_FOR_TWO}>
           {candidates.map((candidate, index) => (
-            <RadarCard key={candidate.id} candidate={candidate} index={index} />
+            <RadarCard
+              key={candidate.id}
+              candidate={candidate}
+              presentation={
+                candidate.presentationId ? (presentations[candidate.presentationId] ?? null) : null
+              }
+              index={index}
+              onOpenDetail={handleOpenDetail}
+            />
           ))}
         </div>
       )}
+
+      <RadarIntelligenceDrawer
+        presentation={selected}
+        open={drawerOpen}
+        onOpenChange={setDrawerOpen}
+      />
     </section>
   );
 }

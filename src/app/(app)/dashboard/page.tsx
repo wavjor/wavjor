@@ -97,17 +97,22 @@ export default async function DashboardPage() {
           <WhileYouWereAway
             items={backgroundIntelligence.whileYouWereAway}
             monitoringStatus={backgroundIntelligence.monitoringStatus}
+            presentations={backgroundIntelligence.radarPresentations}
           />
         </div>
 
         <div style={{ animationDelay: "260ms" }} className={REVEAL}>
-          <WavjorRadar candidates={radarCandidates} />
+          <WavjorRadar
+            candidates={radarCandidates}
+            presentations={backgroundIntelligence.radarPresentations}
+          />
         </div>
 
         <div style={{ animationDelay: "300ms" }} className={REVEAL}>
           <WavjorWatching
             backgroundItems={backgroundIntelligence.wavjorIsWatching}
             monitoringStatus={backgroundIntelligence.monitoringStatus}
+            presentations={backgroundIntelligence.radarPresentations}
           />
         </div>
       </div>

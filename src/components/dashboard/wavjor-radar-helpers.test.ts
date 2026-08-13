@@ -329,3 +329,25 @@ describe("buildRadarCandidates — Market Intelligence V2 Phase 11 badges", () =
     expect(candidate.riskMismatchLabel).toBeNull();
   });
 });
+
+describe("buildRadarCandidates — Radar Intelligence Presentation V2 presentationId", () => {
+  it("a radar-origin candidate's presentationId is the underlying item id (the radarPresentations lookup key)", () => {
+    const item = makeBackgroundItem({ id: "radar:asset_move:asset:NVDA:movement:5D" });
+    const [candidate] = buildRadarCandidates({
+      backgroundRadarItems: [item],
+      context: null,
+      excludeFindingIds: new Set(),
+    });
+    expect(candidate.presentationId).toBe("radar:asset_move:asset:NVDA:movement:5D");
+  });
+
+  it("a brain-opportunity candidate always has a null presentationId (no RadarSituationRecord to build one from)", () => {
+    const { entry, signal } = buildOpportunityEntry("AAPL");
+    const [candidate] = buildRadarCandidates({
+      backgroundRadarItems: [],
+      context: contextWithRanked([entry], [signal]),
+      excludeFindingIds: new Set(),
+    });
+    expect(candidate.presentationId).toBeNull();
+  });
+});

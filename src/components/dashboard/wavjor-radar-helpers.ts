@@ -68,6 +68,16 @@ export type RadarCandidate = {
   actionLabel: string | null;
   /** Set only when the situation is flagged `NOT_ALIGNED_WITH_YOUR_RISK_PROFILE` — the candidate itself is never hidden alongside it. */
   riskMismatchLabel: string | null;
+  /**
+   * Radar Intelligence Presentation V2 — the key into
+   * `BackgroundIntelligenceForDashboard.radarPresentations` for this
+   * candidate's full "why Wavjor thinks this" detail. `null` for every
+   * `brain-opportunity` candidate (no `RadarSituationRecord` lineage to
+   * build one from) and for a `radar`-origin candidate the caller didn't
+   * include in `radarPresentations` — the card falls back to a direct
+   * asset link in that case, never a broken drawer.
+   */
+  presentationId: string | null;
 };
 
 export const MAX_RADAR_ITEMS = 2;
@@ -124,6 +134,7 @@ function radarCandidateFromBackgroundItem(item: BackgroundIntelligenceItem): Rad
     actionLabel: item.decisionAction ? DECISION_ACTION_LABEL[item.decisionAction] : null,
     riskMismatchLabel:
       item.riskAlignment === "NOT_ALIGNED_WITH_YOUR_RISK_PROFILE" ? RISK_MISMATCH_LABEL : null,
+    presentationId: item.id,
   };
 }
 
@@ -163,6 +174,7 @@ function radarCandidateFromRankedFinding(entry: RankedFinding): RadarCandidate {
     causeLabel: null,
     actionLabel: null,
     riskMismatchLabel: null,
+    presentationId: null,
   };
 }
 
