@@ -1,4 +1,6 @@
 import "server-only";
+import type { SupabaseClient } from "@supabase/supabase-js";
+import type { Database } from "@/types/database.types";
 import { detectRadarTransitions } from "@/features/radar-notifications/detector";
 import type { RadarTransitionNotificationCandidate } from "@/features/radar-notifications/types";
 import type { RadarSituationRecord } from "@/features/radar-engine/types";
@@ -49,6 +51,36 @@ async function writeRadarNotification(
   // `ignoreDuplicates` returns no row for an already-existing key — an
   // empty result means the dedup gate did its job, not a write failure.
   return { created: (data?.length ?? 0) > 0 };
+}
+
+/**
+ * Final Production Wiring Phase — the sessionless background pipeline has
+ * no request-bound cookie/session, so the default `writeRadarNotification`
+ * above (which calls `createClient()`) cannot authenticate as the target
+ * user. This is the SAME upsert-ignore write, service-role client only —
+ * same dedup guarantee (`source_event_id`), never a parallel write path.
+ */
+export function createServiceRoleWriteRadarNotification(
+  adminClient: SupabaseClient<Database>,
+): WriteRadarNotification {
+  return async (userId, candidate) => {
+    const { data, error } = await adminClient
+      .from("notifications")
+      .upsert(
+        {
+          user_id: userId,
+          type: "system",
+          title: candidate.title,
+          message: candidate.message,
+          symbol: candidate.symbol,
+          source_event_id: candidate.sourceEventId,
+        },
+        { onConflict: "user_id,source_event_id", ignoreDuplicates: true },
+      )
+      .select("id");
+    if (error) throw new Error(`notifications upsert failed: ${error.message}`);
+    return { created: (data?.length ?? 0) > 0 };
+  };
 }
 
 export type NotifyRadarTransitionsParams = {

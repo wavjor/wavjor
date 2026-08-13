@@ -29,6 +29,10 @@ export const JOB_BUCKET_MINUTES: Record<OrchestrationJobType, number> = {
   SHARED_CHEAP_WATCH: 15,
   USER_EVALUATION: 60,
   GLOBAL_MARKET_SCAN: 20,
+  // 24 hours — a daily sweep, deliberately coarse: Outcome Evaluation reads
+  // trading-day closes, so re-running it every 5/20-minute tick would be
+  // pure waste (no new EOD data exists between runs).
+  OUTCOME_EVALUATION: 1440,
 };
 
 /** djb2 — tiny, stable, deterministic string hash (identity/dedup only, not security). */

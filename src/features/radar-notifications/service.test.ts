@@ -1,9 +1,14 @@
 import { describe, expect, it, vi } from "vitest";
-import { notifyRadarTransitions } from "@/features/radar-notifications/service";
+import {
+  notifyRadarTransitions,
+  createServiceRoleWriteRadarNotification,
+} from "@/features/radar-notifications/service";
 import {
   buildRadarSituationRecordFixture,
   buildThesisSnapshot,
 } from "@/features/thesis-lifecycle/test-fixtures";
+import type { SupabaseClient } from "@supabase/supabase-js";
+import type { Database } from "@/types/database.types";
 
 describe("radar-notifications/service — notifyRadarTransitions", () => {
   it("1. writes exactly one notification per detected candidate", async () => {
@@ -96,5 +101,61 @@ describe("radar-notifications/service — notifyRadarTransitions", () => {
 
     expect(result.candidateCount).toBe(2);
     expect(writeNotification).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe("radar-notifications/service — createServiceRoleWriteRadarNotification", () => {
+  function stubAdminClient(result: {
+    data: { id: string }[] | null;
+    error: { message: string } | null;
+  }): SupabaseClient<Database> {
+    const query = {
+      upsert: () => query,
+      select: async () => result,
+    };
+    return { from: () => query } as unknown as SupabaseClient<Database>;
+  }
+
+  it("1. a genuine new write reports created: true", async () => {
+    const client = stubAdminClient({ data: [{ id: "n1" }], error: null });
+    const write = createServiceRoleWriteRadarNotification(client);
+    const result = await write("user-1", {
+      sourceEventId: "radar-thesis:radar:1:CONFIRMING:2026-08-12T00:00:00.000Z",
+      radarSituationId: "radar:1",
+      symbol: "AAPL",
+      kind: "THESIS_STATE",
+      title: "AAPL setup update",
+      message: "AAPL: Early setup -> Confirming",
+    });
+    expect(result).toEqual({ created: true });
+  });
+
+  it("2. a dedup-gated duplicate (ignoreDuplicates returns no row) reports created: false, not an error", async () => {
+    const client = stubAdminClient({ data: [], error: null });
+    const write = createServiceRoleWriteRadarNotification(client);
+    const result = await write("user-1", {
+      sourceEventId: "radar-thesis:radar:1:CONFIRMING:2026-08-12T00:00:00.000Z",
+      radarSituationId: "radar:1",
+      symbol: "AAPL",
+      kind: "THESIS_STATE",
+      title: "AAPL setup update",
+      message: "AAPL: Early setup -> Confirming",
+    });
+    expect(result).toEqual({ created: false });
+  });
+
+  it("3. a genuine write error throws (never silently swallowed)", async () => {
+    const client = stubAdminClient({ data: null, error: { message: "constraint violation" } });
+    const write = createServiceRoleWriteRadarNotification(client);
+    await expect(
+      write("user-1", {
+        sourceEventId: "radar-thesis:radar:1:CONFIRMING:2026-08-12T00:00:00.000Z",
+        radarSituationId: "radar:1",
+        symbol: "AAPL",
+        kind: "THESIS_STATE",
+        title: "AAPL setup update",
+        message: "AAPL: Early setup -> Confirming",
+      }),
+    ).rejects.toThrow("constraint violation");
   });
 });

@@ -54,6 +54,9 @@ export type FanoutExecutorResult =
 export type GlobalMarketScanExecutorResult =
   { ok: true; counts: Record<string, number> } | { ok: false; failure: OrchestrationFailure };
 
+export type OutcomeEvaluationExecutorResult =
+  { ok: true; counts: Record<string, number> } | { ok: false; failure: OrchestrationFailure };
+
 export type HeavyStage =
   "INTELLIGENCE_FUSION" | "SIGNAL_EVALUATION" | "RADAR_EVALUATION" | "PERSIST_RESULTS";
 
@@ -102,6 +105,14 @@ export type OrchestrationStageExecutors = {
    * type through its own single-stage branch before Stage 1 even runs.
    */
   runGlobalMarketScan(job: OrchestrationJob): Promise<GlobalMarketScanExecutorResult>;
+  /**
+   * `OUTCOME_EVALUATION` — runs the daily Outcome Evaluation sweep
+   * (features/outcome-evaluation/service.ts) across every user's Radar
+   * situations. Same dispatch-bypass pattern as `runGlobalMarketScan`: no
+   * per-job symbol list, so `executeOrchestrationJob` dispatches this job
+   * type through its own single-stage branch before Stage 1 even runs.
+   */
+  runOutcomeEvaluation(job: OrchestrationJob): Promise<OutcomeEvaluationExecutorResult>;
 };
 
 export type ExecuteJobResult = {
@@ -264,6 +275,28 @@ export async function executeOrchestrationJob(params: {
       "GLOBAL_MARKET_SCAN",
       stageResult("GLOBAL_MARKET_SCAN", "RAN", "scan:completed", {
         counts: scan.counts,
+        providerStageCalled: true,
+      }),
+    );
+    return { claimed: true, run: await finish("SUCCEEDED", null) };
+  }
+
+  // OUTCOME_EVALUATION — same single-stage, shared-scope dispatch-bypass
+  // pattern as GLOBAL_MARKET_SCAN above: no per-job symbol list, no
+  // relationship to the shared cheap-watch snapshot diff.
+  if (job.jobType === "OUTCOME_EVALUATION") {
+    const evaluation = await callExecutor(() => executors.runOutcomeEvaluation(job));
+    if (!evaluation.ok) {
+      results.set(
+        "OUTCOME_EVALUATION",
+        stageResult("OUTCOME_EVALUATION", "FAILED", evaluation.failure.reasonCode),
+      );
+      return { claimed: true, run: await finish("FAILED", evaluation.failure) };
+    }
+    results.set(
+      "OUTCOME_EVALUATION",
+      stageResult("OUTCOME_EVALUATION", "RAN", "outcome-evaluation:completed", {
+        counts: evaluation.counts,
         providerStageCalled: true,
       }),
     );

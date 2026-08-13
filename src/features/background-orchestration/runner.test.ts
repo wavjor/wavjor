@@ -5,7 +5,10 @@ import {
 } from "@/features/background-orchestration/runner";
 import { createInMemoryOrchestrationRepository } from "@/features/background-orchestration/in-memory-repository";
 import { buildIdempotencyKey } from "@/features/background-orchestration/idempotency";
-import { buildGlobalMarketScanJob } from "@/features/background-orchestration/scheduler-policy";
+import {
+  buildGlobalMarketScanJob,
+  buildOutcomeEvaluationJob,
+} from "@/features/background-orchestration/scheduler-policy";
 import {
   buildEntry,
   buildSharedJob,
@@ -38,6 +41,7 @@ function executors(
     fanOutSharedChange: async () => ({ ok: true, counts: { usersAffected: 0, jobsEnqueued: 0 } }),
     runUserPipeline: async () => ({ ok: true, stageCounts: {}, reusedUpstreamResult: false }),
     runGlobalMarketScan: async () => ({ ok: true, counts: {} }),
+    runOutcomeEvaluation: async () => ({ ok: true, counts: {} }),
     ...overrides,
   };
 }
@@ -375,6 +379,81 @@ describe("orchestration runner — GLOBAL_MARKET_SCAN dispatch", () => {
       "CHEAP_WATCH",
       "USER_FANOUT",
     ]);
+  });
+});
+
+describe("orchestration runner — OUTCOME_EVALUATION dispatch", () => {
+  it("bypasses ACQUIRE_CONTEXT/CHEAP_WATCH entirely — a single OUTCOME_EVALUATION stage, RAN on success", async () => {
+    const repository = createInMemoryOrchestrationRepository();
+    const job = buildOutcomeEvaluationJob({ evaluatedAt: ORCH_FIXTURE_NOW });
+    if (!job) throw new Error("test: failed to build job");
+    await repository.enqueueJob(job);
+
+    let evaluationCalls = 0;
+    const { claimed, run } = await executeOrchestrationJob({
+      jobId: job.jobId,
+      repository,
+      executors: executors({
+        runOutcomeEvaluation: async () => {
+          evaluationCalls += 1;
+          return { ok: true, counts: { situationsEvaluated: 5, persisted: 5 } };
+        },
+      }),
+      workerId: "w1",
+      now: ORCH_FIXTURE_NOW,
+    });
+
+    expect(claimed).toBe(true);
+    expect(evaluationCalls).toBe(1);
+    expect(run?.status).toBe("SUCCEEDED");
+    expect(run?.stageResults.map((entry) => entry.stage)).toEqual(["OUTCOME_EVALUATION"]);
+    expect(run?.stageResults[0].status).toBe("RAN");
+    expect(run?.stageResults[0].counts).toEqual({ situationsEvaluated: 5, persisted: 5 });
+    expect((await repository.getJob(job.jobId))?.status).toBe("SUCCEEDED");
+  });
+
+  it("an evaluation failure fails the job honestly rather than skipping to success", async () => {
+    const repository = createInMemoryOrchestrationRepository();
+    const job = buildOutcomeEvaluationJob({ evaluatedAt: ORCH_FIXTURE_NOW });
+    if (!job) throw new Error("test: failed to build job");
+    await repository.enqueueJob(job);
+
+    const { run } = await executeOrchestrationJob({
+      jobId: job.jobId,
+      repository,
+      executors: executors({
+        runOutcomeEvaluation: async () => ({
+          ok: false,
+          failure: {
+            classification: "RETRYABLE",
+            reasonCode: "provider-unavailable:outcome-evaluation",
+          },
+        }),
+      }),
+      workerId: "w1",
+      now: ORCH_FIXTURE_NOW,
+    });
+
+    expect(run?.status).toBe("FAILED");
+    expect(run?.stageResults).toEqual([
+      expect.objectContaining({ stage: "OUTCOME_EVALUATION", status: "FAILED" }),
+    ]);
+    expect((await repository.getJob(job.jobId))?.status).toBe("PENDING");
+  });
+
+  it("does not interfere with GLOBAL_MARKET_SCAN or SHARED_CHEAP_WATCH/USER_EVALUATION dispatch", async () => {
+    const repository = createInMemoryOrchestrationRepository();
+    const scanJob = buildGlobalMarketScanJob({ evaluatedAt: ORCH_FIXTURE_NOW });
+    if (!scanJob) throw new Error("test: failed to build job");
+    await repository.enqueueJob(scanJob);
+    const { run } = await executeOrchestrationJob({
+      jobId: scanJob.jobId,
+      repository,
+      executors: executors(),
+      workerId: "w1",
+      now: ORCH_FIXTURE_NOW,
+    });
+    expect(run?.stageResults.map((entry) => entry.stage)).toEqual(["GLOBAL_MARKET_SCAN"]);
   });
 });
 

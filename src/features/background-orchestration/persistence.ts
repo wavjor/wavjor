@@ -29,6 +29,15 @@ import {
   GLOBAL_MARKET_SCANNER_FLAG_KEY,
   USER_DISCOVERY_ROLLOUT_FLAG_KEY,
 } from "@/features/feature-flags/keys";
+import { resolveOutcomeEvaluationInputsForProduction } from "@/features/background-orchestration/outcome-evaluation-source";
+import { createSupabaseOutcomeEvaluationRepository } from "@/features/outcome-evaluation/repository";
+import type { OutcomeEvaluationRepository } from "@/features/outcome-evaluation/in-memory-repository";
+import type { EvaluateSituationInput } from "@/features/outcome-evaluation/service";
+import {
+  notifyRadarTransitions,
+  createServiceRoleWriteRadarNotification,
+} from "@/features/radar-notifications/service";
+import { pairRadarTransitions } from "@/features/radar-notifications/pairing";
 
 /**
  * Server-only production wiring — mirrors the signal/radar `persistence.ts`
@@ -146,21 +155,64 @@ export async function getBackgroundUserPipeline(
   });
 
   return async (params) => {
-    const result = await runUserPipeline(params);
-    if (result.ok && params.job.userId) {
+    const userId = params.job.userId;
+
+    // Snapshot THIS user's situations exactly as persisted BEFORE this run
+    // touches them — the real "previous state" `notifyRadarTransitions`
+    // needs (see `radar-notifications/pairing.ts`'s own doc comment on why
+    // a real pre-run read, not an in-memory flag, is what makes first-tick
+    // deployment safe). Best-effort: a snapshot failure degrades to `[]`
+    // (every situation this run then pairs with `previous: null`, which
+    // `detectRadarTransitions` already treats as "nothing to notify" —
+    // never blocks the pipeline itself).
+    let previousSituations: Awaited<ReturnType<typeof radarRepository.listSituations>> = [];
+    if (userId) {
       try {
-        const items = await getAllBackgroundIntelligenceItemsForUser(params.job.userId, {
+        previousSituations = await radarRepository.listSituations(userId);
+      } catch (error) {
+        console.error(
+          "[background-orchestration/persistence] pre-run Radar snapshot failed — transitions this run will show no previous state",
+          error,
+        );
+      }
+    }
+
+    const result = await runUserPipeline(params);
+    if (result.ok && userId) {
+      try {
+        const items = await getAllBackgroundIntelligenceItemsForUser(userId, {
           signalRepository,
           radarRepository,
         });
         await materializeBackgroundIntelligenceNotifications({
           repository: notificationRepository,
-          userId: params.job.userId,
+          userId,
           items,
         });
       } catch (error) {
         console.error(
           "[background-orchestration/persistence] Background Intelligence notification materialization failed — best-effort, never fails the pipeline run",
+          error,
+        );
+      }
+
+      // Radar-specific thesis-transition/action-change notifications
+      // (`radar-notifications`) — a SEPARATE, more specific detection layer
+      // from the generic Background Intelligence materialization above;
+      // both write to the same `notifications` table via their own
+      // independent dedup keys, so running both is never a double-send of
+      // the same event. Best-effort, same discipline as above.
+      try {
+        const currentSituations = await radarRepository.listSituations(userId);
+        const transitions = pairRadarTransitions(previousSituations, currentSituations);
+        await notifyRadarTransitions({
+          userId,
+          transitions,
+          writeNotification: createServiceRoleWriteRadarNotification(adminClient),
+        });
+      } catch (error) {
+        console.error(
+          "[background-orchestration/persistence] Radar transition notification failed — best-effort, never fails the pipeline run",
           error,
         );
       }
@@ -181,4 +233,18 @@ export async function resolveBootstrapSymbolsForUser(
 export async function resolveSharedWatchUniverseForProduction(): Promise<string[]> {
   const adminClient = createAdminClient();
   return resolveSharedWatchUniverse(adminClient);
+}
+
+/** The daily `OUTCOME_EVALUATION` job's cross-user situation source — service-role, see `outcome-evaluation-source.ts`. */
+export async function resolveOutcomeEvaluationSituationsForProduction(): Promise<
+  EvaluateSituationInput[]
+> {
+  const adminClient = createAdminClient();
+  return resolveOutcomeEvaluationInputsForProduction(adminClient);
+}
+
+/** Service-role client for BOTH read and write, same rationale as every other repository construction in this file — no request-bound RLS client exists in a background worker. */
+export async function getOutcomeEvaluationRepositoryForProduction(): Promise<OutcomeEvaluationRepository> {
+  const adminClient = createAdminClient();
+  return createSupabaseOutcomeEvaluationRepository({ client: adminClient, adminClient });
 }

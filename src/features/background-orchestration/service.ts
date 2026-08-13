@@ -14,6 +14,8 @@ import {
   resolveBootstrapSymbolsForUser,
   resolveSharedWatchUniverseForProduction,
   resolveGlobalScannerFlagForProduction,
+  resolveOutcomeEvaluationSituationsForProduction,
+  getOutcomeEvaluationRepositoryForProduction,
 } from "@/features/background-orchestration/persistence";
 import type { BootstrapSymbolResolution } from "@/features/background-orchestration/user-context";
 import { isValidUserId } from "@/features/personal-intelligence/sessionless";
@@ -23,12 +25,14 @@ import {
   type OrchestrationStageExecutors,
   type UserPipelineResult,
   type GlobalMarketScanExecutorResult,
+  type OutcomeEvaluationExecutorResult,
   type ExecuteJobResult,
 } from "@/features/background-orchestration/runner";
 import {
   buildSharedCheapWatchJob,
   buildUserBootstrapJob,
   buildGlobalMarketScanJob,
+  buildOutcomeEvaluationJob,
   selectDueJobs,
   DEFAULT_DUE_JOB_LIMIT,
 } from "@/features/background-orchestration/scheduler-policy";
@@ -39,6 +43,10 @@ import type {
   OrchestrationJob,
 } from "@/features/background-orchestration/types";
 import { runMarketScanner } from "@/features/market-scanner/service";
+import {
+  runOutcomeEvaluation as runOutcomeEvaluationEngine,
+  type EvaluateSituationInput,
+} from "@/features/outcome-evaluation/service";
 
 /**
  * Background Orchestration V1 — the server-only transport surface future
@@ -224,6 +232,39 @@ export async function scheduleGlobalMarketScan(params: {
   }
 }
 
+/**
+ * Outcome Evaluation activation (Final Production Wiring Phase) — the
+ * fourth trigger path, structurally identical to `scheduleGlobalMarketScan`
+ * minus the feature-flag gate: Outcome Evaluation is read-only measurement
+ * over already-persisted facts (never mutates a threshold, never affects
+ * what a user sees), so it carries no rollout risk and is always on once
+ * wired. `scheduleOutcomeEvaluation`'s own idempotency key buckets every
+ * `JOB_BUCKET_MINUTES.OUTCOME_EVALUATION` (24 hours) — calling this on
+ * every 5-minute trigger tick, exactly like the other three paths,
+ * collapses to one real sweep per day for free.
+ */
+export async function scheduleOutcomeEvaluation(params: {
+  evaluatedAt?: string;
+  priority?: number;
+  repository?: OrchestrationRepository;
+}): Promise<ScheduleSharedCheapWatchResult> {
+  const evaluatedAt = params.evaluatedAt ?? new Date().toISOString();
+  const job = buildOutcomeEvaluationJob({ evaluatedAt, priority: params.priority });
+  if (!job) return { jobId: null, enqueued: false, reason: "invalid-schedule-input" };
+  try {
+    const repository = params.repository ?? (await getOrchestrationRepository());
+    const { enqueued } = await repository.enqueueJob(job);
+    return {
+      jobId: job.jobId,
+      enqueued,
+      reason: enqueued ? "enqueued" : "duplicate-idempotency-key",
+    };
+  } catch (error) {
+    console.error("[background-orchestration/service] outcome evaluation scheduling failed", error);
+    return { jobId: job.jobId, enqueued: false, reason: "repository-unavailable" };
+  }
+}
+
 export type ScheduleUserBootstrapResult = {
   jobId: string | null;
   scheduled: boolean;
@@ -337,9 +378,19 @@ export function createProductionExecutors(options: {
     job: OrchestrationJob;
     outcome: CheapWatchOutcome | null;
   }) => Promise<UserPipelineResult>;
+  /** Injectable for tests; defaults to the real, service-role-backed cross-user read (`outcome-evaluation-source.ts`). */
+  resolveOutcomeEvaluationSituations?: () => Promise<EvaluateSituationInput[]>;
+  /** Injectable for tests; defaults to the real, service-role-backed `outcome_evaluations` repository. */
+  resolveOutcomeEvaluationRepository?: () => Promise<
+    Awaited<ReturnType<typeof getOutcomeEvaluationRepositoryForProduction>>
+  >;
   now: string;
 }): OrchestrationStageExecutors {
   const { repository, affinityProvider, userPipeline, now } = options;
+  const resolveOutcomeEvaluationSituations =
+    options.resolveOutcomeEvaluationSituations ?? resolveOutcomeEvaluationSituationsForProduction;
+  const resolveOutcomeEvaluationRepository =
+    options.resolveOutcomeEvaluationRepository ?? getOutcomeEvaluationRepositoryForProduction;
 
   return {
     async acquireContext(job) {
@@ -446,6 +497,51 @@ export function createProductionExecutors(options: {
         return {
           ok: false,
           failure: { classification: "RETRYABLE", reasonCode: "provider-unavailable:scanner" },
+        };
+      }
+    },
+
+    async runOutcomeEvaluation(): Promise<OutcomeEvaluationExecutorResult> {
+      // A genuine throw while gathering situations (cross-user
+      // `radar_situations` read) or while the engine itself runs fails this
+      // job closed/retryable — never a fabricated "nothing to evaluate."
+      // `runOutcomeEvaluationEngine`'s OWN persistence stage already
+      // degrades to `persisted: false` + a warning on a write failure
+      // (never throws for that), so a `persisted: false` result here is
+      // still `ok: true` with an honest warning surfaced in counts, not a
+      // retryable failure — the measurement itself succeeded; only the
+      // durable write didn't.
+      try {
+        const situations = await resolveOutcomeEvaluationSituations();
+        if (situations.length === 0) {
+          return { ok: true, counts: { situationsEvaluated: 0, persisted: 0 } };
+        }
+        const outcomeRepository = await resolveOutcomeEvaluationRepository();
+        const result = await runOutcomeEvaluationEngine({
+          situations,
+          now,
+          repository: outcomeRepository,
+        });
+        return {
+          ok: true,
+          counts: {
+            situationsEvaluated: result.evaluations.length,
+            persisted: result.persisted ? result.evaluations.length : 0,
+            resolved: result.evaluations.filter((e) => e.status === "RESOLVED").length,
+            pending: result.evaluations.filter((e) => e.status === "PENDING").length,
+          },
+        };
+      } catch (error) {
+        console.error(
+          "[background-orchestration/service] outcome evaluation failed — fail closed",
+          error,
+        );
+        return {
+          ok: false,
+          failure: {
+            classification: "RETRYABLE",
+            reasonCode: "provider-unavailable:outcome-evaluation",
+          },
         };
       }
     },

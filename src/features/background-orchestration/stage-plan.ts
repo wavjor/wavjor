@@ -49,6 +49,8 @@ export const STAGE_ORDER_BY_JOB_TYPE: Record<OrchestrationJobType, Orchestration
   // planStages() entirely. Listed here only so orderStageResults() has a
   // canonical position for its one stage result.
   GLOBAL_MARKET_SCAN: ["GLOBAL_MARKET_SCAN"],
+  // Same single-stage dispatch-bypass pattern as GLOBAL_MARKET_SCAN.
+  OUTCOME_EVALUATION: ["OUTCOME_EVALUATION"],
 };
 
 const GATED_STAGES: ReadonlySet<OrchestrationStage> = new Set([

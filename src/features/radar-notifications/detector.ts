@@ -87,7 +87,16 @@ function detectActionChange(
   previous: RadarSituationRecord | null,
   current: RadarSituationRecord,
 ): RadarTransitionNotificationCandidate | null {
-  const previousAction = previous?.decisionGuidance?.action ?? null;
+  // Final Production Wiring Phase — first-run burst protection: unlike
+  // `detectThesisTransition` (whose `"NONE->X"` key is never in the
+  // allowlist, so a null previous already can't fire), a null previous
+  // ACTION here would otherwise read as "no action -> REVIEW_RISK", a real
+  // transition into an IMPORTANT_ACTIONS state — and incorrectly notify on
+  // this situation's very first evaluation, with no genuine prior state to
+  // compare against. Require a real previous record before ever detecting
+  // an action change at all.
+  if (!previous) return null;
+  const previousAction = previous.decisionGuidance?.action ?? null;
   const newAction = current.decisionGuidance?.action ?? null;
   if (!newAction || previousAction === newAction) return null;
   if (!IMPORTANT_ACTIONS.has(newAction)) return null;

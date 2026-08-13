@@ -5,6 +5,7 @@ import {
   runDueOrchestration,
   scheduleSharedCheapWatchFromTrackedUniverse,
   scheduleGlobalMarketScan,
+  scheduleOutcomeEvaluation,
   type ScheduleSharedCheapWatchFromUniverseResult,
   type ScheduleSharedCheapWatchResult,
 } from "@/features/background-orchestration/service";
@@ -106,6 +107,11 @@ export async function runOrchestrationTrigger(
       evaluatedAt?: string;
       repository?: OrchestrationRepository;
     }) => Promise<ScheduleSharedCheapWatchResult>;
+    /** Injectable for tests; defaults to the real outcome-evaluation scheduling call. */
+    scheduleOutcomeEval?: (params: {
+      evaluatedAt?: string;
+      repository?: OrchestrationRepository;
+    }) => Promise<ScheduleSharedCheapWatchResult>;
   } = {},
 ): Promise<OrchestrationTriggerSummary> {
   const now = params.now ?? new Date().toISOString();
@@ -136,6 +142,18 @@ export async function runOrchestrationTrigger(
     await scheduleGlobalScan({ evaluatedAt: now, repository: params.repository });
   } catch (error) {
     console.error("[background-orchestration/trigger] global market scan scheduling failed", error);
+  }
+
+  // Ensure the daily Outcome Evaluation sweep is queued (or already-
+  // bucketed) — its own 24-hour idempotency bucket means this only ever
+  // actually enqueues once per day, regardless of tick frequency. No
+  // feature-flag gate (see `scheduleOutcomeEvaluation`'s own doc comment):
+  // read-only measurement, always on once wired.
+  try {
+    const scheduleOutcomeEval = params.scheduleOutcomeEval ?? scheduleOutcomeEvaluation;
+    await scheduleOutcomeEval({ evaluatedAt: now, repository: params.repository });
+  } catch (error) {
+    console.error("[background-orchestration/trigger] outcome evaluation scheduling failed", error);
   }
 
   const result = await runDueOrchestration({

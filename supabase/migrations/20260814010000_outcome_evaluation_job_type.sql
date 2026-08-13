@@ -1,0 +1,17 @@
+-- Market Intelligence V2 Final Production Wiring Phase: adds the
+-- `OUTCOME_EVALUATION` orchestration job type so the existing pg_cron ->
+-- orchestration_jobs architecture can schedule the daily Outcome
+-- Evaluation sweep (features/outcome-evaluation/service.ts's
+-- runOutcomeEvaluation) as a normal, shared-scope, single-stage job on its
+-- own 24-hour cadence bucket — reusing the exact same claim/lease/retry/
+-- idempotency machinery as SHARED_CHEAP_WATCH / USER_EVALUATION /
+-- GLOBAL_MARKET_SCAN, never a second scheduler or a cron-level daily
+-- special case.
+--
+-- Additive only: a new enum value on an existing type, no column/table
+-- changes. Safe additive local migration — NOT applied to the shared/
+-- linked Supabase project as part of this phase; see
+-- FINAL_V2_PRODUCTION_WIRING_REPORT.md for the required migration-first
+-- deployment note (new code enqueuing an OUTCOME_EVALUATION job requires
+-- this value to exist first, same as 20260814000000's GLOBAL_MARKET_SCAN).
+alter type public.orchestration_job_type add value 'OUTCOME_EVALUATION';

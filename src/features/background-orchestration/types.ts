@@ -38,11 +38,17 @@
  * Production Wiring Phase) owns the Global Market Scanner
  * (features/market-scanner/service.ts) — always shared-scope, no userId,
  * no fixed symbol list (it discovers its own universe), and structurally
- * separate from `SHARED_CHEAP_WATCH`'s fixed-symbol change detection. The
- * union is deliberately closed — a new background concern is a new
- * explicit type, never a stringly-typed variant.
+ * separate from `SHARED_CHEAP_WATCH`'s fixed-symbol change detection.
+ * `OUTCOME_EVALUATION` (Final Production Wiring Phase) owns the daily
+ * Outcome Evaluation sweep (features/outcome-evaluation/service.ts) —
+ * likewise always shared-scope/no userId (it reads across every user's
+ * Radar situations in one bounded pass), on its own 24-hour cadence,
+ * structurally separate from every other job type's cadence. The union is
+ * deliberately closed — a new background concern is a new explicit type,
+ * never a stringly-typed variant.
  */
-export type OrchestrationJobType = "SHARED_CHEAP_WATCH" | "USER_EVALUATION" | "GLOBAL_MARKET_SCAN";
+export type OrchestrationJobType =
+  "SHARED_CHEAP_WATCH" | "USER_EVALUATION" | "GLOBAL_MARKET_SCAN" | "OUTCOME_EVALUATION";
 
 /**
  * WHY a `USER_EVALUATION` job exists — the minimum domain distinction the
@@ -110,7 +116,9 @@ export type OrchestrationStage =
   | "RADAR_EVALUATION"
   | "PERSIST_RESULTS"
   /** `GLOBAL_MARKET_SCAN`'s single stage — bypasses ACQUIRE_CONTEXT/CHEAP_WATCH entirely (see runner.ts). */
-  | "GLOBAL_MARKET_SCAN";
+  | "GLOBAL_MARKET_SCAN"
+  /** `OUTCOME_EVALUATION`'s single stage — same dispatch-bypass pattern as `GLOBAL_MARKET_SCAN` (see runner.ts). */
+  | "OUTCOME_EVALUATION";
 
 export type OrchestrationStageStatus = "RAN" | "SKIPPED" | "FAILED";
 

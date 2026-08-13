@@ -110,6 +110,34 @@ describe("radar-notifications/detector — detectRadarTransitions", () => {
     expect(candidates.some((c) => c.kind === "ACTION_CHANGE")).toBe(true);
   });
 
+  it("10. a brand-new situation (no previous record) whose FIRST evaluation already resolves to REVIEW_RISK does NOT notify — never synthesizes null -> REVIEW_RISK as a transition", () => {
+    const current = buildRadarSituationRecordFixture({
+      decisionGuidance: {
+        setupQuality: { score: 50, band: "HIGH_QUALITY", hardGateApplied: false, reasonCodes: [] },
+        actionConfidence: { score: 50, band: "MODERATE", reasonCodes: [] },
+        action: "REVIEW_RISK",
+        strongActionEligibility: "BLOCKED_RISK",
+        positionSizing: { status: "POSITION_SIZE_UNAVAILABLE", reasonCodes: [] },
+        reasonCodes: [],
+      },
+    });
+    expect(detectRadarTransitions(null, current)).toHaveLength(0);
+  });
+
+  it("11. a brand-new situation whose first evaluation resolves to REVIEW_POSITION also does NOT notify", () => {
+    const current = buildRadarSituationRecordFixture({
+      decisionGuidance: {
+        setupQuality: { score: 50, band: "HIGH_QUALITY", hardGateApplied: false, reasonCodes: [] },
+        actionConfidence: { score: 50, band: "MODERATE", reasonCodes: [] },
+        action: "REVIEW_POSITION",
+        strongActionEligibility: "BLOCKED_RISK",
+        positionSizing: { status: "POSITION_SIZE_UNAVAILABLE", reasonCodes: [] },
+        reasonCodes: [],
+      },
+    });
+    expect(detectRadarTransitions(null, current)).toHaveLength(0);
+  });
+
   it("9. sourceEventId is deterministic and unique per (situation, state, sinceAt)", () => {
     const previous = buildRadarSituationRecordFixture({
       thesis: buildThesisSnapshot({ state: "EARLY_SETUP" }),

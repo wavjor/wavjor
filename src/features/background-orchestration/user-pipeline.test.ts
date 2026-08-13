@@ -187,6 +187,7 @@ function pipelineExecutors(
     fanOutSharedChange: async () => ({ ok: true, counts: {} }),
     runUserPipeline: pipeline,
     runGlobalMarketScan: async () => ({ ok: true, counts: {} }),
+    runOutcomeEvaluation: async () => ({ ok: true, counts: {} }),
   };
 }
 
@@ -831,6 +832,7 @@ describe("user pipeline — mock/stale evidence stays fail-closed", () => {
         },
         runUserPipeline: async () => ({ ok: true, stageCounts: {}, reusedUpstreamResult: false }),
         runGlobalMarketScan: async () => ({ ok: true, counts: {} }),
+        runOutcomeEvaluation: async () => ({ ok: true, counts: {} }),
       },
       workerId: "w1",
       now: NOW,

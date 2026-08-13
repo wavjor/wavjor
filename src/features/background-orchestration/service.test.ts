@@ -18,6 +18,14 @@ vi.mock("@/features/background-orchestration/persistence", () => ({
   // dedicated feature-flag-gating tests below inject `isScannerEnabled`
   // explicitly and never rely on this default.
   resolveGlobalScannerFlagForProduction: vi.fn(async () => true),
+  // Defaults to empty so pre-existing tests that don't exercise
+  // runOutcomeEvaluation keep their original behavior; the dedicated
+  // outcome-evaluation tests below inject `resolveOutcomeEvaluationSituations`
+  // explicitly.
+  resolveOutcomeEvaluationSituationsForProduction: vi.fn(async () => []),
+  getOutcomeEvaluationRepositoryForProduction: vi.fn(async () => {
+    throw new Error("real outcome-evaluation persistence must not be reached from tests");
+  }),
 }));
 vi.mock("@/lib/market-data", () => ({
   getQuotes: vi.fn(async (symbols: string[]) => {
@@ -40,6 +48,10 @@ const mockRunMarketScanner = vi.fn();
 vi.mock("@/features/market-scanner/service", () => ({
   runMarketScanner: (...args: unknown[]) => mockRunMarketScanner(...args),
 }));
+const mockRunOutcomeEvaluationEngine = vi.fn();
+vi.mock("@/features/outcome-evaluation/service", () => ({
+  runOutcomeEvaluation: (...args: unknown[]) => mockRunOutcomeEvaluationEngine(...args),
+}));
 
 import {
   createProductionExecutors,
@@ -47,6 +59,7 @@ import {
   scheduleSharedCheapWatch,
   scheduleSharedCheapWatchFromTrackedUniverse,
   scheduleGlobalMarketScan,
+  scheduleOutcomeEvaluation,
 } from "@/features/background-orchestration/service";
 import { createInMemoryOrchestrationRepository } from "@/features/background-orchestration/in-memory-repository";
 import { createInMemoryAffinityProvider } from "@/features/background-orchestration/fanout";
@@ -380,5 +393,126 @@ describe("createProductionExecutors — runGlobalMarketScan", () => {
       jobId: "job:GLOBAL_MARKET_SCAN:shared:shared:x:b1",
     } as never);
     expect(result.ok).toBe(true);
+  });
+});
+
+describe("scheduleOutcomeEvaluation", () => {
+  it("enqueues a shared-scope OUTCOME_EVALUATION job with no symbols and no userId — no feature-flag gate", async () => {
+    const repository = createInMemoryOrchestrationRepository();
+    const result = await scheduleOutcomeEvaluation({ evaluatedAt: ORCH_FIXTURE_NOW, repository });
+    expect(result.enqueued).toBe(true);
+    const jobs = await repository.listJobs({ status: "PENDING" });
+    expect(jobs).toHaveLength(1);
+    expect(jobs[0]).toMatchObject({
+      jobType: "OUTCOME_EVALUATION",
+      scopeKind: "shared",
+      userId: null,
+      symbols: [],
+    });
+  });
+
+  it("dedupes within its OWN 24-hour bucket", async () => {
+    const repository = createInMemoryOrchestrationRepository();
+    const first = await scheduleOutcomeEvaluation({ evaluatedAt: ORCH_FIXTURE_NOW, repository });
+    const second = await scheduleOutcomeEvaluation({
+      evaluatedAt: "2026-08-10T20:00:00.000Z", // same day
+      repository,
+    });
+    expect(first.enqueued).toBe(true);
+    expect(second.enqueued).toBe(false);
+    expect(second.reason).toBe("duplicate-idempotency-key");
+
+    const third = await scheduleOutcomeEvaluation({
+      evaluatedAt: "2026-08-11T13:00:00.000Z", // next day
+      repository,
+    });
+    expect(third.enqueued).toBe(true);
+  });
+});
+
+describe("createProductionExecutors — runOutcomeEvaluation", () => {
+  beforeEach(() => {
+    mockRunOutcomeEvaluationEngine.mockReset();
+  });
+
+  it("gathers situations, runs the real engine, and reports honest counts", async () => {
+    mockRunOutcomeEvaluationEngine.mockResolvedValue({
+      evaluations: [{ status: "RESOLVED" }, { status: "PENDING" }, { status: "INSUFFICIENT_DATA" }],
+      persisted: true,
+      warnings: [],
+    });
+    const repository = createInMemoryOrchestrationRepository();
+    const affinityProvider = createInMemoryAffinityProvider(buildAffinities());
+    const situation = { radarSituationId: "radar:1", symbol: "AAPL" } as never;
+    const executors = createProductionExecutors({
+      repository,
+      affinityProvider,
+      now: ORCH_FIXTURE_NOW,
+      resolveOutcomeEvaluationSituations: async () => [situation],
+      resolveOutcomeEvaluationRepository: async () => ({}) as never,
+    });
+    const result = await executors.runOutcomeEvaluation({} as never);
+    expect(result.ok).toBe(true);
+    if (result.ok) {
+      expect(result.counts).toEqual({
+        situationsEvaluated: 3,
+        persisted: 3,
+        resolved: 1,
+        pending: 1,
+      });
+    }
+    expect(mockRunOutcomeEvaluationEngine).toHaveBeenCalledWith(
+      expect.objectContaining({ situations: [situation], now: ORCH_FIXTURE_NOW }),
+    );
+  });
+
+  it("zero situations to evaluate is an honest, cheap ok:true — never calls the engine at all", async () => {
+    const repository = createInMemoryOrchestrationRepository();
+    const affinityProvider = createInMemoryAffinityProvider(buildAffinities());
+    const executors = createProductionExecutors({
+      repository,
+      affinityProvider,
+      now: ORCH_FIXTURE_NOW,
+      resolveOutcomeEvaluationSituations: async () => [],
+    });
+    const result = await executors.runOutcomeEvaluation({} as never);
+    expect(result).toEqual({ ok: true, counts: { situationsEvaluated: 0, persisted: 0 } });
+    expect(mockRunOutcomeEvaluationEngine).not.toHaveBeenCalled();
+  });
+
+  it("fails closed (RETRYABLE) on a genuine situation-gathering throw", async () => {
+    const repository = createInMemoryOrchestrationRepository();
+    const affinityProvider = createInMemoryAffinityProvider(buildAffinities());
+    const executors = createProductionExecutors({
+      repository,
+      affinityProvider,
+      now: ORCH_FIXTURE_NOW,
+      resolveOutcomeEvaluationSituations: async () => {
+        throw new Error("radar_situations query failed");
+      },
+    });
+    const result = await executors.runOutcomeEvaluation({} as never);
+    expect(result.ok).toBe(false);
+    if (!result.ok) expect(result.failure.classification).toBe("RETRYABLE");
+  });
+
+  it("a non-persisted engine result (degraded store) is still ok:true — measurement succeeded even if the write didn't", async () => {
+    mockRunOutcomeEvaluationEngine.mockResolvedValue({
+      evaluations: [{ status: "PENDING" }],
+      persisted: false,
+      warnings: ["persistence-failed"],
+    });
+    const repository = createInMemoryOrchestrationRepository();
+    const affinityProvider = createInMemoryAffinityProvider(buildAffinities());
+    const executors = createProductionExecutors({
+      repository,
+      affinityProvider,
+      now: ORCH_FIXTURE_NOW,
+      resolveOutcomeEvaluationSituations: async () => [{ radarSituationId: "radar:1" } as never],
+      resolveOutcomeEvaluationRepository: async () => ({}) as never,
+    });
+    const result = await executors.runOutcomeEvaluation({} as never);
+    expect(result.ok).toBe(true);
+    if (result.ok) expect(result.counts.persisted).toBe(0);
   });
 });
