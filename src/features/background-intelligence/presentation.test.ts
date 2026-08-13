@@ -15,6 +15,58 @@ import {
   buildSignalRecordFixture,
 } from "@/features/background-intelligence/test-fixtures";
 
+describe("radarToBackgroundItem — Radar Intelligence Presentation V2 title fix", () => {
+  it("21. title is no longer the generic 'SYMBOL: positive development' wording", () => {
+    const item = radarToBackgroundItem(
+      buildRadarSituationRecordFixture({ primarySymbol: "AAPL", direction: "POSITIVE" }),
+    );
+    expect(item.title).not.toBe("AAPL: positive development");
+    expect(item.title).not.toMatch(/^AAPL: (positive|negative|notable) development$/);
+    expect(item.title.length).toBeGreaterThan(0);
+  });
+
+  it("22. a specific supporting driver produces a specific, evidence-derived title", () => {
+    const item = radarToBackgroundItem(
+      buildRadarSituationRecordFixture({
+        primarySymbol: "NVDA",
+        direction: "POSITIVE",
+        cause: {
+          classification: "LIKELY_DRIVER",
+          primaryDriver: null,
+          supportingDrivers: [
+            {
+              driverType: "MOMENTUM",
+              isCatalystLike: false,
+              evidenceRefId: "e1",
+              family: "market",
+              direction: "POSITIVE",
+              effectiveAt: BI_FIXTURE_TIME,
+              observedAt: BI_FIXTURE_TIME,
+              provenance: "LIVE",
+              isSimulated: false,
+              supportScore: 70,
+              timing: "EVENT_DURING_MOVE",
+              temporalFit: "STRONG",
+              reasonCode: "fixture",
+              headline: null,
+              sourceName: null,
+              sourceUrl: null,
+              rawMetricValue: null,
+              benchmarkSymbol: null,
+            },
+          ],
+          contradictingEvidence: [],
+          confidenceScore: 70,
+          temporalFit: "STRONG",
+          directionFit: "ALIGNED",
+          reasonCodes: ["fixture"],
+        },
+      }),
+    );
+    expect(item.title).toBe("NVDA momentum is improving.");
+  });
+});
+
 describe("classifyRadarAttention", () => {
   it("CRITICAL severity + OWNED relevance is CRITICAL", () => {
     const record = buildRadarSituationRecordFixture({

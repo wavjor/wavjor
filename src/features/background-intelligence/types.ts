@@ -5,6 +5,7 @@ import type { CauseClassification } from "@/features/cause-attribution/types";
 import type { ThesisState } from "@/features/thesis-lifecycle/types";
 import type { RelevanceClass, RiskAlignment } from "@/features/personal-relevance/types";
 import type { DecisionGuidanceAction, SetupQualityBand } from "@/features/decision-guidance/types";
+import type { RadarIntelligencePresentation } from "@/features/background-intelligence/radar-intelligence-presentation";
 
 /**
  * Background Intelligence UX — the ONE presentation model every Dashboard
@@ -223,6 +224,18 @@ export type BackgroundIntelligenceForDashboard = {
    * evidentiary/resolved/invalidated record never reaches this list).
    */
   radarHighlights: BackgroundIntelligenceItem[];
+  /**
+   * Radar Intelligence Presentation V2 — the full "why Wavjor thinks this"
+   * detail for every RADAR-origin item that appears in ANY of the three
+   * buckets above, keyed by `BackgroundIntelligenceItem.id`
+   * (`radarSituationId`). Computed once, purely from the same already-
+   * fetched `radar_situations` rows (`service.ts`'s `buildRadarIntelligencePresentation`)
+   * — never a second engine run, never a new provider/AI call. A `signal`-
+   * origin item, or a `radar`-origin item whose id isn't a key here,
+   * simply has no richer detail surface to open (the Dashboard falls back
+   * to the asset link in that case) — never a fabricated placeholder.
+   */
+  radarPresentations: Record<string, RadarIntelligencePresentation>;
   /** `false` only when NEITHER `signal_states` nor `radar_situations` has ever produced a row for this user — the honest "background hasn't evaluated you yet" signal, distinct from "evaluated and found nothing." */
   hasAnyBackgroundHistory: boolean;
   /**
@@ -244,6 +257,7 @@ export const EMPTY_BACKGROUND_INTELLIGENCE: BackgroundIntelligenceForDashboard =
   whileYouWereAway: [],
   wavjorIsWatching: [],
   radarHighlights: [],
+  radarPresentations: {},
   hasAnyBackgroundHistory: false,
   unavailable: false,
   monitoringStatus: NEVER_RUN_MONITORING_STATUS,
@@ -254,6 +268,7 @@ export const UNAVAILABLE_BACKGROUND_INTELLIGENCE: BackgroundIntelligenceForDashb
   whileYouWereAway: [],
   wavjorIsWatching: [],
   radarHighlights: [],
+  radarPresentations: {},
   hasAnyBackgroundHistory: false,
   unavailable: true,
   monitoringStatus: UNAVAILABLE_MONITORING_STATUS,

@@ -1,0 +1,599 @@
+import type { RadarFreshnessState, RadarSituationRecord } from "@/features/radar-engine/types";
+import type {
+  CauseClassification,
+  CauseDriver,
+  CauseDriverType,
+} from "@/features/cause-attribution/types";
+import type { ThesisState } from "@/features/thesis-lifecycle/types";
+import type { RelevanceClass, RiskAlignment } from "@/features/personal-relevance/types";
+import type {
+  ActionConfidenceBand,
+  DecisionGuidanceAction,
+  SetupQualityBand,
+} from "@/features/decision-guidance/types";
+import {
+  CAUSE_CLASSIFICATION_LABEL,
+  DECISION_ACTION_LABEL,
+  RISK_MISMATCH_LABEL,
+  THESIS_STATE_LABEL,
+} from "@/features/background-intelligence/labels";
+
+/**
+ * Radar Intelligence Presentation V2 — the ONE authoritative translation
+ * layer from a fully-decided `RadarSituationRecord` (Radar Engine + Cause
+ * Attribution + Thesis Lifecycle + Personal Relevance + Decision Guidance,
+ * all already computed and persisted) into plain-language UI content.
+ *
+ * Every field here is derived ONLY from already-decided, already-persisted
+ * fields — no market truth, no personal relevance, no decision logic is
+ * computed in this file. It is purely "translate the deterministic engines'
+ * own vocabulary into a sentence a normal user can read," following the
+ * exact discipline `presentation.ts`'s `THESIS_STATE_LABEL`/
+ * `CAUSE_CLASSIFICATION_LABEL`/`DECISION_ACTION_LABEL` already established —
+ * this module extends that translation to the full Radar Detail surface
+ * instead of stopping at single-enum labels.
+ *
+ * Every rendered sentence must be traceable to a real field on `record`;
+ * nothing here invents a cause, a price level, or a relationship the
+ * evidence doesn't establish. `CAUSE_UNKNOWN` / missing thesis / missing
+ * personal relevance are all valid, honestly-rendered states, never patched
+ * over with a fabricated fallback.
+ */
+
+// ---------------------------------------------------------------------------
+// Driver-type vocabulary — reused for whatHappened, watch/confirm/invalidate
+// ---------------------------------------------------------------------------
+
+/** A short, human noun phrase for what this driver type represents as ongoing market evidence. */
+const DRIVER_EVIDENCE_PHRASE: Record<CauseDriverType, string | null> = {
+  MOMENTUM: "momentum",
+  RELATIVE_STRENGTH: "relative strength",
+  SECTOR_MOVE: "sector context",
+  MARKET_MOVE: "broad market support",
+  VOLUME: "volume",
+  VOLATILITY: "volatility",
+  EARNINGS: "the earnings picture",
+  GUIDANCE: "company guidance",
+  REGULATORY: "the regulatory picture",
+  LEGAL: "the legal situation",
+  M_AND_A: "deal developments",
+  MACRO: "macro conditions",
+  COMPANY_EVENT_OTHER: "the underlying catalyst",
+  UNKNOWN: null,
+};
+
+/** "What would keep this going" phrasing, keyed by driver type. */
+const DRIVER_CONFIRMATION_PHRASE: Record<CauseDriverType, string | null> = {
+  MOMENTUM: "momentum continuation",
+  RELATIVE_STRENGTH: "relative-strength confirmation",
+  SECTOR_MOVE: "sector support",
+  MARKET_MOVE: "broad market support",
+  VOLUME: "volume confirmation",
+  VOLATILITY: "volatility stabilizing",
+  EARNINGS: "earnings follow-through",
+  GUIDANCE: "guidance follow-through",
+  REGULATORY: "regulatory clarity",
+  LEGAL: "legal resolution",
+  M_AND_A: "deal developments",
+  MACRO: "supportive macro conditions",
+  COMPANY_EVENT_OTHER: "catalyst follow-through",
+  UNKNOWN: null,
+};
+
+/** "What would break this" phrasing, keyed by driver type. */
+const DRIVER_INVALIDATION_PHRASE: Record<CauseDriverType, string | null> = {
+  MOMENTUM: "momentum reverses",
+  RELATIVE_STRENGTH: "relative strength deteriorates",
+  SECTOR_MOVE: "sector support breaks down",
+  MARKET_MOVE: "broad market support breaks down",
+  VOLUME: "volume support fades",
+  VOLATILITY: "volatility spikes against the setup",
+  EARNINGS: "the earnings picture turns",
+  GUIDANCE: "guidance is walked back",
+  REGULATORY: "the regulatory picture turns unfavorable",
+  LEGAL: "the legal situation turns unfavorable",
+  M_AND_A: "the deal falls through",
+  MACRO: "macro conditions turn unfavorable",
+  COMPANY_EVENT_OTHER: "the catalyst is contradicted by new evidence",
+  UNKNOWN: null,
+};
+
+function distinctDriverPhrases(
+  drivers: CauseDriver[],
+  phraseMap: Record<CauseDriverType, string | null>,
+): string[] {
+  const seen = new Set<string>();
+  const phrases: string[] = [];
+  for (const driver of drivers) {
+    const phrase = phraseMap[driver.driverType];
+    if (phrase && !seen.has(phrase)) {
+      seen.add(phrase);
+      phrases.push(phrase);
+    }
+  }
+  return phrases;
+}
+
+function joinWithAnd(items: string[]): string {
+  if (items.length === 0) return "";
+  if (items.length === 1) return items[0];
+  if (items.length === 2) return `${items[0]} and ${items[1]}`;
+  return `${items.slice(0, -1).join(", ")}, and ${items[items.length - 1]}`;
+}
+
+// ---------------------------------------------------------------------------
+// WHAT HAPPENED — observable facts only, never a fabricated cause
+// ---------------------------------------------------------------------------
+
+const DIRECTION_VERB: Record<string, string | null> = {
+  POSITIVE: "improving",
+  NEGATIVE: "weakening",
+  MIXED: "mixed",
+  UNKNOWN: null,
+};
+
+function isForwardThesisTransition(previous: ThesisState, next: ThesisState): boolean {
+  const order: ThesisState[] = ["EARLY_SETUP", "CONFIRMING", "CONFIRMED"];
+  return (
+    order.includes(previous) &&
+    order.includes(next) &&
+    order.indexOf(next) > order.indexOf(previous)
+  );
+}
+
+function isWeakeningThesisTransition(previous: ThesisState, next: ThesisState): boolean {
+  return next === "WEAKENING" || (next === "INVALIDATED" && previous !== "WEAKENING");
+}
+
+export function buildRadarWhatHappened(record: RadarSituationRecord): string {
+  const subject = record.primarySymbol ?? record.affectedAssets[0] ?? "The market";
+  const thesis = record.thesis ?? null;
+  const supportingDrivers = record.cause?.supportingDrivers ?? [];
+  const evidencePhrases = distinctDriverPhrases(supportingDrivers, DRIVER_EVIDENCE_PHRASE).slice(
+    0,
+    2,
+  );
+
+  // Honest thesis-transition wording always takes priority — it's the most
+  // specific, most truthful statement available when a real prior state
+  // exists (`thesis.previousState`, never fabricated — see
+  // `ThesisSnapshot.previousState`'s own doc comment).
+  if (thesis?.previousState && thesis.previousState !== thesis.state) {
+    if (thesis.state === "INVALIDATED") {
+      return `The evidence supporting ${subject}'s setup no longer meets Wavjor's requirements.`;
+    }
+    if (thesis.state === "RESOLVED") {
+      return `${subject}'s setup has resolved — Wavjor is no longer actively tracking it as a live setup.`;
+    }
+    if (isForwardThesisTransition(thesis.previousState, thesis.state)) {
+      return `${subject} moved from ${THESIS_STATE_LABEL[thesis.previousState]} to ${THESIS_STATE_LABEL[thesis.state]} as supporting market evidence strengthened.`;
+    }
+    if (isWeakeningThesisTransition(thesis.previousState, thesis.state)) {
+      const supportClause =
+        evidencePhrases.length > 0 ? `'s supporting ${joinWithAnd(evidencePhrases)}` : "'s setup";
+      return `${subject}${supportClause} weakened, reducing support for the current thesis.`;
+    }
+  }
+
+  const directionVerb = DIRECTION_VERB[record.direction];
+  if (evidencePhrases.length > 0 && directionVerb) {
+    const verb = evidencePhrases.length > 1 ? "are" : "is";
+    const sectorSupported = supportingDrivers.some((d) => d.driverType === "SECTOR_MOVE");
+    const sectorClause =
+      sectorSupported && !evidencePhrases.includes("sector context")
+        ? " while sector context remains supportive"
+        : "";
+    return `${subject} ${joinWithAnd(evidencePhrases)} ${verb} ${directionVerb}${sectorClause}.`;
+  }
+
+  if (record.evidenceQuality.liveSupportingCount === 0) {
+    return "Wavjor detected a meaningful change, but the available evidence is not strong enough to explain it yet.";
+  }
+
+  if (record.summaryFacts.length > 0) {
+    return `${subject} moved and Wavjor is tracking the situation as it develops.`;
+  }
+
+  return `Wavjor detected a change in ${subject}.`;
+}
+
+// ---------------------------------------------------------------------------
+// WHY ON RADAR
+// ---------------------------------------------------------------------------
+
+/** Held positions at/above this real portfolio weight are framed as materially affecting the portfolio, not just "worth a look." */
+const MATERIAL_WEIGHT_THRESHOLD_PERCENT = 15;
+
+export function buildWhyOnRadar(record: RadarSituationRecord): string {
+  const thesis = record.thesis ?? null;
+  const relevance = record.personalRelevance ?? null;
+
+  if (thesis?.previousState && thesis.previousState !== thesis.state) {
+    if (isWeakeningThesisTransition(thesis.previousState, thesis.state)) {
+      return thesis.previousState === "CONFIRMED"
+        ? "A previously confirmed thesis is losing supporting evidence."
+        : "This setup is losing the evidence that first put it on Radar.";
+    }
+    if (isForwardThesisTransition(thesis.previousState, thesis.state)) {
+      return "Supporting evidence has strengthened enough for Wavjor to raise its confidence.";
+    }
+  }
+
+  if (relevance?.isHeld && relevance.portfolioWeightPercent >= MATERIAL_WEIGHT_THRESHOLD_PERCENT) {
+    return "This position is moving enough to materially affect your portfolio.";
+  }
+
+  if (relevance?.relevanceClass === "BROADER_OPPORTUNITY") {
+    return "A globally-ranked setup has become strong enough for active monitoring.";
+  }
+
+  if (record.evidenceQuality.familyCount >= 2) {
+    return "Multiple independent market signals are strengthening together.";
+  }
+
+  if (relevance?.isHeld || relevance?.isWatchlisted) {
+    return "Something changed in a position you hold or follow.";
+  }
+
+  return "Wavjor detected a change worth tracking.";
+}
+
+// ---------------------------------------------------------------------------
+// CAUSE
+// ---------------------------------------------------------------------------
+
+export type CausePresentation = {
+  classification: CauseClassification;
+  label: string;
+  summary: string;
+  confidenceScore: number | null;
+  canonicalTitle: string | null;
+  source: string | null;
+  publishedAt: string | null;
+};
+
+function buildCauseSummary(record: RadarSituationRecord): string {
+  const cause = record.cause;
+  if (!cause) return "Wavjor has not yet evaluated a cause for this situation.";
+
+  const primary = cause.primaryDriver;
+  const evidencePhrases = distinctDriverPhrases(cause.supportingDrivers, DRIVER_EVIDENCE_PHRASE);
+  const subject = record.primarySymbol ?? "This situation";
+
+  if (cause.classification === "CAUSE_UNKNOWN") {
+    const directionVerb = DIRECTION_VERB[record.direction];
+    if (evidencePhrases.length > 0 && directionVerb) {
+      return `Wavjor sees ${joinWithAnd(evidencePhrases)} ${directionVerb}, but has not found trustworthy evidence linking the move to a specific catalyst.`;
+    }
+    return "Wavjor has not found trustworthy evidence linking this move to a specific catalyst.";
+  }
+
+  if (primary?.headline) {
+    return primary.headline;
+  }
+
+  if (primary && evidencePhrases.length > 0) {
+    return `${subject}'s ${joinWithAnd(evidencePhrases)} ${evidencePhrases.length > 1 ? "support" : "supports"} this move.`;
+  }
+
+  if (cause.classification === "CONTRIBUTING_FACTORS" && evidencePhrases.length > 0) {
+    return `Multiple contributing factors — ${joinWithAnd(evidencePhrases)} — support this move, though none independently confirms a single cause.`;
+  }
+
+  return "Wavjor identified supporting evidence for this move without a single dominant driver.";
+}
+
+export function buildCausePresentation(record: RadarSituationRecord): CausePresentation | null {
+  const cause = record.cause;
+  if (!cause) return null;
+  const primary = cause.primaryDriver;
+  return {
+    classification: cause.classification,
+    label: CAUSE_CLASSIFICATION_LABEL[cause.classification],
+    summary: buildCauseSummary(record),
+    confidenceScore: cause.classification === "CAUSE_UNKNOWN" ? null : cause.confidenceScore,
+    canonicalTitle: primary?.headline ?? null,
+    source: primary?.sourceName ?? null,
+    publishedAt: primary?.effectiveAt ?? null,
+  };
+}
+
+// ---------------------------------------------------------------------------
+// PERSONAL RELEVANCE
+// ---------------------------------------------------------------------------
+
+export const RELEVANCE_CLASS_LABEL: Record<RelevanceClass, string> = {
+  DIRECTLY_AFFECTS_YOU: "Directly affects you",
+  RELEVANT_TO_YOU: "Relevant to you",
+  BROADER_OPPORTUNITY: "Broader opportunity",
+  MARKET_WIDE: "Market-wide",
+};
+
+export type PersonalRelevancePresentation = {
+  relevanceClass: RelevanceClass;
+  label: string;
+  explanation: string;
+  riskAlignment: RiskAlignment;
+  riskAlignmentLabel: string | null;
+};
+
+function buildRelevanceExplanation(record: RadarSituationRecord): string {
+  const relevance = record.personalRelevance;
+  const symbol = record.primarySymbol ?? "this asset";
+  if (!relevance) return "Wavjor has not yet evaluated how this relates to you.";
+
+  switch (relevance.relevanceClass) {
+    case "DIRECTLY_AFFECTS_YOU":
+      return relevance.portfolioWeightPercent > 0
+        ? `You own ${symbol} and it represents ${relevance.portfolioWeightPercent.toFixed(1)}% of your portfolio.`
+        : `You currently hold ${symbol}.`;
+    case "RELEVANT_TO_YOU":
+      return `${symbol} is on your watchlist.`;
+    case "BROADER_OPPORTUNITY":
+      return `You don't currently own or watch ${symbol}. Wavjor detected it as a broader market opportunity.`;
+    case "MARKET_WIDE":
+      return "This is a broader market development rather than a position-specific event.";
+  }
+}
+
+export function buildPersonalRelevancePresentation(
+  record: RadarSituationRecord,
+): PersonalRelevancePresentation | null {
+  const relevance = record.personalRelevance;
+  if (!relevance) return null;
+  return {
+    relevanceClass: relevance.relevanceClass,
+    label: RELEVANCE_CLASS_LABEL[relevance.relevanceClass],
+    explanation: buildRelevanceExplanation(record),
+    riskAlignment: relevance.riskAlignment,
+    riskAlignmentLabel:
+      relevance.riskAlignment === "NOT_ALIGNED_WITH_YOUR_RISK_PROFILE" ? RISK_MISMATCH_LABEL : null,
+  };
+}
+
+// ---------------------------------------------------------------------------
+// DECISION GUIDANCE
+// ---------------------------------------------------------------------------
+
+export const SETUP_QUALITY_BAND_LABEL: Record<SetupQualityBand, string> = {
+  IGNORE: "Not a real setup",
+  WATCHING: "Early watch",
+  EARLY_SETUP: "Early setup",
+  HIGH_QUALITY: "High quality",
+  EXCEPTIONAL: "Exceptional",
+};
+
+export const ACTION_CONFIDENCE_BAND_LABEL: Record<ActionConfidenceBand, string> = {
+  LOW: "Low",
+  MODERATE: "Moderate",
+  HIGH: "High",
+};
+
+export type DecisionGuidancePresentation = {
+  action: DecisionGuidanceAction;
+  label: string;
+  explanation: string;
+};
+
+function buildDecisionExplanation(record: RadarSituationRecord): string {
+  const guidance = record.decisionGuidance;
+  if (!guidance) return "Wavjor has not yet evaluated guidance for this situation.";
+  const relevance = record.personalRelevance;
+  const heldWithWeight = Boolean(
+    relevance?.isHeld && relevance.portfolioWeightPercent >= MATERIAL_WEIGHT_THRESHOLD_PERCENT,
+  );
+
+  switch (guidance.action) {
+    case "NO_ACTION":
+      return "Wavjor doesn't see enough here to warrant action right now.";
+    case "MONITOR":
+      return "Wavjor will keep watching for further confirmation.";
+    case "INVESTIGATE":
+      return "This looks worth a closer look, though it isn't yet a confirmed setup.";
+    case "WAIT_FOR_CONFIRMATION":
+      return "The setup is strengthening, but the thesis has not yet reached confirmation.";
+    case "REVIEW_POSITION":
+      return "Supporting evidence for this position has weakened — worth reviewing.";
+    case "REVIEW_RISK":
+      return heldWithWeight
+        ? "Market evidence remains constructive, but your current exposure makes additional risk the more important issue."
+        : "Your exposure here is worth reviewing against your risk profile.";
+  }
+}
+
+export function buildDecisionGuidancePresentation(
+  record: RadarSituationRecord,
+): DecisionGuidancePresentation | null {
+  const guidance = record.decisionGuidance;
+  if (!guidance) return null;
+  return {
+    action: guidance.action,
+    label: DECISION_ACTION_LABEL[guidance.action],
+    explanation: buildDecisionExplanation(record),
+  };
+}
+
+// ---------------------------------------------------------------------------
+// WATCH / CONFIRM / INVALIDATE
+// ---------------------------------------------------------------------------
+
+const FALLBACK_CONFIRMATION = "additional supporting evidence appears";
+const FALLBACK_INVALIDATION = "a material contradiction emerges in the evidence";
+
+export function buildConfirmationConditions(record: RadarSituationRecord): string[] {
+  const drivers = record.cause?.supportingDrivers ?? [];
+  const phrases = distinctDriverPhrases(drivers, DRIVER_CONFIRMATION_PHRASE);
+  const conditions = phrases.length > 0 ? [...phrases] : [FALLBACK_CONFIRMATION];
+  if (record.evidenceQuality.familyCount < 2) conditions.push("evidence coverage improves");
+  return conditions;
+}
+
+export function buildInvalidationConditions(record: RadarSituationRecord): string[] {
+  const drivers = record.cause?.supportingDrivers ?? [];
+  const phrases = distinctDriverPhrases(drivers, DRIVER_INVALIDATION_PHRASE);
+  return phrases.length > 0 ? phrases : [FALLBACK_INVALIDATION];
+}
+
+export function buildWatchNext(record: RadarSituationRecord): string[] {
+  const drivers = record.cause?.supportingDrivers ?? [];
+  const phrases = distinctDriverPhrases(drivers, DRIVER_CONFIRMATION_PHRASE);
+  return (phrases.length > 0 ? phrases : [FALLBACK_CONFIRMATION]).slice(0, 3);
+}
+
+// ---------------------------------------------------------------------------
+// EVIDENCE + CONTRADICTIONS
+// ---------------------------------------------------------------------------
+
+export type EvidenceSummaryItem = {
+  label: string;
+  detail: string;
+};
+
+const DRIVER_TYPE_LABEL: Record<CauseDriverType, string> = {
+  MOMENTUM: "Momentum",
+  RELATIVE_STRENGTH: "Relative strength",
+  SECTOR_MOVE: "Sector move",
+  MARKET_MOVE: "Broad market",
+  VOLUME: "Volume",
+  VOLATILITY: "Volatility",
+  EARNINGS: "Earnings",
+  GUIDANCE: "Guidance",
+  REGULATORY: "Regulatory",
+  LEGAL: "Legal",
+  M_AND_A: "M&A",
+  MACRO: "Macro",
+  COMPANY_EVENT_OTHER: "Company event",
+  UNKNOWN: "Evidence",
+};
+
+export function buildEvidenceSummary(record: RadarSituationRecord): EvidenceSummaryItem[] {
+  const drivers = [
+    ...(record.cause?.primaryDriver ? [record.cause.primaryDriver] : []),
+    ...(record.cause?.supportingDrivers ?? []),
+  ];
+  const seen = new Set<string>();
+  const items: EvidenceSummaryItem[] = [];
+  for (const driver of drivers) {
+    if (seen.has(driver.evidenceRefId)) continue;
+    seen.add(driver.evidenceRefId);
+    const label = DRIVER_TYPE_LABEL[driver.driverType];
+    const detail =
+      driver.headline ?? (driver.isSimulated ? "Simulated evidence" : "Live market evidence");
+    items.push({ label, detail });
+  }
+  return items;
+}
+
+export function buildContradictions(record: RadarSituationRecord): string[] {
+  const contradictions = record.cause?.contradictingEvidence ?? [];
+  return contradictions.map(
+    (item) => `${DRIVER_TYPE_LABEL[item.driverType]} evidence points in the opposite direction.`,
+  );
+}
+
+// ---------------------------------------------------------------------------
+// FRESHNESS
+// ---------------------------------------------------------------------------
+
+export const FRESHNESS_LABEL: Record<RadarFreshnessState, string> = {
+  FRESH: "Fresh",
+  AGING: "Aging",
+  STALE: "Stale",
+  UNKNOWN: "Unknown freshness",
+};
+
+// ---------------------------------------------------------------------------
+// The full presentation model
+// ---------------------------------------------------------------------------
+
+export type RadarIntelligencePresentation = {
+  id: string;
+  symbol: string | null;
+  thesisState: ThesisState | null;
+  thesisLabel: string | null;
+  previousThesisState: ThesisState | null;
+  thesisTransitionLabel: string | null;
+
+  whatHappened: string;
+  whyOnRadar: string;
+
+  cause: CausePresentation | null;
+  personalRelevance: PersonalRelevancePresentation | null;
+  decisionGuidance: DecisionGuidancePresentation | null;
+
+  setupQuality: { score: number; band: SetupQualityBand; label: string } | null;
+  actionConfidence: { score: number; band: ActionConfidenceBand; label: string } | null;
+
+  confirmationConditions: string[];
+  invalidationConditions: string[];
+  watchNext: string[];
+
+  evidenceSummary: EvidenceSummaryItem[];
+  contradictions: string[];
+
+  observedAt: string;
+  freshness: RadarFreshnessState;
+  freshnessLabel: string;
+
+  assetHref: string | null;
+};
+
+/**
+ * The one pure mapping function from a persisted `RadarSituationRecord` to
+ * the full Radar Detail presentation. No I/O, no AI, no recomputation of any
+ * engine decision — see this module's own doc comment. Callable identically
+ * from `background-intelligence/service.ts` (production) and tests.
+ */
+export function buildRadarIntelligencePresentation(
+  record: RadarSituationRecord,
+): RadarIntelligencePresentation {
+  const thesis = record.thesis ?? null;
+  const guidance = record.decisionGuidance ?? null;
+
+  return {
+    id: record.radarSituationId,
+    symbol: record.primarySymbol,
+    thesisState: thesis?.state ?? null,
+    thesisLabel: thesis ? THESIS_STATE_LABEL[thesis.state] : null,
+    previousThesisState: thesis?.previousState ?? null,
+    thesisTransitionLabel:
+      thesis?.previousState && thesis.previousState !== thesis.state
+        ? `${THESIS_STATE_LABEL[thesis.previousState]} → ${THESIS_STATE_LABEL[thesis.state]}`
+        : null,
+
+    whatHappened: buildRadarWhatHappened(record),
+    whyOnRadar: buildWhyOnRadar(record),
+
+    cause: buildCausePresentation(record),
+    personalRelevance: buildPersonalRelevancePresentation(record),
+    decisionGuidance: buildDecisionGuidancePresentation(record),
+
+    setupQuality: guidance
+      ? {
+          score: guidance.setupQuality.score,
+          band: guidance.setupQuality.band,
+          label: SETUP_QUALITY_BAND_LABEL[guidance.setupQuality.band],
+        }
+      : null,
+    actionConfidence: guidance
+      ? {
+          score: guidance.actionConfidence.score,
+          band: guidance.actionConfidence.band,
+          label: ACTION_CONFIDENCE_BAND_LABEL[guidance.actionConfidence.band],
+        }
+      : null,
+
+    confirmationConditions: buildConfirmationConditions(record),
+    invalidationConditions: buildInvalidationConditions(record),
+    watchNext: buildWatchNext(record),
+
+    evidenceSummary: buildEvidenceSummary(record),
+    contradictions: buildContradictions(record),
+
+    observedAt: record.lastObservedAt,
+    freshness: record.freshness,
+    freshnessLabel: FRESHNESS_LABEL[record.freshness],
+
+    assetHref: record.primarySymbol ? `/assets/${record.primarySymbol}` : null,
+  };
+}

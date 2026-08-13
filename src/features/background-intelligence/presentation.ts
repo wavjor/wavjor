@@ -1,9 +1,6 @@
 import { isEvidentiaryProvenance } from "@/features/research-engine/types";
 import type { SignalRecord } from "@/features/signal-engine/types";
 import type { RadarSituationRecord } from "@/features/radar-engine/types";
-import type { CauseClassification } from "@/features/cause-attribution/types";
-import type { ThesisState } from "@/features/thesis-lifecycle/types";
-import type { DecisionGuidanceAction } from "@/features/decision-guidance/types";
 import type {
   BackgroundIntelligenceAttentionClass,
   BackgroundIntelligenceConfidenceLabel,
@@ -11,44 +8,21 @@ import type {
   BackgroundIntelligenceNovelty,
   BackgroundMonitoringStatus,
 } from "@/features/background-intelligence/types";
+import { buildRadarWhatHappened } from "@/features/background-intelligence/radar-intelligence-presentation";
 
 /**
- * Market Intelligence V2 Phase 11 — deterministic, calm, plain-language
- * vocabulary for the Phase 4/5/6 fields `BackgroundIntelligenceItem` now
- * carries. Fixed `Record` lookups, same discipline as
- * `while-you-were-away-helpers.ts`'s `ATTENTION_LABEL` — a UI layer must
- * never invent its own wording for a thesis/cause/action state.
- * `CAUSE_UNKNOWN` intentionally reads as a plain, non-alarming statement of
- * fact ("No verified cause found") rather than an absence/error — an
- * unknown cause is itself honest, trustworthy information, never hidden.
+ * Re-exported for every existing importer of this module (`wavjor-radar-
+ * helpers.ts`, `while-you-were-away-helpers.ts`, etc.) — the vocabulary
+ * itself now lives in `labels.ts` so `radar-intelligence-presentation.ts`
+ * can depend on it too without a circular import back into this file (this
+ * file imports `buildRadarWhatHappened` FROM that module, below).
  */
-export const THESIS_STATE_LABEL: Record<ThesisState, string> = {
-  EARLY_SETUP: "Early setup",
-  CONFIRMING: "Confirming",
-  CONFIRMED: "Confirmed",
-  WEAKENING: "Weakening",
-  INVALIDATED: "Invalidated",
-  RESOLVED: "Resolved",
-};
-
-export const CAUSE_CLASSIFICATION_LABEL: Record<CauseClassification, string> = {
-  CONFIRMED_CATALYST: "Confirmed catalyst",
-  LIKELY_DRIVER: "Likely driver",
-  CONTRIBUTING_FACTORS: "Supporting factors",
-  CAUSE_UNKNOWN: "No verified cause found",
-};
-
-export const DECISION_ACTION_LABEL: Record<DecisionGuidanceAction, string> = {
-  NO_ACTION: "No action needed",
-  MONITOR: "Monitor",
-  INVESTIGATE: "Investigate",
-  WAIT_FOR_CONFIRMATION: "Wait for confirmation",
-  REVIEW_POSITION: "Review position",
-  REVIEW_RISK: "Review risk",
-};
-
-/** Shown only when `BackgroundIntelligenceItem.riskAlignment === "NOT_ALIGNED_WITH_YOUR_RISK_PROFILE"` — the opportunity/position itself is never hidden alongside it (Phase 5's "never hidden" rule). */
-export const RISK_MISMATCH_LABEL = "Not aligned with your risk profile";
+export {
+  THESIS_STATE_LABEL,
+  CAUSE_CLASSIFICATION_LABEL,
+  DECISION_ACTION_LABEL,
+  RISK_MISMATCH_LABEL,
+} from "@/features/background-intelligence/labels";
 
 /**
  * Pure, deterministic mapping from the frozen Signal/Radar engines' own
@@ -190,17 +164,16 @@ function signalWhyItMatters(record: SignalRecord): string {
 // Title / summary — deterministic, structured-fact-derived (never prose from an LLM)
 // ---------------------------------------------------------------------------
 
+/**
+ * Radar Intelligence Presentation V2 — a specific, factual "what happened"
+ * sentence (see `buildRadarWhatHappened`'s own doc comment), replacing the
+ * previous generic "SYMBOL: positive/negative development" wording. Every
+ * V2 caller (`wavjor-radar-helpers.ts`'s card headline,
+ * `while-you-were-away-helpers.ts`'s timeline row headline) reads this same
+ * field — a single fix here corrects both surfaces at once.
+ */
 function radarTitle(record: RadarSituationRecord): string {
-  const subject = record.primarySymbol ?? record.affectedAssets[0] ?? "the market";
-  const directionWord =
-    record.direction === "POSITIVE"
-      ? "positive"
-      : record.direction === "NEGATIVE"
-        ? "negative"
-        : null;
-  return directionWord
-    ? `${subject}: ${directionWord} development`
-    : `${subject}: notable development`;
+  return buildRadarWhatHappened(record);
 }
 
 function radarSummary(record: RadarSituationRecord): string {

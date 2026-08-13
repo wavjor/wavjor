@@ -12,6 +12,10 @@ import {
 } from "@/features/background-intelligence/presentation";
 import { deriveBackgroundMonitoringStatus } from "@/features/background-intelligence/monitoring-status";
 import {
+  buildRadarIntelligencePresentation,
+  type RadarIntelligencePresentation,
+} from "@/features/background-intelligence/radar-intelligence-presentation";
+import {
   EMPTY_BACKGROUND_INTELLIGENCE,
   UNAVAILABLE_BACKGROUND_INTELLIGENCE,
   type BackgroundIntelligenceAttentionClass,
@@ -54,6 +58,31 @@ function sortByAttention(items: BackgroundIntelligenceItem[]): BackgroundIntelli
     if (rankDiff !== 0) return rankDiff;
     return b.observedAt.localeCompare(a.observedAt);
   });
+}
+
+/**
+ * Radar Intelligence Presentation V2 — builds the "why Wavjor thinks this"
+ * detail ONLY for radar-origin items actually selected into a Dashboard
+ * bucket (never all `radarRecords`, which can be far larger than what's
+ * ever shown) — a pure, in-memory mapping over the SAME `radarRecords` this
+ * function's caller already fetched, so this adds zero repository reads and
+ * zero provider/AI calls.
+ */
+function buildRadarPresentationsFor(
+  selectedItems: BackgroundIntelligenceItem[],
+  radarRecords: RadarSituationRecord[],
+): Record<string, RadarIntelligencePresentation> {
+  const neededIds = new Set(
+    selectedItems.filter((item) => item.sourceEngine === "radar").map((item) => item.id),
+  );
+  if (neededIds.size === 0) return {};
+
+  const presentations: Record<string, RadarIntelligencePresentation> = {};
+  for (const record of radarRecords) {
+    if (!neededIds.has(record.radarSituationId)) continue;
+    presentations[record.radarSituationId] = buildRadarIntelligencePresentation(record);
+  }
+  return presentations;
 }
 
 async function resolveRepositories(
@@ -152,10 +181,16 @@ export async function getBackgroundIntelligenceForUser(
       hasReliableFindings: whileYouWereAway.length > 0,
     });
 
+    const radarPresentations = buildRadarPresentationsFor(
+      [...whileYouWereAway, ...wavjorIsWatching, ...radarHighlights],
+      radarRecords,
+    );
+
     return {
       whileYouWereAway,
       wavjorIsWatching,
       radarHighlights,
+      radarPresentations,
       hasAnyBackgroundHistory,
       unavailable: false,
       monitoringStatus,

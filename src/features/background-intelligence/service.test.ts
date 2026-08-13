@@ -98,6 +98,34 @@ describe("getBackgroundIntelligenceForUser", () => {
     expect(result.hasAnyBackgroundHistory).toBe(true);
   });
 
+  it("Radar Intelligence Presentation V2 — radarPresentations is built for every radar-origin item in radarHighlights, keyed by item id", async () => {
+    const situation = buildRadarSituationRecordFixture({
+      primarySymbol: "NVDA",
+      relevance: { tier: "WATCHLIST", personalImpact: 50, reasons: [] },
+      severity: { score: 40, band: "NORMAL", components: [] },
+    });
+    const { signalRepository, radarRepository } = await seedRepos({ situations: [situation] });
+    const result = await getBackgroundIntelligenceForUser(USER_A, null, {
+      signalRepository,
+      radarRepository,
+    });
+    expect(result.radarHighlights.length).toBeGreaterThan(0);
+    const item = result.radarHighlights[0];
+    expect(result.radarPresentations[item.id]).toBeDefined();
+    expect(result.radarPresentations[item.id].symbol).toBe("NVDA");
+  });
+
+  it("radarPresentations is empty when nothing radar-origin is selected into any bucket", async () => {
+    const { signalRepository, radarRepository } = await seedRepos({
+      signals: [buildSignalRecordFixture()],
+    });
+    const result = await getBackgroundIntelligenceForUser(USER_A, null, {
+      signalRepository,
+      radarRepository,
+    });
+    expect(result.radarPresentations).toEqual({});
+  });
+
   it("a recurring, unchanged NOTABLE-eligible item does not appear as new in whileYouWereAway (watermark after its observedAt)", async () => {
     const unchanged = buildSignalRecordFixture({
       lifecycle: "ACTIVE",

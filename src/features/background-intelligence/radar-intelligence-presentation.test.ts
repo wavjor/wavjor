@@ -1,0 +1,342 @@
+import { describe, expect, it } from "vitest";
+import {
+  buildRadarIntelligencePresentation,
+  buildRadarWhatHappened,
+} from "@/features/background-intelligence/radar-intelligence-presentation";
+import {
+  buildRadarSituationRecordFixture,
+  buildThesisSnapshot,
+  buildCauseSnapshot,
+} from "@/features/thesis-lifecycle/test-fixtures";
+import type { CauseDriver } from "@/features/cause-attribution/types";
+
+function driver(overrides: Partial<CauseDriver> = {}): CauseDriver {
+  return {
+    driverType: "MOMENTUM",
+    isCatalystLike: false,
+    evidenceRefId: "ev-1",
+    family: "market",
+    direction: "POSITIVE",
+    effectiveAt: "2026-08-12T00:00:00.000Z",
+    observedAt: "2026-08-12T00:00:00.000Z",
+    provenance: "LIVE",
+    isSimulated: false,
+    supportScore: 70,
+    timing: "EVENT_DURING_MOVE",
+    temporalFit: "STRONG",
+    reasonCode: "fixture",
+    headline: null,
+    sourceName: null,
+    sourceUrl: null,
+    rawMetricValue: null,
+    benchmarkSymbol: null,
+    ...overrides,
+  };
+}
+
+describe("radar-intelligence-presentation — buildRadarWhatHappened", () => {
+  it("1. replaces generic 'positive development' wording with a specific, evidence-derived sentence", () => {
+    const record = buildRadarSituationRecordFixture({
+      primarySymbol: "NVDA",
+      direction: "POSITIVE",
+      cause: buildCauseSnapshot({
+        classification: "LIKELY_DRIVER",
+        supportingDrivers: [
+          driver({ driverType: "RELATIVE_STRENGTH" }),
+          driver({ driverType: "MOMENTUM" }),
+        ],
+      }),
+    });
+    const text = buildRadarWhatHappened(record);
+    expect(text).not.toContain("development");
+    expect(text).toContain("NVDA");
+    expect(text).toContain("relative strength");
+    expect(text).toContain("momentum");
+  });
+
+  it("2. a forward thesis transition (EARLY_SETUP -> CONFIRMING) is described honestly as a transition", () => {
+    const record = buildRadarSituationRecordFixture({
+      primarySymbol: "SMCI",
+      thesis: buildThesisSnapshot({ state: "CONFIRMING", previousState: "EARLY_SETUP" }),
+    });
+    expect(buildRadarWhatHappened(record)).toBe(
+      "SMCI moved from Early setup to Confirming as supporting market evidence strengthened.",
+    );
+  });
+
+  it("3. a weakening transition mentions the specific weakened evidence", () => {
+    const record = buildRadarSituationRecordFixture({
+      primarySymbol: "TSLA",
+      thesis: buildThesisSnapshot({ state: "WEAKENING", previousState: "CONFIRMED" }),
+      cause: buildCauseSnapshot({
+        supportingDrivers: [
+          driver({ driverType: "MOMENTUM" }),
+          driver({ driverType: "RELATIVE_STRENGTH" }),
+        ],
+      }),
+    });
+    expect(buildRadarWhatHappened(record)).toBe(
+      "TSLA's supporting momentum and relative strength weakened, reducing support for the current thesis.",
+    );
+  });
+
+  it("4. INVALIDATED renders the calm, honest invalidation sentence, never alarmist wording", () => {
+    const record = buildRadarSituationRecordFixture({
+      primarySymbol: "RCON",
+      thesis: buildThesisSnapshot({ state: "INVALIDATED", previousState: "WEAKENING" }),
+    });
+    expect(buildRadarWhatHappened(record)).toBe(
+      "The evidence supporting RCON's setup no longer meets Wavjor's requirements.",
+    );
+  });
+
+  it("5. insufficient live evidence produces the honest 'not strong enough to explain' fallback, never a fabricated cause", () => {
+    const record = buildRadarSituationRecordFixture({
+      primarySymbol: "BTC",
+      cause: null,
+      evidenceQuality: { liveSupportingCount: 0, familyCount: 0, maxConfidenceScore: 0 },
+    });
+    expect(buildRadarWhatHappened(record)).toBe(
+      "Wavjor detected a meaningful change, but the available evidence is not strong enough to explain it yet.",
+    );
+  });
+});
+
+describe("radar-intelligence-presentation — buildRadarIntelligencePresentation", () => {
+  it("6. every ThesisState renders a visible, distinct label — never collapsed to 'positive'/'negative'", () => {
+    const states = [
+      "EARLY_SETUP",
+      "CONFIRMING",
+      "CONFIRMED",
+      "WEAKENING",
+      "INVALIDATED",
+      "RESOLVED",
+    ] as const;
+    const labels = states.map(
+      (state) =>
+        buildRadarIntelligencePresentation(
+          buildRadarSituationRecordFixture({ thesis: buildThesisSnapshot({ state }) }),
+        ).thesisLabel,
+    );
+    expect(new Set(labels).size).toBe(states.length);
+    for (const label of labels) {
+      expect(label).not.toBeNull();
+      expect(label).not.toMatch(/^(positive|negative)$/i);
+    }
+  });
+
+  it("7. CAUSE_UNKNOWN renders as the honest 'No verified cause found' label, not an error/empty state", () => {
+    const record = buildRadarSituationRecordFixture({
+      cause: buildCauseSnapshot({ classification: "CAUSE_UNKNOWN", supportingDrivers: [] }),
+    });
+    const presentation = buildRadarIntelligencePresentation(record);
+    expect(presentation.cause?.label).toBe("No verified cause found");
+    expect(presentation.cause?.confidenceScore).toBeNull();
+  });
+
+  it("8. CONFIRMED_CATALYST with a real headline surfaces the canonical event text, never a raw enum", () => {
+    const record = buildRadarSituationRecordFixture({
+      cause: buildCauseSnapshot({
+        classification: "CONFIRMED_CATALYST",
+        primaryDriver: driver({
+          driverType: "EARNINGS",
+          isCatalystLike: true,
+          headline: "Company raises full-year revenue guidance",
+          sourceName: "Reuters",
+        }),
+      }),
+    });
+    const presentation = buildRadarIntelligencePresentation(record);
+    expect(presentation.cause?.label).toBe("Confirmed catalyst");
+    expect(presentation.cause?.canonicalTitle).toBe("Company raises full-year revenue guidance");
+    expect(presentation.cause?.summary).toBe("Company raises full-year revenue guidance");
+    expect(presentation.cause?.source).toBe("Reuters");
+  });
+
+  it("9. DIRECTLY_AFFECTS_YOU with a real weight explains real portfolio exposure", () => {
+    const record = buildRadarSituationRecordFixture({
+      primarySymbol: "BTC",
+      personalRelevance: {
+        relevanceClass: "DIRECTLY_AFFECTS_YOU",
+        isHeld: true,
+        isWatchlisted: false,
+        portfolioWeightPercent: 42,
+        riskAlignment: "ALIGNED",
+        horizonAlignment: "ALIGNED",
+        reasonCodes: ["fixture"],
+      },
+    });
+    const presentation = buildRadarIntelligencePresentation(record);
+    expect(presentation.personalRelevance?.explanation).toBe(
+      "You own BTC and it represents 42.0% of your portfolio.",
+    );
+  });
+
+  it("10. BROADER_OPPORTUNITY explains the unowned/unwatched discovery relationship honestly", () => {
+    const record = buildRadarSituationRecordFixture({
+      primarySymbol: "NVDA",
+      personalRelevance: {
+        relevanceClass: "BROADER_OPPORTUNITY",
+        isHeld: false,
+        isWatchlisted: false,
+        portfolioWeightPercent: 0,
+        riskAlignment: "UNKNOWN",
+        horizonAlignment: "UNKNOWN",
+        reasonCodes: ["fixture"],
+      },
+    });
+    const presentation = buildRadarIntelligencePresentation(record);
+    expect(presentation.personalRelevance?.explanation).toBe(
+      "You don't currently own or watch NVDA. Wavjor detected it as a broader market opportunity.",
+    );
+  });
+
+  it("11. a NOT_ALIGNED_WITH_YOUR_RISK_PROFILE mismatch is visible and never hides the opportunity itself", () => {
+    const record = buildRadarSituationRecordFixture({
+      personalRelevance: {
+        relevanceClass: "BROADER_OPPORTUNITY",
+        isHeld: false,
+        isWatchlisted: false,
+        portfolioWeightPercent: 0,
+        riskAlignment: "NOT_ALIGNED_WITH_YOUR_RISK_PROFILE",
+        horizonAlignment: "UNKNOWN",
+        reasonCodes: ["fixture"],
+      },
+    });
+    const presentation = buildRadarIntelligencePresentation(record);
+    expect(presentation.personalRelevance?.riskAlignmentLabel).toBe(
+      "Not aligned with your risk profile",
+    );
+    expect(presentation.personalRelevance).not.toBeNull();
+  });
+
+  it("12. REVIEW_RISK on a large held position explains the bullish-thesis-vs-exposure distinction, never implying contradiction", () => {
+    const record = buildRadarSituationRecordFixture({
+      personalRelevance: {
+        relevanceClass: "DIRECTLY_AFFECTS_YOU",
+        isHeld: true,
+        isWatchlisted: false,
+        portfolioWeightPercent: 40,
+        riskAlignment: "ALIGNED",
+        horizonAlignment: "ALIGNED",
+        reasonCodes: ["fixture"],
+      },
+      decisionGuidance: {
+        setupQuality: { score: 80, band: "HIGH_QUALITY", hardGateApplied: false, reasonCodes: [] },
+        actionConfidence: { score: 60, band: "MODERATE", reasonCodes: [] },
+        action: "REVIEW_RISK",
+        strongActionEligibility: "BLOCKED_POLICY",
+        positionSizing: { status: "POSITION_SIZE_UNAVAILABLE", reasonCodes: [] },
+        reasonCodes: ["fixture"],
+      },
+    });
+    const presentation = buildRadarIntelligencePresentation(record);
+    expect(presentation.decisionGuidance?.label).toBe("Review risk");
+    expect(presentation.decisionGuidance?.explanation).toBe(
+      "Market evidence remains constructive, but your current exposure makes additional risk the more important issue.",
+    );
+  });
+
+  it("13. Setup Quality and Action Confidence are surfaced as two distinct scores, never combined", () => {
+    const record = buildRadarSituationRecordFixture({
+      decisionGuidance: {
+        setupQuality: { score: 90, band: "EXCEPTIONAL", hardGateApplied: false, reasonCodes: [] },
+        actionConfidence: { score: 48, band: "LOW", reasonCodes: [] },
+        action: "MONITOR",
+        strongActionEligibility: "BLOCKED_INSUFFICIENT_EVIDENCE",
+        positionSizing: { status: "POSITION_SIZE_UNAVAILABLE", reasonCodes: [] },
+        reasonCodes: ["fixture"],
+      },
+    });
+    const presentation = buildRadarIntelligencePresentation(record);
+    expect(presentation.setupQuality).toEqual({
+      score: 90,
+      band: "EXCEPTIONAL",
+      label: "Exceptional",
+    });
+    expect(presentation.actionConfidence).toEqual({ score: 48, band: "LOW", label: "Low" });
+  });
+
+  it("14. watchNext/confirmation/invalidation are derived from real supporting drivers, never invented numeric levels", () => {
+    const record = buildRadarSituationRecordFixture({
+      cause: buildCauseSnapshot({
+        supportingDrivers: [
+          driver({ driverType: "MOMENTUM" }),
+          driver({ driverType: "SECTOR_MOVE" }),
+        ],
+      }),
+    });
+    const presentation = buildRadarIntelligencePresentation(record);
+    expect(presentation.watchNext).toEqual(["momentum continuation", "sector support"]);
+    expect(presentation.confirmationConditions).toEqual([
+      "momentum continuation",
+      "sector support",
+    ]);
+    expect(presentation.invalidationConditions).toEqual([
+      "momentum reverses",
+      "sector support breaks down",
+    ]);
+    for (const condition of [
+      ...presentation.confirmationConditions,
+      ...presentation.invalidationConditions,
+    ]) {
+      expect(condition).not.toMatch(/\$|\d+%|\d+\.\d/);
+    }
+  });
+
+  it("15. no supporting drivers falls back to an honest generic condition, never an empty array", () => {
+    const record = buildRadarSituationRecordFixture({ cause: null });
+    const presentation = buildRadarIntelligencePresentation(record);
+    expect(presentation.confirmationConditions).toEqual(["additional supporting evidence appears"]);
+    expect(presentation.invalidationConditions).toEqual([
+      "a material contradiction emerges in the evidence",
+    ]);
+  });
+
+  it("16. a real thesis transition produces a visible '{from} → {to}' label built only from persisted previousState", () => {
+    const record = buildRadarSituationRecordFixture({
+      thesis: buildThesisSnapshot({ state: "CONFIRMING", previousState: "EARLY_SETUP" }),
+    });
+    expect(buildRadarIntelligencePresentation(record).thesisTransitionLabel).toBe(
+      "Early setup → Confirming",
+    );
+  });
+
+  it("17. no previousState never fabricates a transition — the label is null", () => {
+    const record = buildRadarSituationRecordFixture({
+      thesis: buildThesisSnapshot({ state: "CONFIRMING", previousState: null }),
+    });
+    expect(buildRadarIntelligencePresentation(record).thesisTransitionLabel).toBeNull();
+  });
+
+  it("18. contradicting evidence is surfaced, never hidden", () => {
+    const record = buildRadarSituationRecordFixture({
+      cause: buildCauseSnapshot({
+        contradictingEvidence: [
+          {
+            evidenceRefId: "c1",
+            driverType: "MOMENTUM",
+            direction: "NEGATIVE",
+            reasonCode: "fixture",
+          },
+        ],
+      }),
+    });
+    const presentation = buildRadarIntelligencePresentation(record);
+    expect(presentation.contradictions).toEqual([
+      "Momentum evidence points in the opposite direction.",
+    ]);
+  });
+
+  it("19. assetHref points at the real symbol's asset page and is always secondary data, never the only output", () => {
+    const record = buildRadarSituationRecordFixture({ primarySymbol: "AAPL" });
+    const presentation = buildRadarIntelligencePresentation(record);
+    expect(presentation.assetHref).toBe("/assets/AAPL");
+    expect(presentation.whatHappened.length).toBeGreaterThan(0);
+  });
+
+  it("20. a sector/market situation with no primarySymbol never fabricates an asset link", () => {
+    const record = buildRadarSituationRecordFixture({ primarySymbol: null, affectedAssets: [] });
+    expect(buildRadarIntelligencePresentation(record).assetHref).toBeNull();
+  });
+});
