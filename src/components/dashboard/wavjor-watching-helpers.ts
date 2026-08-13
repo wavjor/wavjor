@@ -3,6 +3,7 @@ import type {
   BackgroundIntelligenceItem,
   BackgroundIntelligenceSourceEngine,
 } from "@/features/background-intelligence/types";
+import type { RadarIntelligencePresentation } from "@/features/background-intelligence/radar-intelligence-presentation";
 
 /**
  * Presentation-only dedup — a race condition in `runPersonalAlertCheckForSession()`
@@ -112,11 +113,29 @@ function monitoringRowFromAlertRule(rule: AlertRule): MonitoringRow {
   };
 }
 
-function monitoringRowFromBackgroundItem(item: BackgroundIntelligenceItem): MonitoringRow {
+/**
+ * Radar Intelligence Presentation V2 Phase 24 — when a real Radar
+ * presentation is available for this item, describe the ACTUAL conditions
+ * Wavjor is watching for (`watchNext`, already derived deterministically
+ * from the situation's own supporting evidence — see
+ * `radar-intelligence-presentation.ts`) instead of the generic
+ * `SOURCE_ENGINE_LABEL` fallback. `presentation` is `undefined` for a
+ * `signal`-origin item (no Radar lineage) or any item this Dashboard load
+ * didn't build a presentation for — both fall back to the same honest,
+ * non-fabricated generic phrase as before.
+ */
+function monitoringRowFromBackgroundItem(
+  item: BackgroundIntelligenceItem,
+  presentation: RadarIntelligencePresentation | undefined,
+): MonitoringRow {
+  const watchNextLabel =
+    presentation && presentation.watchNext.length > 0
+      ? `Watching whether ${presentation.watchNext.join(" and ")} continue to confirm the setup.`
+      : null;
   return {
     id: `background:${item.id}`,
     entity: item.symbol ?? "Portfolio",
-    label: SOURCE_ENGINE_LABEL[item.sourceEngine],
+    label: watchNextLabel ?? SOURCE_ENGINE_LABEL[item.sourceEngine],
     statusLabel: "Watching",
     source: "background-intelligence",
     href: item.href,
@@ -131,6 +150,8 @@ export type BuildMonitoringRowsInput = {
   alertRules: AlertRule[];
   /** Real WATCHING-tier `BackgroundIntelligenceItem[]` — already fail-closed/capped by `background-intelligence/service.ts`. */
   backgroundWatchingItems: BackgroundIntelligenceItem[];
+  /** Radar Intelligence Presentation V2 — keyed by `BackgroundIntelligenceItem.id`, same map every other Dashboard Radar surface reads. Defaults to `{}` for callers/tests that predate this field. */
+  presentations?: Record<string, RadarIntelligencePresentation>;
 };
 
 export type MonitoringRowsResult = {
@@ -155,10 +176,11 @@ export function buildMonitoringRows(input: BuildMonitoringRowsInput): Monitoring
   const dedupedRules = dedupeMonitoringRules(enabledRules);
   const alertRows = dedupedRules.map(monitoringRowFromAlertRule);
 
+  const presentations = input.presentations ?? {};
   const alertEntities = new Set(alertRows.map((row) => row.entity));
   const backgroundRows = input.backgroundWatchingItems
     .filter((item) => !(item.symbol !== null && alertEntities.has(item.symbol)))
-    .map(monitoringRowFromBackgroundItem);
+    .map((item) => monitoringRowFromBackgroundItem(item, presentations[item.id]));
 
   const allRows = [...alertRows, ...backgroundRows];
 

@@ -349,4 +349,46 @@ describe("buildMonitoringRows", () => {
       href: "/assets/NVDA",
     });
   });
+
+  it("Radar Intelligence Presentation V2 Phase 24 — a real watchNext presentation replaces the generic label with the actual conditions Wavjor is watching for", () => {
+    const item = buildBackgroundWatchingItem({
+      id: "radar:global:us-stock:NVDA",
+      sourceEngine: "radar",
+      symbol: "NVDA",
+    });
+    const result = buildMonitoringRows({
+      alertRules: [],
+      backgroundWatchingItems: [item],
+      presentations: {
+        [item.id]: {
+          id: item.id,
+          symbol: "NVDA",
+          thesisState: null,
+          thesisLabel: null,
+          previousThesisState: null,
+          thesisTransitionLabel: null,
+          whatHappened: "fixture",
+          whyOnRadar: "fixture",
+          cause: null,
+          personalRelevance: null,
+          decisionGuidance: null,
+          setupQuality: null,
+          actionConfidence: null,
+          confirmationConditions: [],
+          invalidationConditions: [],
+          watchNext: ["momentum continuation", "relative-strength confirmation"],
+          evidenceSummary: [],
+          contradictions: [],
+          observedAt: "2026-08-11T20:00:00.000Z",
+          freshness: "FRESH",
+          freshnessLabel: "Fresh",
+          assetHref: "/assets/NVDA",
+        },
+      },
+    });
+    expect(result.rows[0].label).toBe(
+      "Watching whether momentum continuation and relative-strength confirmation continue to confirm the setup.",
+    );
+    expect(result.rows[0].label).not.toBe("Market activity monitoring");
+  });
 });

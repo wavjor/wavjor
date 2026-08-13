@@ -14,6 +14,7 @@ import type {
   BackgroundIntelligenceItem,
   BackgroundMonitoringStatus,
 } from "@/features/background-intelligence/types";
+import type { RadarIntelligencePresentation } from "@/features/background-intelligence/radar-intelligence-presentation";
 
 function MonitoringRowView({ row, index }: { row: MonitoringRow; index: number }) {
   const isTriggered = row.statusLabel === "Triggered today";
@@ -92,15 +93,18 @@ export function WavjorWatching({
   className,
   backgroundItems = [],
   monitoringStatus,
+  presentations = {},
 }: {
   className?: string;
   backgroundItems?: BackgroundIntelligenceItem[];
   monitoringStatus: BackgroundMonitoringStatus;
+  presentations?: Record<string, RadarIntelligencePresentation>;
 }) {
   const rules = useAlertsStore((state) => state.rules);
   const { rows, totalMonitoredCount } = buildMonitoringRows({
     alertRules: rules,
     backgroundWatchingItems: backgroundItems,
+    presentations,
   });
   const hasMore = totalMonitoredCount > MAX_DISPLAYED_MONITORING_ROWS;
 

@@ -1,9 +1,13 @@
+"use client";
+
+import { useState } from "react";
 import Link from "next/link";
 import { ArrowRight } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { cn, formatRelativeTime } from "@/lib/utils";
 import { resolveWhileYouWereAwayDisplayState } from "@/features/background-intelligence/presentation";
 import { WhileYouWereAwayAcknowledge } from "@/components/dashboard/while-you-were-away-ack";
+import { RadarIntelligenceDrawer } from "@/components/dashboard/radar-intelligence-drawer";
 import {
   buildTimelineRow,
   COVERAGE_ROWS,
@@ -14,10 +18,13 @@ import type {
   BackgroundIntelligenceItem,
   BackgroundMonitoringStatus,
 } from "@/features/background-intelligence/types";
+import type { RadarIntelligencePresentation } from "@/features/background-intelligence/radar-intelligence-presentation";
 
 type WhileYouWereAwayProps = {
   items: BackgroundIntelligenceItem[];
   monitoringStatus: BackgroundMonitoringStatus;
+  /** Radar Intelligence Presentation V2 — see `wavjor-radar.tsx`'s own doc comment; same map, same zero-fetch guarantee. */
+  presentations?: Record<string, RadarIntelligencePresentation>;
   className?: string;
 };
 
@@ -109,7 +116,12 @@ function MonitoringProof({ monitoringStatus }: { monitoringStatus: BackgroundMon
  * that file's own doc comment for why a server read alone must never
  * self-acknowledge). No other display state ever mounts it.
  */
-export function WhileYouWereAway({ items, monitoringStatus, className }: WhileYouWereAwayProps) {
+export function WhileYouWereAway({
+  items,
+  monitoringStatus,
+  presentations = {},
+  className,
+}: WhileYouWereAwayProps) {
   const displayState = resolveWhileYouWereAwayDisplayState({
     monitoringStatus,
     itemCount: items.length,
@@ -117,6 +129,13 @@ export function WhileYouWereAway({ items, monitoringStatus, className }: WhileYo
   const showMonitoringProof =
     displayState === "list" || displayState === "calm" || displayState === "calm-partial";
   const timelineItems = resolveTimelineItems(items);
+  const [selected, setSelected] = useState<RadarIntelligencePresentation | null>(null);
+  const [drawerOpen, setDrawerOpen] = useState(false);
+
+  function handleOpenDetail(presentation: RadarIntelligencePresentation) {
+    setSelected(presentation);
+    setDrawerOpen(true);
+  }
 
   return (
     <section className={cn("flex flex-col gap-5", className)}>
@@ -211,18 +230,37 @@ export function WhileYouWereAway({ items, monitoringStatus, className }: WhileYo
                   {row.trustCaveat && (
                     <p className="text-muted-foreground/70 text-xs italic">{row.trustCaveat}</p>
                   )}
-                  {row.href && (
-                    <Link
-                      href={row.href}
-                      className="text-intelligence group mt-1 inline-flex items-center gap-1.5 text-sm font-semibold"
-                    >
-                      View details
-                      <ArrowRight
-                        className="size-3.5 shrink-0 transition-transform duration-200 group-hover:translate-x-1"
-                        aria-hidden="true"
-                      />
-                    </Link>
-                  )}
+                  {(() => {
+                    const presentation = presentations[row.id];
+                    if (presentation) {
+                      return (
+                        <button
+                          type="button"
+                          onClick={() => handleOpenDetail(presentation)}
+                          className="text-intelligence group mt-1 inline-flex items-center gap-1.5 text-sm font-semibold"
+                        >
+                          Why Wavjor thinks this
+                          <ArrowRight
+                            className="size-3.5 shrink-0 transition-transform duration-200 group-hover:translate-x-1"
+                            aria-hidden="true"
+                          />
+                        </button>
+                      );
+                    }
+                    if (!row.href) return null;
+                    return (
+                      <Link
+                        href={row.href}
+                        className="text-intelligence group mt-1 inline-flex items-center gap-1.5 text-sm font-semibold"
+                      >
+                        View details
+                        <ArrowRight
+                          className="size-3.5 shrink-0 transition-transform duration-200 group-hover:translate-x-1"
+                          aria-hidden="true"
+                        />
+                      </Link>
+                    );
+                  })()}
                 </div>
               </div>
             );
@@ -231,6 +269,12 @@ export function WhileYouWereAway({ items, monitoringStatus, className }: WhileYo
       )}
 
       {showMonitoringProof && <MonitoringProof monitoringStatus={monitoringStatus} />}
+
+      <RadarIntelligenceDrawer
+        presentation={selected}
+        open={drawerOpen}
+        onOpenChange={setDrawerOpen}
+      />
     </section>
   );
 }
