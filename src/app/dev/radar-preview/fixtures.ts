@@ -3,6 +3,8 @@ import type { CauseDriver, CauseSnapshot } from "@/features/cause-attribution/ty
 import type { ThesisSnapshot } from "@/features/thesis-lifecycle/types";
 import type { PersonalRelevanceAssessment } from "@/features/personal-relevance/types";
 import type { DecisionGuidanceAssessment } from "@/features/decision-guidance/types";
+import type { IntelligenceFinding } from "@/components/dashboard/intelligence-types";
+import type { BackgroundIntelligenceItem } from "@/features/background-intelligence/types";
 
 /**
  * Radar Presentation Visual Verification Harness — dev-only fixture data.
@@ -359,3 +361,129 @@ export const RADAR_CARD_SCENARIOS: PreviewScenario[] = [
 export const WHILE_YOU_WERE_AWAY_SCENARIOS: PreviewScenario[] = [TRANSITION_SCENARIO, INVALIDATED_SCENARIO];
 
 export const WAVJOR_IS_WATCHING_SCENARIOS: PreviewScenario[] = [WATCHING_SCENARIO];
+
+/**
+ * Dashboard V2 consolidation — a hand-built legacy-style Signal Engine item
+ * for the SAME symbol as `TRANSITION_SCENARIO` (SMCI), sharing its generic
+ * "improving outlook" wording. Piped through the real
+ * `dedupeCrossEngineBySymbol()` alongside the SMCI radar item in `page.tsx`
+ * to prove the richer V2 transition card wins and the legacy duplicate is
+ * suppressed — not two rows describing the same real-world move.
+ */
+export const LEGACY_DUPLICATE_SIGNAL_ITEM: BackgroundIntelligenceItem = {
+  id: "signal:preview:SMCI-legacy-duplicate",
+  sourceEngine: "signal",
+  symbol: "SMCI",
+  title: "SMCI: improving outlook",
+  summary: "Strong strength signal — Wavjor's current consideration: monitor.",
+  whyItMatters: "SMCI is on your watchlist. Wavjor detected a change in an asset you follow.",
+  attentionClass: "NOTABLE",
+  lifecycle: "STRENGTHENING",
+  novelty: "MATERIAL_CHANGE",
+  isNewSinceLastView: true,
+  isNewSinceLastVisit: true,
+  confidenceLabel: "HIGH",
+  trustCaveat: null,
+  isSimulated: false,
+  provenance: "LIVE",
+  observedAt: FIXTURE_TIME,
+  firstSeenAt: FIXTURE_TIME,
+  lastSeenAt: FIXTURE_TIME,
+  href: "/assets/SMCI",
+  thesisState: null,
+  previousThesisState: null,
+  causeClassification: null,
+  relevanceClass: null,
+  riskAlignment: null,
+  decisionAction: null,
+  setupQualityBand: null,
+};
+
+/**
+ * "What Matters to You Today" — hand-built `IntelligenceFinding`s (the
+ * Brain's real UI-facing shape) rather than a fixture `WavjorIntelligenceContext`
+ * routed through `buildWhatMattersFindings()`, since assembling a full Brain
+ * context here would pull in the Intelligence Engine's own I/O boundary.
+ * Piped straight into the real `IntelligenceSurface` component, matching the
+ * exact category mix (`PORTFOLIO RISK` + `MARKET` + `OPPORTUNITY`) the
+ * production ranking logic already proves can fill all 3 slots together
+ * (`intelligence-surface-helpers.test.ts`) — never a fixed risk/stress/
+ * performance layout.
+ */
+const NO_MEMORY_PREVIEW = { badges: [], prominence: 0, occurrenceCount: null };
+const NOT_ELIGIBLE_REASONING_PREVIEW = {
+  available: false,
+  status: "NOT_ELIGIBLE" as const,
+  mode: null,
+  confidenceTier: null,
+};
+
+export const WHAT_MATTERS_SCENARIOS: IntelligenceFinding[] = [
+  {
+    id: "preview:what-matters:concentration",
+    kind: "risk-pattern",
+    category: "PORTFOLIO RISK",
+    findingKind: "compound",
+    title: "Portfolio",
+    badge: "HIGH",
+    badgeTone: "loss",
+    description: "BTC is 42% of your portfolio — concentration risk is elevated.",
+    detail:
+      "Two reinforcing signals: BTC's position weight and its recent volatility both point the same direction.",
+    reasons: ["BTC is 42% of total portfolio value", "Volatility has increased over the last 5 days"],
+    evidence: [],
+    weightPercent: 42,
+    href: "/portfolio",
+    confidence: 82,
+    signalCount: 2,
+    conflict: null,
+    whySurfaced: "Wavjor flags concentration above 35% of portfolio value as worth reviewing.",
+    researchEligible: false,
+    memory: NO_MEMORY_PREVIEW,
+    reasoning: NOT_ELIGIBLE_REASONING_PREVIEW,
+  },
+  {
+    id: "preview:what-matters:market",
+    kind: "market-shift",
+    category: "MARKET",
+    findingKind: "story",
+    title: "Market",
+    badge: "MEDIUM",
+    badgeTone: "neutral",
+    description: "Tech-sector momentum has strengthened over the past week.",
+    detail: "Broad-based strength across large-cap technology names, not isolated to one holding.",
+    reasons: ["Sector-wide 5-day relative strength is positive"],
+    evidence: [],
+    weightPercent: null,
+    href: null,
+    confidence: 64,
+    signalCount: 1,
+    conflict: null,
+    whySurfaced: "A sector-wide shift large enough to affect several of your holdings at once.",
+    researchEligible: false,
+    memory: NO_MEMORY_PREVIEW,
+    reasoning: NOT_ELIGIBLE_REASONING_PREVIEW,
+  },
+  {
+    id: "preview:what-matters:opportunity",
+    kind: "opportunity",
+    category: "OPPORTUNITY",
+    findingKind: "story",
+    title: "NVDA",
+    badge: "MEDIUM",
+    badgeTone: "gain",
+    description: "NVDA matches a setup Wavjor has flagged as a potential opportunity.",
+    detail: "You don't currently own or watch NVDA — this is a broader market discovery.",
+    reasons: ["Momentum and relative strength are both positive", "No verified catalyst yet"],
+    evidence: [],
+    weightPercent: null,
+    href: "/assets/NVDA",
+    confidence: 61,
+    signalCount: 2,
+    conflict: null,
+    whySurfaced: "A high-confidence discovery-origin opportunity outside your current holdings.",
+    researchEligible: true,
+    memory: NO_MEMORY_PREVIEW,
+    reasoning: NOT_ELIGIBLE_REASONING_PREVIEW,
+  },
+];

@@ -1,16 +1,22 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
+import { IntelligenceSurface } from "@/components/dashboard/intelligence-surface";
 import { WavjorRadar } from "@/components/dashboard/wavjor-radar";
 import { buildRadarCandidates } from "@/components/dashboard/wavjor-radar-helpers";
 import { WhileYouWereAway } from "@/components/dashboard/while-you-were-away";
 import { WavjorWatching } from "@/components/dashboard/wavjor-watching";
-import { radarToBackgroundItem } from "@/features/background-intelligence/presentation";
+import {
+  dedupeCrossEngineBySymbol,
+  radarToBackgroundItem,
+} from "@/features/background-intelligence/presentation";
 import { buildRadarIntelligencePresentation } from "@/features/background-intelligence/radar-intelligence-presentation";
 import type { BackgroundIntelligenceItem, BackgroundMonitoringStatus } from "@/features/background-intelligence/types";
 import type { RadarIntelligencePresentation } from "@/features/background-intelligence/radar-intelligence-presentation";
 import {
+  LEGACY_DUPLICATE_SIGNAL_ITEM,
   RADAR_CARD_SCENARIOS,
   WAVJOR_IS_WATCHING_SCENARIOS,
+  WHAT_MATTERS_SCENARIOS,
   WHILE_YOU_WERE_AWAY_SCENARIOS,
   type PreviewScenario,
 } from "@/app/dev/radar-preview/fixtures";
@@ -20,10 +26,12 @@ export const metadata: Metadata = { title: "Radar Preview (dev only)" };
 /**
  * Radar Presentation Visual Verification Harness — SAFE LOCAL PREVIEW ONLY.
  *
- * Renders the REAL production Dashboard Radar components
- * (`WavjorRadar`/`WhileYouWereAway`/`WavjorWatching`) against hand-built,
- * deterministic local fixture data (`fixtures.ts`) — never JSX copies,
- * never a live engine run, never a Supabase read or write.
+ * Renders the REAL production Dashboard intelligence components
+ * (`IntelligenceSurface`/`WavjorRadar`/`WhileYouWereAway`/`WavjorWatching`)
+ * against hand-built, deterministic local fixture data (`fixtures.ts`) —
+ * never JSX copies, never a live engine run, never a Supabase read or write.
+ * Covers all four Dashboard intelligence sections (Dashboard V2
+ * consolidation — previously only three of the four were covered here).
  *
  * PROVEN SAFE, not just assumed:
  * 1. `NODE_ENV !== "development"` hard-404s below — this route cannot be
@@ -36,15 +44,22 @@ export const metadata: Metadata = { title: "Radar Preview (dev only)" };
  * 3. Every prop below is built ONLY from `fixtures.ts`'s hardcoded
  *    literals, piped through the real, pure, synchronous mapping functions
  *    (`radarToBackgroundItem`, `buildRadarIntelligencePresentation`,
- *    `buildRadarCandidates`) — none of these import Supabase, FMP, OpenAI,
- *    the Global Scanner, orchestration, or the alert-trigger engine. This
- *    file itself imports none of those either.
+ *    `buildRadarCandidates`, `dedupeCrossEngineBySymbol`) — none of these
+ *    import Supabase, FMP, OpenAI, the Global Scanner, orchestration, or the
+ *    alert-trigger engine. This file itself imports none of those either.
+ *    `WHAT_MATTERS_SCENARIOS` skips the Brain entirely and hand-builds the
+ *    `IntelligenceFinding[]` shape directly (see `fixtures.ts`'s own doc
+ *    comment) — `IntelligenceSurface` itself never fetches anything.
  * 4. `WavjorWatching` reads `useAlertsStore` (Zustand) for its optional
  *    alert-rule rows — that store has no fetch/persist middleware of its
  *    own (see `stores/alerts-store.ts`) and is only ever hydrated by
  *    `(app)/layout.tsx`, which this route (living outside the `(app)`
  *    route group) never renders — so it stays at its default empty
  *    `rules: []`, never touching Supabase.
+ * 5. `IntelligenceSurface`'s AI-explanation drawer only fires a server
+ *    action from an explicit, user-triggered button click inside a closed-
+ *    by-default `Sheet` — never on mount, matching this app's "explicit
+ *    generation only" cost discipline. Nothing on this page fetches on load.
  */
 export default function RadarPreviewPage() {
   if (process.env.NODE_ENV !== "development") {
@@ -87,6 +102,14 @@ export default function RadarPreviewPage() {
     awayPairs.map((pair) => [pair.item.id, pair.presentation]),
   );
 
+  // Dashboard V2 consolidation — proves `dedupeCrossEngineBySymbol()` really
+  // suppresses a legacy Signal-origin duplicate for the same symbol as a
+  // richer V2 radar transition, using the real production function (not a
+  // reimplementation) over a raw candidate list that deliberately includes
+  // both.
+  const rawAwayItemsWithLegacyDuplicate = [...awayItems, LEGACY_DUPLICATE_SIGNAL_ITEM];
+  const dedupedAwayItems = dedupeCrossEngineBySymbol(rawAwayItemsWithLegacyDuplicate);
+
   const watchingPairs = WAVJOR_IS_WATCHING_SCENARIOS.map(toItemAndPresentation);
   const watchingItems = watchingPairs.map((pair) => pair.item);
   const watchingPresentations = Object.fromEntries(
@@ -106,6 +129,11 @@ export default function RadarPreviewPage() {
         </p>
       </div>
 
+      <div className="flex flex-col gap-3">
+        <h1 className="text-foreground text-lg font-bold">What Matters to You Today</h1>
+        <IntelligenceSurface findings={WHAT_MATTERS_SCENARIOS} hasError={false} />
+      </div>
+
       <div className="flex flex-col gap-10">
         <h1 className="text-foreground text-lg font-bold">Wavjor Radar — per-scenario cards</h1>
         {radarSections.map(({ scenario, candidates, presentations }) => (
@@ -122,6 +150,24 @@ export default function RadarPreviewPage() {
         <h1 className="text-foreground text-lg font-bold">While You Were Away</h1>
         <WhileYouWereAway
           items={awayItems}
+          monitoringStatus={monitoringStatus}
+          presentations={awayPresentations}
+        />
+      </div>
+
+      <div className="flex flex-col gap-3">
+        <h1 className="text-foreground text-lg font-bold">
+          While You Were Away — cross-engine duplicate suppression (SMCI)
+        </h1>
+        <p className="text-muted-foreground text-sm leading-relaxed">
+          Raw candidates: {rawAwayItemsWithLegacyDuplicate.length} (includes a legacy-style
+          &quot;SMCI: improving outlook&quot; signal item for the same symbol as the real SMCI
+          radar transition below). After <code>dedupeCrossEngineBySymbol()</code>:{" "}
+          {dedupedAwayItems.length} — the legacy duplicate is suppressed, the richer radar
+          transition wins.
+        </p>
+        <WhileYouWereAway
+          items={dedupedAwayItems}
           monitoringStatus={monitoringStatus}
           presentations={awayPresentations}
         />
