@@ -211,10 +211,20 @@ export async function getBackgroundUserPipeline(
           writeNotification: createServiceRoleWriteRadarNotification(adminClient),
         });
       } catch (error) {
-        console.error(
-          "[background-orchestration/persistence] Radar transition notification failed — best-effort, never fails the pipeline run",
-          error,
-        );
+        // Radar Notifications Production Bugfix — structured, attributable
+        // failure context (never a secret, never a full payload) for
+        // whatever this outer layer can still see a failure from: the
+        // pre-write stages (re-reading current situations, pairing).
+        // Per-candidate write failures are already logged individually,
+        // with more detail, inside `notifyRadarTransitions()` itself — this
+        // catch only fires for something broader (e.g. the post-run
+        // situations read itself failing).
+        console.error("[background-orchestration/persistence] Radar transition notification failed — best-effort, never fails the pipeline run", {
+          stage: "pre-write",
+          errorClass: error instanceof Error ? error.name : typeof error,
+          errorMessage: error instanceof Error ? error.message : String(error),
+          userId,
+        });
       }
     }
     return result;

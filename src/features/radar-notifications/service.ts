@@ -107,8 +107,30 @@ export async function notifyRadarTransitions(
 
   let createdCount = 0;
   for (const candidate of candidates) {
-    const result = await write(params.userId, candidate);
-    if (result.created) createdCount += 1;
+    // Radar Notifications Production Bugfix — each write is isolated so one
+    // candidate's failure (e.g. a database-level conflict-target mismatch)
+    // never silently skips every OTHER candidate this run detected; the
+    // batch stays best-effort overall (a write failure here must never fail
+    // the pipeline run — that contract is enforced one level up, in
+    // `background-orchestration/persistence.ts`'s own try/catch), but is
+    // now per-candidate resilient with a structured, attributable log line
+    // on failure. Never logs `title`/`message` (free-text) or any secret —
+    // only stable, structured identifiers.
+    try {
+      const result = await write(params.userId, candidate);
+      if (result.created) createdCount += 1;
+    } catch (error) {
+      console.error("[radar-notifications/service] notification write failed", {
+        stage: "write",
+        errorClass: error instanceof Error ? error.name : typeof error,
+        errorMessage: error instanceof Error ? error.message : String(error),
+        userId: params.userId,
+        radarSituationId: candidate.radarSituationId,
+        sourceEventId: candidate.sourceEventId,
+        kind: candidate.kind,
+        symbol: candidate.symbol,
+      });
+    }
   }
 
   return {
