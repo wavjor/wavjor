@@ -7,6 +7,7 @@ import { WavjorRadar } from "@/components/dashboard/wavjor-radar";
 import { buildRadarCandidates } from "@/components/dashboard/wavjor-radar-helpers";
 import { WhileYouWereAway } from "@/components/dashboard/while-you-were-away";
 import { WavjorWatching } from "@/components/dashboard/wavjor-watching";
+import { OpportunitiesFeed } from "@/components/opportunities/opportunities-feed";
 import {
   dedupeCrossEngineBySymbol,
   radarToBackgroundItem,
@@ -20,14 +21,18 @@ import type {
 import { NEVER_RUN_MONITORING_STATUS } from "@/features/background-intelligence/types";
 import type { RadarIntelligencePresentation } from "@/features/background-intelligence/radar-intelligence-presentation";
 import type { RadarSituationRecord } from "@/features/radar-engine/types";
+import { queryDiscoveryFeed } from "@/features/discovery-feed/query";
+import type { OpportunityItem } from "@/features/opportunities/types";
 import {
   DAILY_BRIEF_SCENARIOS,
   LEGACY_DUPLICATE_SIGNAL_ITEM,
+  OPPORTUNITIES_SCENARIOS,
   RADAR_CARD_SCENARIOS,
   WAVJOR_IS_WATCHING_SCENARIOS,
   WHAT_MATTERS_SCENARIOS,
   WHILE_YOU_WERE_AWAY_SCENARIOS,
   type DailyBriefScenario,
+  type OpportunitiesScenario,
   type PreviewScenario,
 } from "@/app/dev/radar-preview/fixtures";
 
@@ -36,13 +41,16 @@ export const metadata: Metadata = { title: "Radar Preview (dev only)" };
 /**
  * Radar Presentation Visual Verification Harness — SAFE LOCAL PREVIEW ONLY.
  *
- * Renders the REAL production Dashboard intelligence components
- * (`DailyBrief`/`IntelligenceSurface`/`WavjorRadar`/`WhileYouWereAway`/
- * `WavjorWatching`) against hand-built, deterministic local fixture data
- * (`fixtures.ts`) — never JSX copies, never a live engine run, never a
- * Supabase read or write. Covers all five Dashboard intelligence sections
- * (Dashboard Daily Brief V1 added `DailyBrief`; the prior Dashboard V2
- * consolidation added `IntelligenceSurface` coverage here).
+ * Renders the REAL production Dashboard/Opportunities intelligence
+ * components (`DailyBrief`/`IntelligenceSurface`/`WavjorRadar`/
+ * `WhileYouWereAway`/`WavjorWatching`/`OpportunitiesFeed`) against
+ * hand-built, deterministic local fixture data (`fixtures.ts`) — never JSX
+ * copies, never a live engine run, never a Supabase read or write.
+ * (Opportunities Page V1 added `OpportunitiesFeed`; Dashboard Daily Brief V1
+ * added `DailyBrief`; the prior Dashboard V2 consolidation added
+ * `IntelligenceSurface` coverage here.) The real `/opportunities` route
+ * itself stays auth-gated and rollout-gated in production — this preview
+ * bypasses only the session/action layer, never the presentation logic.
  *
  * PROVEN SAFE, not just assumed:
  * 1. `NODE_ENV !== "development"` hard-404s below — this route cannot be
@@ -163,6 +171,36 @@ export default function RadarPreviewPage() {
     return { scenario, brief, presentations: background.radarPresentations };
   });
 
+  // Opportunities Page V1 — the exact same real, pure `queryDiscoveryFeed()`
+  // + `buildRadarIntelligencePresentation()` chain `service.ts` uses in
+  // production, run here over hand-built fixture records only.
+  function toOpportunityItems(scenario: OpportunitiesScenario): {
+    items: OpportunityItem[];
+    featured: OpportunityItem | null;
+  } {
+    const page = queryDiscoveryFeed(scenario.records);
+    const items: OpportunityItem[] = page.items.map((entry) => ({
+      ...entry,
+      presentation: buildRadarIntelligencePresentation(entry.situation),
+    }));
+    const featured: OpportunityItem | null = scenario.featured
+      ? {
+          situation: scenario.featured,
+          globalRank: null,
+          globalScore: scenario.featured.decisionGuidance?.setupQuality.score ?? null,
+          personalRank: null,
+          personalScore: scenario.featured.decisionGuidance?.actionConfidence.score ?? null,
+          presentation: buildRadarIntelligencePresentation(scenario.featured),
+        }
+      : null;
+    return { items, featured };
+  }
+
+  const opportunitiesSections = OPPORTUNITIES_SCENARIOS.map((scenario) => ({
+    scenario,
+    ...toOpportunityItems(scenario),
+  }));
+
   return (
     <div className="mx-auto flex w-full max-w-[1180px] flex-col gap-16 px-6 py-10">
       <div className="border-gold/30 bg-gold/5 flex flex-col gap-1 rounded-xl border p-4">
@@ -184,6 +222,27 @@ export default function RadarPreviewPage() {
               Scenario {scenario.key} — {scenario.label}
             </p>
             <DailyBrief brief={brief} presentations={presentations} />
+          </div>
+        ))}
+      </div>
+
+      <div className="flex flex-col gap-10">
+        <h1 className="text-foreground text-lg font-bold">Opportunities — per-scenario</h1>
+        {opportunitiesSections.map(({ scenario, items, featured }) => (
+          <div key={scenario.key} className="flex flex-col gap-3">
+            <p className="text-muted-foreground text-xs font-semibold tracking-[0.14em] uppercase">
+              Scenario {scenario.key} — {scenario.label}
+            </p>
+            <OpportunitiesFeed
+              items={items}
+              featured={featured}
+              hasMore={false}
+              nextPageUrl="/opportunities"
+              totalMatching={items.length}
+              hasActiveFilters={scenario.isFiltered}
+              isFiltered={scenario.isFiltered}
+              clearFiltersUrl="/opportunities"
+            />
           </div>
         ))}
       </div>

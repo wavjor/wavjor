@@ -619,3 +619,106 @@ export const DAILY_BRIEF_SCENARIOS: DailyBriefScenario[] = [
   DAILY_BRIEF_DISCOVERY_DAY,
   DAILY_BRIEF_NO_DATA,
 ];
+
+// ---------------------------------------------------------------------------
+// Opportunities Page V1 — Phase 36. Every scenario below reuses the SAME
+// hand-built `RadarSituationRecord`s the Radar/While Away/Watching preview
+// sections already use — never a second set of fixture semantics.
+// ---------------------------------------------------------------------------
+
+export type OpportunitiesScenario = {
+  key: string;
+  label: string;
+  featured: RadarSituationRecord | null;
+  records: RadarSituationRecord[];
+  isFiltered: boolean;
+};
+
+/** A. Featured — a real, fresh, HIGH_QUALITY+ broader opportunity (NVDA already qualifies: Setup 78/HIGH_QUALITY, fresh, not simulated). */
+export const OPPORTUNITIES_FEATURED: OpportunitiesScenario = {
+  key: "A",
+  label: "Featured high-quality broader opportunity",
+  featured: SCENARIO_A_DISCOVERY,
+  records: [SCENARIO_A_DISCOVERY, OWNED_CONCENTRATED_SCENARIO.record, CAUSE_UNKNOWN_SCENARIO.record],
+  isFiltered: false,
+};
+
+/** B. Multiple active opportunities across owned/watchlist/broader relevance — no featured slot forced. */
+export const OPPORTUNITIES_MULTIPLE: OpportunitiesScenario = {
+  key: "B",
+  label: "Multiple active opportunities",
+  featured: null,
+  records: [
+    OWNED_CONCENTRATED_SCENARIO.record,
+    CAUSE_UNKNOWN_SCENARIO.record,
+    DAILY_BRIEF_DISCOVERY_PLTR,
+    DAILY_BRIEF_DISCOVERY_SOFI,
+    WATCHING_SCENARIO.record,
+  ],
+  isFiltered: false,
+};
+
+/** C. Directly-owned opportunity (BTC — concentrated holding). */
+export const OPPORTUNITIES_OWNED: OpportunitiesScenario = {
+  key: "C",
+  label: "Directly-owned opportunity (BTC)",
+  featured: null,
+  records: [OWNED_CONCENTRATED_SCENARIO.record],
+  isFiltered: false,
+};
+
+/** D. Risk mismatch — a high-quality setup not aligned with the user's risk profile, visible not hidden. */
+export const OPPORTUNITIES_RISK_MISMATCH: OpportunitiesScenario = {
+  key: "D",
+  label: "Risk mismatch (DOGE)",
+  featured: null,
+  records: [RISK_MISMATCH_SCENARIO.record],
+  isFiltered: false,
+};
+
+/** E. Cause Unknown — honest, non-suppressed. */
+export const OPPORTUNITIES_CAUSE_UNKNOWN: OpportunitiesScenario = {
+  key: "E",
+  label: "Cause unknown (MSFT)",
+  featured: null,
+  records: [CAUSE_UNKNOWN_SCENARIO.record],
+  isFiltered: false,
+};
+
+/** F. Weakening holding (TSLA — owned, thesis weakening). */
+export const OPPORTUNITIES_WEAKENING: OpportunitiesScenario = {
+  key: "F",
+  label: "Weakening holding (TSLA)",
+  featured: null,
+  records: [WEAKENING_SCENARIO.record],
+  isFiltered: false,
+};
+
+/** G. Empty results — genuinely nothing currently qualifies. */
+export const OPPORTUNITIES_EMPTY: OpportunitiesScenario = {
+  key: "G",
+  label: "Empty results",
+  featured: null,
+  records: [],
+  isFiltered: false,
+};
+
+/** H. Filtered zero-state — the user's filters produced zero matches (distinct copy from a genuinely empty feed). */
+export const OPPORTUNITIES_FILTERED_ZERO: OpportunitiesScenario = {
+  key: "H",
+  label: "Filtered zero-state",
+  featured: null,
+  records: [],
+  isFiltered: true,
+};
+
+export const OPPORTUNITIES_SCENARIOS: OpportunitiesScenario[] = [
+  OPPORTUNITIES_FEATURED,
+  OPPORTUNITIES_MULTIPLE,
+  OPPORTUNITIES_OWNED,
+  OPPORTUNITIES_RISK_MISMATCH,
+  OPPORTUNITIES_CAUSE_UNKNOWN,
+  OPPORTUNITIES_WEAKENING,
+  OPPORTUNITIES_EMPTY,
+  OPPORTUNITIES_FILTERED_ZERO,
+];

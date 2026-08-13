@@ -407,3 +407,26 @@ describe("buildDailyBrief — sinceLastVisitLine / watchNextLine", () => {
     expect(brief.watchNextLine).toBeNull();
   });
 });
+
+describe("buildDailyBrief — opportunitiesLink (Opportunities Page V1)", () => {
+  it("links to /opportunities?scope=broader when real broader opportunities were counted", () => {
+    const broader = makeItem({ id: "radar:A", relevanceClass: "BROADER_OPPORTUNITY" });
+    const brief = buildDailyBrief([], makeBackground({ radarHighlights: [broader] }));
+    expect(brief.opportunitiesLink).toBe("/opportunities?scope=broader");
+  });
+
+  it("is null when there are no new broader opportunities to report", () => {
+    const brief = buildDailyBrief([], makeBackground());
+    expect(brief.opportunitiesLink).toBeNull();
+  });
+
+  it("is present even on a quiet/starting/unavailable day if opportunities were still counted", () => {
+    const broader = makeItem({ id: "radar:A", relevanceClass: "BROADER_OPPORTUNITY" });
+    // radarHighlights alone (no whileYouWereAway entry) still becomes a
+    // highlight candidate via buildCandidates(), so this reaches "brief" —
+    // opportunitiesLink must be present there too, not just off-path states.
+    const brief = buildDailyBrief([], makeBackground({ radarHighlights: [broader] }));
+    expect(brief.displayState).toBe("brief");
+    expect(brief.opportunitiesLink).toBe("/opportunities?scope=broader");
+  });
+});

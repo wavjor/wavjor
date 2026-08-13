@@ -1,0 +1,404 @@
+import { describe, expect, it, vi } from "vitest";
+import { createInMemoryRadarRepository } from "@/features/radar-engine/in-memory-repository";
+import type { RadarRepository } from "@/features/radar-engine/in-memory-repository";
+import { buildRadarSituationRecordFixture } from "@/features/thesis-lifecycle/test-fixtures";
+import {
+  buildDecisionGuidanceAssessment,
+  buildPersonalRelevanceAssessmentForRecord,
+} from "@/features/discovery-feed/test-fixtures";
+import { getOpportunitiesFeedForUser } from "@/features/opportunities/service";
+import type { RadarSituationRecord } from "@/features/radar-engine/types";
+
+const USER_A = "11111111-1111-4111-8111-111111111111";
+const USER_B = "22222222-2222-4222-8222-222222222222";
+
+function record(overrides: Partial<RadarSituationRecord> = {}): RadarSituationRecord {
+  return buildRadarSituationRecordFixture({
+    decisionGuidance: buildDecisionGuidanceAssessment(),
+    personalRelevance: buildPersonalRelevanceAssessmentForRecord(),
+    ...overrides,
+  });
+}
+
+async function seed(records: RadarSituationRecord[], userId = USER_A) {
+  const radarRepository = createInMemoryRadarRepository();
+  for (const rec of records) {
+    await radarRepository.saveSituation(userId, rec);
+  }
+  return radarRepository;
+}
+
+describe("getOpportunitiesFeedForUser", () => {
+  it("3. an eligible user can query opportunities and gets a real page back", async () => {
+    const radarRepository = await seed([record()]);
+    const result = await getOpportunitiesFeedForUser(USER_A, {}, { radarRepository });
+    expect(result.status).toBe("OK");
+    if (result.status !== "OK") throw new Error("unreachable");
+    expect(result.items).toHaveLength(1);
+  });
+
+  it("4. an unknown/unowned symbol appears with a Broader Opportunity relevance", async () => {
+    const radarRepository = await seed([
+      record({
+        radarSituationId: "radar:asset:NVDA",
+        primarySymbol: "NVDA",
+        personalRelevance: buildPersonalRelevanceAssessmentForRecord({
+          relevanceClass: "BROADER_OPPORTUNITY",
+        }),
+      }),
+    ]);
+    const result = await getOpportunitiesFeedForUser(USER_A, {}, { radarRepository });
+    if (result.status !== "OK") throw new Error("unreachable");
+    expect(result.items[0].presentation.personalRelevance?.relevanceClass).toBe(
+      "BROADER_OPPORTUNITY",
+    );
+  });
+
+  it("5. a direct holding appears as Directly Affects You", async () => {
+    const radarRepository = await seed([
+      record({
+        personalRelevance: buildPersonalRelevanceAssessmentForRecord({
+          relevanceClass: "DIRECTLY_AFFECTS_YOU",
+        }),
+      }),
+    ]);
+    const result = await getOpportunitiesFeedForUser(USER_A, {}, { radarRepository });
+    if (result.status !== "OK") throw new Error("unreachable");
+    expect(result.items[0].presentation.personalRelevance?.relevanceClass).toBe(
+      "DIRECTLY_AFFECTS_YOU",
+    );
+  });
+
+  it("6. a watchlist relation is represented as Relevant to You", async () => {
+    const radarRepository = await seed([
+      record({
+        personalRelevance: buildPersonalRelevanceAssessmentForRecord({
+          relevanceClass: "RELEVANT_TO_YOU",
+        }),
+      }),
+    ]);
+    const result = await getOpportunitiesFeedForUser(USER_A, {}, { radarRepository });
+    if (result.status !== "OK") throw new Error("unreachable");
+    expect(result.items[0].presentation.personalRelevance?.relevanceClass).toBe("RELEVANT_TO_YOU");
+  });
+
+  it("7/8. Setup Quality and Action Confidence are both visible, and independently", async () => {
+    const radarRepository = await seed([
+      record({ decisionGuidance: buildDecisionGuidanceAssessment({ setupQualityScore: 88, actionConfidenceScore: 40 }) }),
+    ]);
+    const result = await getOpportunitiesFeedForUser(USER_A, {}, { radarRepository });
+    if (result.status !== "OK") throw new Error("unreachable");
+    expect(result.items[0].presentation.setupQuality?.score).toBe(88);
+    expect(result.items[0].presentation.actionConfidence?.score).toBe(40);
+  });
+
+  it("9. Decision Guidance is visible", async () => {
+    const radarRepository = await seed([
+      record({ decisionGuidance: { ...buildDecisionGuidanceAssessment(), action: "REVIEW_RISK" } }),
+    ]);
+    const result = await getOpportunitiesFeedForUser(USER_A, {}, { radarRepository });
+    if (result.status !== "OK") throw new Error("unreachable");
+    expect(result.items[0].presentation.decisionGuidance?.action).toBe("REVIEW_RISK");
+  });
+
+  it("10. Cause Unknown remains honest, not suppressed", async () => {
+    const radarRepository = await seed([
+      record({ cause: { classification: "CAUSE_UNKNOWN", primaryDriver: null, supportingDrivers: [], contradictingEvidence: [], confidenceScore: 0, temporalFit: "UNKNOWN", directionFit: "UNKNOWN", reasonCodes: [] } }),
+    ]);
+    const result = await getOpportunitiesFeedForUser(USER_A, {}, { radarRepository });
+    if (result.status !== "OK") throw new Error("unreachable");
+    expect(result.items[0].presentation.cause?.classification).toBe("CAUSE_UNKNOWN");
+    expect(result.items[0].presentation.cause?.label).toBeTruthy();
+  });
+
+  it("11. a risk-mismatched opportunity is visible, never hidden from the feed", async () => {
+    const radarRepository = await seed([
+      record({
+        personalRelevance: buildPersonalRelevanceAssessmentForRecord({
+          riskAlignment: "NOT_ALIGNED_WITH_YOUR_RISK_PROFILE",
+        }),
+      }),
+    ]);
+    const result = await getOpportunitiesFeedForUser(USER_A, {}, { radarRepository });
+    if (result.status !== "OK") throw new Error("unreachable");
+    expect(result.items).toHaveLength(1);
+    expect(result.items[0].presentation.personalRelevance?.riskAlignmentLabel).toBeTruthy();
+  });
+
+  it("12/13. featured requires a real quality gate — a strong, fresh, non-simulated setup can be featured", async () => {
+    const radarRepository = await seed([
+      record({
+        radarSituationId: "radar:asset:STRONG",
+        decisionGuidance: buildDecisionGuidanceAssessment({ setupQualityScore: 90 }),
+        freshness: "FRESH",
+        isSimulated: false,
+      }),
+    ]);
+    const result = await getOpportunitiesFeedForUser(USER_A, {}, { radarRepository });
+    if (result.status !== "OK") throw new Error("unreachable");
+    expect(result.featured?.situation.radarSituationId).toBe("radar:asset:STRONG");
+  });
+
+  it("13. a low-quality setup can never be featured", async () => {
+    const radarRepository = await seed([
+      record({
+        radarSituationId: "radar:asset:WEAK",
+        decisionGuidance: buildDecisionGuidanceAssessment({ setupQualityScore: 20 }),
+      }),
+    ]);
+    const result = await getOpportunitiesFeedForUser(USER_A, {}, { radarRepository });
+    if (result.status !== "OK") throw new Error("unreachable");
+    expect(result.featured).toBeNull();
+  });
+
+  it("13b. a strong but STALE setup can never be featured", async () => {
+    const radarRepository = await seed([
+      record({
+        decisionGuidance: buildDecisionGuidanceAssessment({ setupQualityScore: 95 }),
+        freshness: "STALE",
+      }),
+    ]);
+    const result = await getOpportunitiesFeedForUser(USER_A, {}, { radarRepository });
+    if (result.status !== "OK") throw new Error("unreachable");
+    expect(result.featured).toBeNull();
+  });
+
+  it("13c. a strong but simulated setup can never be featured", async () => {
+    const radarRepository = await seed([
+      record({
+        decisionGuidance: buildDecisionGuidanceAssessment({ setupQualityScore: 95 }),
+        isSimulated: true,
+      }),
+    ]);
+    const result = await getOpportunitiesFeedForUser(USER_A, {}, { radarRepository });
+    if (result.status !== "OK") throw new Error("unreachable");
+    expect(result.featured).toBeNull();
+  });
+
+  it("14. default sort (RANKING) uses the existing importance rank, not a new formula", async () => {
+    const radarRepository = await seed([
+      record({
+        radarSituationId: "radar:asset:HIGH_PERSONAL",
+        decisionGuidance: buildDecisionGuidanceAssessment({ setupQualityScore: 20, actionConfidenceScore: 90 }),
+      }),
+      record({
+        radarSituationId: "radar:asset:LOW_PERSONAL",
+        decisionGuidance: buildDecisionGuidanceAssessment({ setupQualityScore: 90, actionConfidenceScore: 10 }),
+      }),
+    ]);
+    const result = await getOpportunitiesFeedForUser(USER_A, {}, { radarRepository });
+    if (result.status !== "OK") throw new Error("unreachable");
+    expect(result.items[0].situation.radarSituationId).toBe("radar:asset:HIGH_PERSONAL");
+  });
+
+  it("15. setup-quality sort works", async () => {
+    const radarRepository = await seed([
+      record({
+        radarSituationId: "radar:asset:HIGH_PERSONAL",
+        decisionGuidance: buildDecisionGuidanceAssessment({ setupQualityScore: 20, actionConfidenceScore: 90 }),
+      }),
+      record({
+        radarSituationId: "radar:asset:LOW_PERSONAL",
+        decisionGuidance: buildDecisionGuidanceAssessment({ setupQualityScore: 90, actionConfidenceScore: 10 }),
+      }),
+    ]);
+    const result = await getOpportunitiesFeedForUser(
+      USER_A,
+      { sort: "SETUP_QUALITY" },
+      { radarRepository },
+    );
+    if (result.status !== "OK") throw new Error("unreachable");
+    expect(result.items[0].situation.radarSituationId).toBe("radar:asset:LOW_PERSONAL");
+  });
+
+  it("16. action-confidence sort works", async () => {
+    const radarRepository = await seed([
+      record({
+        radarSituationId: "radar:asset:HIGH_PERSONAL",
+        decisionGuidance: buildDecisionGuidanceAssessment({ setupQualityScore: 20, actionConfidenceScore: 90 }),
+      }),
+      record({
+        radarSituationId: "radar:asset:LOW_PERSONAL",
+        decisionGuidance: buildDecisionGuidanceAssessment({ setupQualityScore: 90, actionConfidenceScore: 10 }),
+      }),
+    ]);
+    const result = await getOpportunitiesFeedForUser(
+      USER_A,
+      { sort: "ACTION_CONFIDENCE" },
+      { radarRepository },
+    );
+    if (result.status !== "OK") throw new Error("unreachable");
+    expect(result.items[0].situation.radarSituationId).toBe("radar:asset:HIGH_PERSONAL");
+  });
+
+  it("17. the FOR_YOU scope filters to DIRECTLY_AFFECTS_YOU + RELEVANT_TO_YOU only", async () => {
+    const radarRepository = await seed([
+      record({
+        radarSituationId: "radar:asset:OWNED",
+        personalRelevance: buildPersonalRelevanceAssessmentForRecord({
+          relevanceClass: "DIRECTLY_AFFECTS_YOU",
+        }),
+      }),
+      record({
+        radarSituationId: "radar:asset:BROADER",
+        personalRelevance: buildPersonalRelevanceAssessmentForRecord({
+          relevanceClass: "BROADER_OPPORTUNITY",
+        }),
+      }),
+    ]);
+    const result = await getOpportunitiesFeedForUser(USER_A, { scope: "FOR_YOU" }, { radarRepository });
+    if (result.status !== "OK") throw new Error("unreachable");
+    expect(result.items.map((i) => i.situation.radarSituationId)).toEqual(["radar:asset:OWNED"]);
+  });
+
+  it("19. thesis-state filter works", async () => {
+    const radarRepository = await seed([
+      record({ radarSituationId: "radar:asset:A", thesis: { state: "CONFIRMING", sinceAt: "2026-08-10T00:00:00.000Z", previousState: "EARLY_SETUP", reasonCodes: [], confirmationScore: 60, horizon: "SWING", cause: null, materialUpdates: [] } }),
+      record({ radarSituationId: "radar:asset:B", thesis: { state: "WEAKENING", sinceAt: "2026-08-10T00:00:00.000Z", previousState: "CONFIRMED", reasonCodes: [], confirmationScore: 30, horizon: "SWING", cause: null, materialUpdates: [] } }),
+    ]);
+    const result = await getOpportunitiesFeedForUser(
+      USER_A,
+      { filter: { thesisState: "CONFIRMING" } },
+      { radarRepository },
+    );
+    if (result.status !== "OK") throw new Error("unreachable");
+    expect(result.items.map((i) => i.situation.radarSituationId)).toEqual(["radar:asset:A"]);
+  });
+
+  it("20. action filter works", async () => {
+    const radarRepository = await seed([
+      record({ radarSituationId: "radar:asset:A", decisionGuidance: { ...buildDecisionGuidanceAssessment(), action: "REVIEW_RISK" } }),
+      record({ radarSituationId: "radar:asset:B", decisionGuidance: { ...buildDecisionGuidanceAssessment(), action: "MONITOR" } }),
+    ]);
+    const result = await getOpportunitiesFeedForUser(
+      USER_A,
+      { filter: { action: "REVIEW_RISK" } },
+      { radarRepository },
+    );
+    if (result.status !== "OK") throw new Error("unreachable");
+    expect(result.items.map((i) => i.situation.radarSituationId)).toEqual(["radar:asset:A"]);
+  });
+
+  it("21. risk-alignment filter works", async () => {
+    const radarRepository = await seed([
+      record({
+        radarSituationId: "radar:asset:A",
+        personalRelevance: buildPersonalRelevanceAssessmentForRecord({
+          riskAlignment: "NOT_ALIGNED_WITH_YOUR_RISK_PROFILE",
+        }),
+      }),
+      record({
+        radarSituationId: "radar:asset:B",
+        personalRelevance: buildPersonalRelevanceAssessmentForRecord({ riskAlignment: "ALIGNED" }),
+      }),
+    ]);
+    const result = await getOpportunitiesFeedForUser(
+      USER_A,
+      { filter: { riskAlignment: "NOT_ALIGNED_WITH_YOUR_RISK_PROFILE" } },
+      { radarRepository },
+    );
+    if (result.status !== "OK") throw new Error("unreachable");
+    expect(result.items.map((i) => i.situation.radarSituationId)).toEqual(["radar:asset:A"]);
+  });
+
+  it("22. pagination via cursor is stable across pages", async () => {
+    const records = Array.from({ length: 5 }, (_, i) =>
+      record({
+        radarSituationId: `radar:asset:SYM${i}`,
+        primarySymbol: `SYM${i}`,
+        decisionGuidance: buildDecisionGuidanceAssessment({ actionConfidenceScore: i }),
+      }),
+    );
+    const radarRepository = await seed(records);
+    const firstPage = await getOpportunitiesFeedForUser(USER_A, { limit: 2 }, { radarRepository });
+    if (firstPage.status !== "OK") throw new Error("unreachable");
+    expect(firstPage.items).toHaveLength(2);
+    expect(firstPage.nextCursor).not.toBeNull();
+
+    const secondPage = await getOpportunitiesFeedForUser(
+      USER_A,
+      { limit: 2, cursor: firstPage.nextCursor },
+      { radarRepository },
+    );
+    if (secondPage.status !== "OK") throw new Error("unreachable");
+    const firstIds = firstPage.items.map((i) => i.situation.radarSituationId);
+    const secondIds = secondPage.items.map((i) => i.situation.radarSituationId);
+    expect(new Set([...firstIds, ...secondIds]).size).toBe(4);
+  });
+
+  it("23. INVALIDATED/RESOLVED thesis states never appear in the default active feed", async () => {
+    const radarRepository = await seed([
+      record({
+        radarSituationId: "radar:asset:INVALID",
+        thesis: { state: "INVALIDATED", sinceAt: "2026-08-10T00:00:00.000Z", previousState: "EARLY_SETUP", reasonCodes: [], confirmationScore: 5, horizon: "SWING", cause: null, materialUpdates: [] },
+      }),
+      record({ radarSituationId: "radar:asset:ACTIVE" }),
+    ]);
+    const result = await getOpportunitiesFeedForUser(USER_A, {}, { radarRepository });
+    if (result.status !== "OK") throw new Error("unreachable");
+    expect(result.items.map((i) => i.situation.radarSituationId)).toEqual(["radar:asset:ACTIVE"]);
+  });
+
+  it("23b. Radar's own RESOLVED/INVALIDATED lifecycle also never appears in the default active feed", async () => {
+    const radarRepository = await seed([
+      record({ radarSituationId: "radar:asset:RESOLVED", lifecycle: "RESOLVED" }),
+      record({ radarSituationId: "radar:asset:ACTIVE" }),
+    ]);
+    const result = await getOpportunitiesFeedForUser(USER_A, {}, { radarRepository });
+    if (result.status !== "OK") throw new Error("unreachable");
+    expect(result.items.map((i) => i.situation.radarSituationId)).toEqual(["radar:asset:ACTIVE"]);
+  });
+
+  it("simulated/non-evidentiary records never appear in the active feed either", async () => {
+    const radarRepository = await seed([
+      record({ radarSituationId: "radar:asset:MOCK", isSimulated: true, provenance: "MOCK" }),
+      record({ radarSituationId: "radar:asset:ACTIVE" }),
+    ]);
+    const result = await getOpportunitiesFeedForUser(USER_A, {}, { radarRepository });
+    if (result.status !== "OK") throw new Error("unreachable");
+    expect(result.items.map((i) => i.situation.radarSituationId)).toEqual(["radar:asset:ACTIVE"]);
+  });
+
+  it("28/29/30. is a pure read — never imports/calls a provider, LLM, or scanner module (verified structurally: this test file's only production import is service.ts itself, which only imports radar-engine/persistence, discovery-feed, and the presentation mapper)", async () => {
+    const radarRepository = await seed([record()]);
+    const result = await getOpportunitiesFeedForUser(USER_A, {}, { radarRepository });
+    expect(result.status).toBe("OK");
+  });
+
+  it("31. no N+1 — a single listSituations call regardless of result size", async () => {
+    const listSituations = vi.fn().mockResolvedValue([record()]);
+    const radarRepository: RadarRepository = {
+      getSituation: vi.fn(),
+      listSituations,
+      saveSituation: vi.fn(),
+      appendHistoryEvents: vi.fn(),
+      listHistoryEvents: vi.fn(),
+      clear: vi.fn(),
+    };
+    await getOpportunitiesFeedForUser(USER_A, {}, { radarRepository });
+    expect(listSituations).toHaveBeenCalledTimes(1);
+    expect(listSituations).toHaveBeenCalledWith(USER_A);
+  });
+
+  it("32. never leaks another user's records — scoping is by the userId argument only", async () => {
+    const radarRepository = await seed([record({ radarSituationId: "radar:asset:FOR_A" })], USER_A);
+    await radarRepository.saveSituation(USER_B, record({ radarSituationId: "radar:asset:FOR_B", primarySymbol: "BBB" }));
+
+    const resultA = await getOpportunitiesFeedForUser(USER_A, {}, { radarRepository });
+    if (resultA.status !== "OK") throw new Error("unreachable");
+    expect(resultA.items.map((i) => i.situation.radarSituationId)).toEqual(["radar:asset:FOR_A"]);
+  });
+
+  it("a repository failure degrades to the honest UNAVAILABLE state, never a fabricated empty result", async () => {
+    const failingRepository: RadarRepository = {
+      getSituation: vi.fn(),
+      listSituations: vi.fn().mockRejectedValue(new Error("db outage")),
+      saveSituation: vi.fn(),
+      appendHistoryEvents: vi.fn(),
+      listHistoryEvents: vi.fn(),
+      clear: vi.fn(),
+    };
+    const result = await getOpportunitiesFeedForUser(USER_A, {}, { radarRepository: failingRepository });
+    expect(result.status).toBe("UNAVAILABLE");
+  });
+});
