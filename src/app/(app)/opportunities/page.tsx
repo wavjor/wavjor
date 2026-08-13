@@ -1,0 +1,110 @@
+import type { Metadata } from "next";
+import { PageHeader } from "@/components/ui/page-header";
+import { OpportunityScopeTabs } from "@/components/opportunities/opportunity-scope-tabs";
+import { OpportunityFilters } from "@/components/opportunities/opportunity-filters";
+import { OpportunitiesFeed } from "@/components/opportunities/opportunities-feed";
+import { getOpportunitiesFeedAction } from "@/features/opportunities/actions";
+import {
+  buildOpportunitiesUrl,
+  parseOpportunitiesUrlState,
+  type OpportunitiesSearchParams,
+} from "@/features/opportunities/url-params";
+import { formatRelativeTime } from "@/lib/utils";
+
+export const metadata: Metadata = { title: "Opportunities" };
+
+/**
+ * `/opportunities` — Opportunities Page V1. The full-browsing counterpart
+ * to Dashboard Radar's "top few" summary; see `features/opportunities/
+ * service.ts`'s own doc comment for the complete zero-new-cost query chain.
+ * Rollout-gated: `getOpportunitiesFeedAction()` resolves the
+ * `market_intelligence_v2_discovery` flag server-side before this page ever
+ * renders real data, so an ineligible user gets the honest
+ * "not available yet" state below — never a partially-redacted feed.
+ */
+export default async function OpportunitiesPage({
+  searchParams,
+}: {
+  searchParams: Promise<OpportunitiesSearchParams>;
+}) {
+  const params = await searchParams;
+  const state = parseOpportunitiesUrlState(params);
+  const hasActiveFilters =
+    state.scope !== "ALL" ||
+    state.thesis !== null ||
+    state.action !== null ||
+    state.risk !== null ||
+    state.quality !== null;
+
+  const result = await getOpportunitiesFeedAction({
+    scope: state.scope,
+    sort: state.sort,
+    filter: {
+      thesisState: state.thesis ?? undefined,
+      action: state.action ?? undefined,
+      riskAlignment: state.risk ?? undefined,
+      setupQualityBand: state.quality ?? undefined,
+    },
+    cursor: state.cursor,
+  });
+
+  return (
+    <div className="flex flex-col gap-6">
+      <PageHeader
+        title="Opportunities"
+        description="Wavjor is continuously scanning the market for setups worth your attention."
+      />
+
+      {result.status === "OK" && (
+        <p className="text-muted-foreground -mt-2 text-xs">
+          {result.scanStatus.scannedCount} scanned · {result.scanStatus.activeCount} active
+          opportunit{result.scanStatus.activeCount === 1 ? "y" : "ies"}
+          {result.scanStatus.lastScannedAt && (
+            <> · Last market scan {formatRelativeTime(result.scanStatus.lastScannedAt)}</>
+          )}
+        </p>
+      )}
+
+      {result.status === "NOT_ELIGIBLE" && (
+        <div className="border-border/40 flex flex-col items-center gap-2 rounded-2xl border border-dashed py-16 text-center">
+          <p className="text-foreground/80 text-sm">Opportunities is not available yet.</p>
+          <p className="text-muted-foreground max-w-md text-sm leading-relaxed">
+            This experience is rolling out gradually. Wavjor will let you know when it&apos;s ready
+            for your account.
+          </p>
+        </div>
+      )}
+
+      {result.status === "UNAVAILABLE" && (
+        <div className="border-border/40 flex flex-col items-center gap-2 rounded-2xl border border-dashed py-16 text-center">
+          <p className="text-foreground/80 text-sm">
+            Wavjor couldn&apos;t load Opportunities right now.
+          </p>
+          <p className="text-muted-foreground max-w-md text-sm leading-relaxed">
+            It will keep trying automatically — check back shortly.
+          </p>
+        </div>
+      )}
+
+      {result.status === "OK" && (
+        <>
+          <div className="flex flex-col gap-4">
+            <OpportunityScopeTabs state={state} />
+            <OpportunityFilters state={state} />
+          </div>
+
+          <OpportunitiesFeed
+            items={result.items}
+            featured={result.featured}
+            hasMore={result.nextCursor !== null}
+            nextPageUrl={buildOpportunitiesUrl(state, { cursor: result.nextCursor })}
+            totalMatching={result.totalMatching}
+            hasActiveFilters={hasActiveFilters}
+            isFiltered={hasActiveFilters}
+            clearFiltersUrl="/opportunities"
+          />
+        </>
+      )}
+    </div>
+  );
+}
