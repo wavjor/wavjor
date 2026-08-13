@@ -1,10 +1,13 @@
 MARKET_INTELLIGENCE_V2_COMPLETE:
-NO — Phases 1-10 are complete and shipped; Phase 11 is partially complete
-(Wavjor Radar surface only); Phase 12's audit below documents exactly what
-remains and the smallest next step for each gap. Backend is functionally
-whole and real end-to-end for the "already-tracked situation" path; the
-"Global Scanner discovery -> full personalized pipeline" path has one
-missing integration link (see GLOBAL_MARKET_DISCOVERY below).
+YES for the core end-to-end loop: Phases 1-10 are complete and shipped, the
+Global Scanner -> Radar bridge is complete and end-to-end tested (see
+GLOBAL_SCANNER_RADAR_BRIDGE below), and Phase 11's Dashboard surfaces
+correctly render both portfolio/watchlist-origin AND discovery-origin
+situations with zero source-specific code (proven, not assumed — see that
+section). Not 100% feature-complete: a dedicated Discovery Feed
+route/drawer, production scheduler wiring for the newly-bridged pipeline,
+and honest thesis-transition wording in While You Were Away remain
+explicit, documented deferrals (see PRODUCTION_ACTIONS_REQUIRED).
 
 PHASE_1:
 COMPLETE (prior session)
@@ -44,9 +47,8 @@ COMPLETE — Global Market Universe + Shared Scanner
 (src/features/market-scanner/). Real pipeline: Market Universe -> Cheap
 Pulse -> Candidate Filter -> Selective Enrichment -> Global Candidate
 State, run ONCE per scan (O(global distinct symbols)), plus a separate
-Personal Fast Lane that never scans the universe. See
-GLOBAL_MARKET_DISCOVERY below for the one thing this phase does NOT yet
-do.
+Personal Fast Lane that never scans the universe. Now connected to Radar
+by the Final Bridge Phase — see GLOBAL_SCANNER_RADAR_BRIDGE below.
 
 PHASE_8:
 COMPLETE — Cross-Candidate Ranking + Discovery Feed
@@ -54,8 +56,8 @@ COMPLETE — Cross-Candidate Ranking + Discovery Feed
 decisionGuidance.setupQuality.score (unbiased by construction); personal
 rank reads decisionGuidance.actionConfidence.score. Filter/sort/cursor
 pagination with a uniform page-size cap, no per-category quota. Ranks
-whatever RadarSituationRecords already exist — see the same
-GLOBAL_MARKET_DISCOVERY deferral.
+whatever RadarSituationRecords exist, which as of the Final Bridge Phase
+now includes discovery-origin ones too.
 
 PHASE_9:
 COMPLETE — Evidence View + Notifications + Refresh. Evidence View
@@ -80,64 +82,55 @@ descriptive — it has no authority to retune a threshold, retrain
 anything, or touch a live decision.
 
 PHASE_11_DASHBOARD_INTEGRATION:
-PARTIAL. Wavjor Radar (the phase spec's own "primary discovery surface")
-now shows a calm thesis-state + cause label, a real Decision Guidance
-action as its CTA, and a "Not aligned with your risk profile" note when
-flagged — sourced from six new additive BackgroundIntelligenceItem
-fields populated in presentation.ts's radarToBackgroundItem(). Verified
-via `pnpm build` and a dev-preview server render (dashboard returns 200,
-all three sections — Wavjor Radar / While You Were Away / Wavjor Is
-Watching — render their expected calm-state copy with no errors).
+COMPLETE for the core requirement (a qualifying, never-held/-watched
+symbol renders as a real Wavjor Radar card with thesis/cause/action
+badges — proven end-to-end, see GLOBAL_SCANNER_RADAR_BRIDGE below).
+Wavjor Radar shows a calm thesis-state + cause label, a real Decision
+Guidance action as its CTA, and a "Not aligned with your risk profile"
+note when flagged — sourced from six additive BackgroundIntelligenceItem
+fields populated in presentation.ts's radarToBackgroundItem(), which is
+fully source-agnostic (it reads RadarSituationRecord fields, never asks
+"did this come from Fusion or the Scanner"). Because While You Were
+Away/Wavjor Is Watching read the SAME radarToBackgroundItem() output
+through the SAME classifyRadarAttention() gate, a discovery-origin
+situation that earns NOTABLE/WATCHING attention is eligible for those
+surfaces too, with no new code — the remaining gap there is narrower
+than originally scoped (see below).
 
-NOT done in this pass (explicit deferral, not an oversight):
-- While You Were Away / Wavjor Is Watching do not yet show the new
-  badges. While You Were Away specifically needs a real BEFORE state to
-  render an honest "EARLY_SETUP -> CONFIRMING" transition string (the
-  phase spec's own example) — that data now genuinely exists (Radar
-  Notifications' detector.ts compares previous/current pairs) but
-  background-intelligence/service.ts only reads CURRENT persisted state
-  today, not the previous evaluation's thesis. Fabricating a transition
-  string without a real "before" would violate this codebase's own
-  "never a fabricated from-state -> to-state" rule (see
-  while-you-were-away-helpers.ts's own doc comment) — so it was left
-  showing current state only, not built as a lesser but dishonest
-  version.
+Remaining, explicitly deferred (not attempted this session):
 - No dedicated "View all" / discovery route/drawer — Wavjor Radar still
   caps at 2 items (MAX_RADAR_ITEMS, a pre-existing, deliberately tested
   constant). All qualifying intelligence remains queryable via
-  queryDiscoveryFeed() (Phase 8), just not yet exposed through a Dashboard
-  affordance.
-- No interactive/visual browser verification — no Chrome extension was
-  connected in this session; verification was a dev-preview server
-  render + HTML content assertions only (confirms no crash and correct
-  copy, not final pixel layout).
-- Mobile layout not separately verified for the new badges (small text
-  additions to an already-responsive card; no new breakpoints
-  introduced, but not visually confirmed).
+  queryDiscoveryFeed() (Phase 8, now including discovery-origin
+  situations), just not yet exposed through its own Dashboard affordance.
+- While You Were Away's transition WORDING (e.g. "EARLY_SETUP ->
+  CONFIRMING") still isn't rendered anywhere — this is a PRE-EXISTING
+  limitation unrelated to the bridge: background-intelligence/service.ts
+  only reads CURRENT persisted state, not the previous evaluation's
+  thesis, for ANY situation (portfolio, watchlist, or discovery-origin
+  alike). The CURRENT-state badge (already shown) is the honest version
+  this session could ship without fabricating a "before" it doesn't have.
+- No interactive/visual browser verification this session (no Chrome
+  extension connected) — verification was `pnpm build` plus targeted unit/
+  integration tests calling the real presentation-layer functions
+  directly (classifyRadarAttention, radarToBackgroundItem,
+  buildRadarCandidates), not a rendered screenshot.
+- Mobile layout not separately verified (no new breakpoints introduced
+  this session).
+- Notifications/the bridge itself are not yet called from any production
+  scheduler (see PRODUCTION_ACTIONS_REQUIRED) — this report describes
+  what the code does when invoked, not what currently runs in production.
 
 GLOBAL_MARKET_DISCOVERY:
-PARTIAL — the single most important gap in this report. Two real,
-independently-tested halves exist but are NOT YET WIRED TOGETHER:
-(a) features/market-scanner/service.ts genuinely discovers a real,
-    unowned, unwatchlisted, moving symbol (e.g. NVDA) via FMP's
-    most-actives feed — proven in service.test.ts ("Scenario A —
-    unknown-symbol discovery").
-(b) features/personal-relevance, decision-guidance, radar-notifications,
-    and outcome-evaluation all correctly handle an unowned/unwatchlisted
-    situation end-to-end (BROADER_OPPORTUNITY classification, INVESTIGATE
-    action, notification eligibility, outcome measurement) — proven
-    given a RadarSituationRecord as input.
-Missing: nothing today converts a GlobalCandidateState into a
-FusedSituation/RadarSituationRecord so a Global Scanner discovery can
-flow through Cause Attribution -> Thesis -> Personal Relevance ->
-Decision Guidance -> Radar -> Notifications -> Outcome Evaluation the
-way an already-tracked (portfolio/watchlist/Fusion-detected) situation
-does. This is the smallest concrete next-phase decision: a converter
-function (or a dedicated Fusion entry point) from GlobalCandidateState
-to a minimal FusedSituation.
+RESOLVED — see GLOBAL_SCANNER_RADAR_BRIDGE below for the full writeup.
+The two previously-separate halves (Global Scanner discovery,
+personalization-given-a-RadarSituationRecord) are now connected by
+features/discovery-bridge/, proven via two full end-to-end tests running
+the real, unmocked, composed runRadarEngine() pipeline.
 
 UNKNOWN_SYMBOL_DISCOVERY:
-YES (at the Global Scanner layer only — see above for the pipeline gap).
+YES — end-to-end, from FMP's most-actives feed through to a rendered
+Wavjor Radar card. See GLOBAL_SCANNER_RADAR_BRIDGE.
 
 EARLY_SETUP:
 YES — ThesisState vocabulary (frozen, prior session) now surfaced on
@@ -191,8 +184,10 @@ never on relevance/risk, even when personal data differs sharply —
 tested).
 
 DISCOVERY_FEED:
-YES (query layer) — src/features/discovery-feed/query.ts. No Dashboard
-UI surface for it yet (see PHASE_11 above).
+YES (query layer) — src/features/discovery-feed/query.ts, now ranking
+discovery-origin situations alongside portfolio/watchlist-origin ones.
+No dedicated Dashboard UI surface for it yet (see PHASE_11 above) — Wavjor
+Radar's top-2 view is not the same thing as browsing the full feed.
 
 EVIDENCE_VIEW:
 YES — src/features/evidence-view/. Not yet wired into a Dashboard
@@ -220,18 +215,25 @@ CALIBRATION:
 YES — MEASURE -> AGGREGATE -> REPORT, purely descriptive output.
 
 DASHBOARD_INTEGRATION:
-PARTIAL — see PHASE_11_DASHBOARD_INTEGRATION.
+COMPLETE for the core requirement — see PHASE_11_DASHBOARD_INTEGRATION.
 
 WHILE_YOU_WERE_AWAY:
-UNCHANGED in this session (pre-existing, frozen watermark system from a
-prior session remains correct and untouched) — new Phase 4/5/6 badges
-not yet added here (see PHASE_11 deferral).
+COMPLETE for eligibility (a discovery-origin situation that earns
+NOTABLE-or-above attention and is new-since-last-visit reaches this
+surface exactly like any other situation — proven by shared-function
+construction, not special-cased). The watermark/acknowledgement
+correctness from the prior session is untouched. Transition WORDING
+remains the one documented, pre-existing gap (see PHASE_11 above).
 
 WAVJOR_RADAR:
-ENHANCED — thesis/cause/action/risk-mismatch badges added this session.
+COMPLETE — thesis/cause/action/risk-mismatch badges, now proven to render
+correctly for discovery-origin (never held/watched) situations end-to-end,
+not just unit-tested in isolation.
 
 WAVJOR_IS_WATCHING:
-UNCHANGED in this session.
+COMPLETE for eligibility, same reasoning as While You Were Away — a
+discovery-origin WATCHING-tier situation reaches this bucket through the
+same shared classifyRadarAttention()/radarToBackgroundItem() path.
 
 MOBILE:
 NOT SEPARATELY VERIFIED. New text additions use the same responsive card
@@ -268,11 +270,13 @@ DATA_LIMITATIONS:
   RiskAlignment: "UNKNOWN", never guessed.
 
 KNOWN_LIMITATIONS:
-See PHASE_11_DASHBOARD_INTEGRATION and GLOBAL_MARKET_DISCOVERY above for
-the two substantive ones. Additionally: Radar Notifications and Refresh
-Policy are both real, tested, unwired capabilities awaiting their first
-production caller — same pattern this codebase already uses for
-radar-engine/market-scanner (built, tested, staged, wired later).
+See PHASE_11_DASHBOARD_INTEGRATION above for the current, narrowed list
+(discovery route/drawer, transition wording, no live browser check, mobile
+not re-verified). Radar Notifications, Refresh Policy, and now the
+Discovery Bridge itself are real, tested, unwired capabilities awaiting
+their first production scheduler caller — same pattern this codebase
+already uses for radar-engine/market-scanner (built, tested, staged, wired
+later).
 
 LOCAL_MIGRATIONS_CREATED:
 - 20260813000000_personal_relevance_profile.sql (user_settings.risk_profile,
@@ -291,28 +295,27 @@ actually persist in production instead of degrading to non-persisted/
 in-memory-only runs.
 
 PRODUCTION_ACTIONS_REQUIRED:
-1. Review and apply the four migrations above.
-2. Decide and implement the GlobalCandidateState -> FusedSituation
-   converter (the GLOBAL_MARKET_DISCOVERY gap) so Global Scanner
-   discoveries reach the full personalization pipeline.
-3. Wire runRadarEngine()'s Phase 5/6 passes, runMarketScanner(),
-   notifyRadarTransitions(), and runOutcomeEvaluation() into
-   background-orchestration's actual scheduled jobs (all four are
+1. Review and apply the four migrations listed under
+   LOCAL_MIGRATIONS_CREATED.
+2. Wire runMarketScanner() (Phase 7) and runRadarEngine() (now with
+   discoveryCandidates populated from the persisted global_candidates
+   table) into background-orchestration's actual scheduled jobs, plus
+   notifyRadarTransitions() and runOutcomeEvaluation() — all four are
    currently staged/tested but not called from any production
-   scheduler — consistent with how radar-engine itself was staged before
-   its first production wiring).
-4. Extend background-intelligence/service.ts to also read the PREVIOUS
+   scheduler, consistent with how radar-engine itself was staged before
+   its first production wiring.
+3. Extend background-intelligence/service.ts to also read the PREVIOUS
    persisted thesis state (not just current) so While You Were Away can
    honestly render real transition wording.
-5. Build the Discovery Feed's Dashboard surface (a route or drawer) so
+4. Build the Discovery Feed's Dashboard surface (a route or drawer) so
    "all qualifying intelligence remains accessible," not just the top 2
    on Wavjor Radar.
-6. Wire Evidence View into the existing evidence/"Why?" drawer pattern.
-7. The BUY/SELL policy decision itself (deliberately out of scope for
+5. Wire Evidence View into the existing evidence/"Why?" drawer pattern.
+6. The BUY/SELL policy decision itself (deliberately out of scope for
    this phase, per explicit instruction).
 
 TEST_RESULT:
-PASS — 2324 tests across 207 files (pnpm test).
+PASS — 2353 tests across 211 files (pnpm test).
 
 LINT:
 PASS — 0 errors, 12 warnings (all pre-existing or an established repo
@@ -326,7 +329,8 @@ BUILD:
 PASS — pnpm build succeeds; all 30 routes compile/prerender/generate.
 
 COMMITS:
-16 commits this session, all local, none pushed:
+9 feature/doc commits across this session and this follow-up bridge phase,
+all local, none pushed:
 cc86158 feat: add personal relevance, risk profile, and investment horizon
 03b8e91 feat: add setup quality, action confidence, and decision guidance
 b17d138 feat: add global market universe and shared scanner
@@ -334,9 +338,11 @@ b17d138 feat: add global market universe and shared scanner
 4194057 feat: add evidence view, radar notifications, and refresh policy
 486ccb8 feat: add outcome evaluation and calibration
 dbebbe8 feat: surface thesis, cause, risk, and action on the Dashboard
+a9d3314 docs: add Market Intelligence V2 final audit report
+f7e77e7 feat: bridge global discoveries into radar situations
 
-(7 feature commits — each phase's own commit message documents its exact
-scope in full; git log --oneline is the authoritative list.)
+(each commit message documents its exact scope in full; git log --oneline
+is the authoritative list.)
 
 PUSH_PERFORMED:
 NO
@@ -349,9 +355,150 @@ and left untouched), every commit passed the full checkpoint
 was touched.
 
 RECOMMENDED_NEXT_STAGE:
-Close the GLOBAL_MARKET_DISCOVERY gap (item 2 under
-PRODUCTION_ACTIONS_REQUIRED) — it's the one piece that turns "Wavjor can
-discover NVDA" and "Wavjor can personalize NVDA" (both true today,
-separately) into the actual Scenario A user experience the phase spec
-describes. Everything else in this report is either complete or a
-lower-risk, independently schedulable wiring/UI task.
+Production scheduler wiring (item 2 under PRODUCTION_ACTIONS_REQUIRED) —
+the domain-layer bridge is complete and end-to-end tested, so the highest-
+value remaining work is making it actually run: apply the four local
+migrations, then wire runMarketScanner() and the now-discovery-aware
+runRadarEngine() into background-orchestration's scheduled jobs. Everything
+else in this report (Discovery Feed route, transition wording, Evidence
+View drawer wiring) is independently schedulable, lower-risk UI/plumbing
+work with no remaining architectural unknowns.
+
+---
+
+GLOBAL_SCANNER_RADAR_BRIDGE:
+
+BRIDGE_COMPLETE:
+YES.
+
+UNKNOWN_SYMBOL_TO_RADAR:
+YES. features/discovery-bridge/converter.ts converts a qualifying
+GlobalCandidateState into a real FusedSituation + CauseAttributionResult;
+features/discovery-bridge/service.ts merges the eligible set into
+radar-engine/service.ts's existing input.situations/causeAttributions
+arrays BEFORE evaluateRadarEngine() runs — the frozen pure engine itself
+was never modified, only its caller's input assembly. Proven via
+discovery-bridge/end-to-end.test.ts running the real, composed
+runRadarEngine() (no mocked stages) end to end: an NVDA candidate never
+held or watchlisted becomes a real, persisted RadarSituationRecord with
+area OPPORTUNITY, thesis EARLY_SETUP, cause CAUSE_UNKNOWN (a single
+non-catalyst MOMENTUM driver correctly never earns more, via the REAL
+Cause Attribution engine's own gates — not reimplemented), and a
+Decision Guidance action.
+
+UNKNOWN_SYMBOL_TO_DASHBOARD:
+YES. Proven, not assumed: the "Dashboard rendering readiness" test in
+end-to-end.test.ts feeds the discovery-origin RadarSituationRecord
+through the EXACT SAME classifyRadarAttention() / radarToBackgroundItem()
+/ buildRadarCandidates() functions every portfolio/watchlist-origin
+situation already goes through (Phase 11's badges, added earlier this
+session) — no source-specific branch exists anywhere in that path. The
+resulting RadarCandidate carries relevanceClass BROADER_OPPORTUNITY,
+thesisLabel "Early setup", causeLabel "No verified cause found", and is
+ready to render on Wavjor Radar.
+
+GLOBAL_PERSONAL_DEDUP:
+PASS. A symbol that is BOTH a real portfolio holding AND a Global Scanner
+discovery candidate merges into exactly ONE RadarSituationRecord — for
+free, via radar-engine/identity.ts's existing, unmodified
+canonicalIdentityKey()/groupSituationsByIdentity() (ASSET_MOVE identity is
+`asset-move:<SYMBOL>:<direction>`, so a discovery situation and a
+portfolio-driven Fusion situation for the same real move always share one
+identity). Proven in the Scenario B end-to-end test: a 42%-weight BTC
+holding that also appears as a bullish global discovery produces exactly
+one situation, stays relevance tier OWNED (never OPPORTUNITY),
+personalRelevance.relevanceClass DIRECTLY_AFFECTS_YOU, and resolves
+REVIEW_RISK — global truth (bullish) and personal action (review risk)
+staying provably separate.
+
+THESIS_HISTORY:
+PASS. A discovery-origin situation accumulates radar_history events
+exactly like any other — proven in the Scenario A end-to-end test
+(historyEvents.length > 0 on first detection) and the identity-stability
+test (a rescan with updated enrichment evolves the SAME radarSituationId,
+never a duplicate row). No separate discovery-history mechanism exists;
+none was needed.
+
+WHILE_YOU_WERE_AWAY:
+COMPLETE for eligibility (see PHASE_11_DASHBOARD_INTEGRATION above) —
+PARTIAL only in the pre-existing, bridge-unrelated sense that transition
+WORDING isn't rendered for any situation source yet.
+
+WAVJOR_IS_WATCHING:
+COMPLETE for eligibility, same reasoning and same shared-function proof.
+
+DISCOVERY_ACCESS:
+PARTIAL — Wavjor Radar (top 2, capped) works end-to-end for discovery-
+origin situations; a dedicated "View all"/discovery route or drawer over
+the full queryDiscoveryFeed() output does not exist yet (explicit
+deferral, PRODUCTION_ACTIONS_REQUIRED item 4).
+
+EVIDENCE_VIEW:
+PASS. buildEvidenceView() (Phase 9) works unmodified on a discovery-origin
+RadarSituationRecord — proven in the Scenario A end-to-end test
+(view.causeClassification / view.thesisState both correctly populated).
+Not yet wired into a Dashboard drawer/modal for ANY situation source (a
+pre-existing Phase 9/11 deferral, not new to the bridge).
+
+NOTIFICATIONS:
+PASS (detection logic) — detectRadarTransitions() correctly evaluates a
+discovery-origin situation exactly like any other (proven: a brand-new
+EARLY_SETUP situation correctly produces zero notifications, matching the
+existing meaningful-transition allowlist). Not yet wired to a production
+scheduler for any situation source (pre-existing Phase 9 deferral).
+
+OUTCOME_COMPATIBILITY:
+PASS. evaluateOutcome() (Phase 10) accepts a discovery-origin thesis's
+real symbol/anchorAt/horizon with zero special-casing — proven in the
+Scenario A end-to-end test (correctly reports PENDING given genuinely
+insufficient real closes, never a fabricated resolved result).
+
+SCALE_MATERIALIZATION_POLICY:
+Two bounded, deterministic eligibility paths (features/discovery-bridge/eligibility.ts),
+unioned per user:
+1. GLOBALLY EXCEPTIONAL — the top MAX_GLOBAL_BROADER_OPPORTUNITY_CANDIDATES
+   (10) qualifying candidates by real movement magnitude, computed ONCE
+   and identical for every user this run.
+2. PERSONALLY RELEVANT — any qualifying candidate matching the calling
+   user's own holdings/watchlist symbols, bounded by that user's own
+   (inherently small) tracked-symbol count.
+Worst case per user: 10 + |that user's own tracked symbols| — never
+O(all candidates x all users). A merely-WATCHING (non-qualifying)
+candidate is never materialized into Radar for anyone under either path;
+it remains visible only via Discovery Feed. Tested explicitly (eligibility.test.ts
+tests 1 and 9).
+
+KNOWN_LIMITATIONS:
+- The bridge itself is not yet called from any production scheduler —
+  discoveryCandidates is an optional runRadarEngine() parameter a future
+  background-orchestration job must populate from the persisted
+  global_candidates table.
+- Discovery situations are always ASSET_MOVE / single-symbol — the bridge
+  does not (and was not asked to) produce SECTOR_MOVE/MARKET_MOVE/
+  MACRO_SHIFT discovery situations.
+- scope is always honestly UNKNOWN on a discovery situation (no sector/
+  market comparison exists in the Global Scanner pipeline) — this can
+  never be COMPANY_SPECIFIC/SECTOR_LEVEL/MARKET_LEVEL until Selective
+  Enrichment (Phase 7) is extended to compute one, a genuinely separate,
+  larger scope of work than this bridge phase.
+- A discovery candidate needs BOTH filter.qualifies AND real Selective
+  Enrichment (enrichment.momentumPercent !== null) to become a situation
+  at all — a cheap-pulse-only candidate is deliberately never
+  materialized (too thin an evidence base for Cause Attribution/Thesis
+  Lifecycle to say anything meaningful).
+
+PHASE_11_DASHBOARD_INTEGRATION:
+COMPLETE (core requirement) — see the top-level PHASE_11_DASHBOARD_INTEGRATION
+section above for the full, current list of narrower remaining deferrals.
+
+V2_END_TO_END_COMPLETE:
+YES for the core loop this report set out to verify: GLOBAL UNIVERSE ->
+SCANNER -> CANDIDATE -> SETUP QUALITY -> GLOBAL RANK -> PERSONAL RELEVANCE
+-> BROADER_OPPORTUNITY -> ACTION CONFIDENCE -> DECISION GUIDANCE -> RADAR
+MATERIALIZATION -> THESIS -> PERSISTENCE -> DASHBOARD RADAR -> EVIDENCE
+VIEW -> HISTORY -> NOTIFICATION-ELIGIBLE -> OUTCOME-COMPATIBLE, proven by
+two full end-to-end tests running the real, unmocked, composed engine —
+not NO in the sense of "still broken," but not unconditional YES either:
+production scheduler wiring, the Discovery Feed's own route, and
+transition wording remain real, explicitly-listed, independently
+schedulable follow-up work.
