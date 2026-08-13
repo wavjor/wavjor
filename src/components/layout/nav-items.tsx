@@ -7,6 +7,7 @@ import {
   Newspaper,
   PieChart,
   Settings,
+  Telescope,
   type LucideIcon,
 } from "lucide-react";
 
@@ -19,6 +20,7 @@ export type NavItem = {
 
 export const navItems: NavItem[] = [
   { label: "Dashboard", href: "/dashboard", icon: LayoutDashboard },
+  { label: "Opportunities", href: "/opportunities", icon: Telescope },
   { label: "Asset Explorer", href: "/assets", icon: Compass },
   { label: "Portfolio Tracker", href: "/portfolio", icon: PieChart },
   { label: "Watchlist", href: "/watchlist", icon: Eye },

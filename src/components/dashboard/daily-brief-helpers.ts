@@ -303,6 +303,7 @@ export function buildDailyBrief(
   const candidates = buildCandidates(whatMattersFindings, background);
   const highlights = selectHighlights(candidates);
   const displayState = resolveDisplayState(highlights.length > 0, background.monitoringStatus);
+  const opportunitiesLink = changeStats.newOpportunityCount > 0 ? "/opportunities?scope=broader" : null;
 
   if (displayState !== "brief") {
     const lead =
@@ -318,6 +319,7 @@ export function buildDailyBrief(
       changeStats,
       sinceLastVisitLine: buildSinceLastVisitLine(changeStats),
       watchNextLine: null,
+      opportunitiesLink,
       generatedAt: background.monitoringStatus.lastCheckedAt,
     };
   }
@@ -338,6 +340,7 @@ export function buildDailyBrief(
     changeStats,
     sinceLastVisitLine: buildSinceLastVisitLine(changeStats),
     watchNextLine: watchNextLineFor(highlights[0], background.radarPresentations),
+    opportunitiesLink,
     generatedAt: background.monitoringStatus.lastCheckedAt,
   };
 }

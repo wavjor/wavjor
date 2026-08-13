@@ -49,6 +49,8 @@ export type DailyBrief = {
   sinceLastVisitLine: string | null;
   /** A real, deterministic "Wavjor is watching: ..." trailing line derived from the top-ranked highlight's own `RadarIntelligencePresentation.watchNext`, or `null` when no selected highlight has one. */
   watchNextLine: string | null;
+  /** Opportunities Page V1 — `/opportunities?scope=broader` when `changeStats.newOpportunityCount > 0`, else `null`. A small contextual action, never a link on the whole Brief (Phase 31). */
+  opportunitiesLink: string | null;
   /** The freshest relevant persisted intelligence timestamp (`BackgroundMonitoringStatus.lastCheckedAt`) — never the browser's current time. `null` only when `displayState` is `"starting"`/`"unavailable"`. */
   generatedAt: string | null;
 };

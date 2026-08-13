@@ -110,7 +110,14 @@ export function DailyBrief({ brief, presentations = {}, className }: DailyBriefP
                 <p className="text-muted-foreground/80 text-[11px] font-semibold tracking-[0.1em] uppercase">
                   Since your last visit
                 </p>
-                <p className="text-foreground/80 text-sm">{brief.sinceLastVisitLine}</p>
+                <p className="text-foreground/80 flex flex-wrap items-baseline gap-x-2 text-sm">
+                  {brief.sinceLastVisitLine}
+                  {brief.opportunitiesLink && (
+                    <Link href={brief.opportunitiesLink} className="text-intelligence font-semibold">
+                      View opportunities
+                    </Link>
+                  )}
+                </p>
               </div>
             )}
             {brief.watchNextLine && (

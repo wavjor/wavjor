@@ -175,13 +175,21 @@ export function WavjorRadar({
 
   return (
     <section className={cn("flex flex-col gap-5", className)}>
-      <div className="flex flex-col gap-1.5">
-        <p className="text-foreground/85 text-[13px] font-bold tracking-[0.12em] uppercase">
-          Wavjor Radar
-        </p>
-        <p className="text-foreground/80 text-sm leading-relaxed">
-          Developments worth a closer look.
-        </p>
+      <div className="flex items-baseline justify-between gap-3">
+        <div className="flex flex-col gap-1.5">
+          <p className="text-foreground/85 text-[13px] font-bold tracking-[0.12em] uppercase">
+            Wavjor Radar
+          </p>
+          <p className="text-foreground/80 text-sm leading-relaxed">
+            Developments worth a closer look.
+          </p>
+        </div>
+        <Link
+          href="/opportunities"
+          className="text-intelligence shrink-0 text-sm font-semibold whitespace-nowrap"
+        >
+          View all opportunities
+        </Link>
       </div>
 
       {candidates.length === 0 ? (
