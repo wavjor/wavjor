@@ -1,5 +1,7 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
+import { DailyBrief } from "@/components/dashboard/daily-brief";
+import { buildDailyBrief } from "@/components/dashboard/daily-brief-helpers";
 import { IntelligenceSurface } from "@/components/dashboard/intelligence-surface";
 import { WavjorRadar } from "@/components/dashboard/wavjor-radar";
 import { buildRadarCandidates } from "@/components/dashboard/wavjor-radar-helpers";
@@ -10,14 +12,22 @@ import {
   radarToBackgroundItem,
 } from "@/features/background-intelligence/presentation";
 import { buildRadarIntelligencePresentation } from "@/features/background-intelligence/radar-intelligence-presentation";
-import type { BackgroundIntelligenceItem, BackgroundMonitoringStatus } from "@/features/background-intelligence/types";
+import type {
+  BackgroundIntelligenceForDashboard,
+  BackgroundIntelligenceItem,
+  BackgroundMonitoringStatus,
+} from "@/features/background-intelligence/types";
+import { NEVER_RUN_MONITORING_STATUS } from "@/features/background-intelligence/types";
 import type { RadarIntelligencePresentation } from "@/features/background-intelligence/radar-intelligence-presentation";
+import type { RadarSituationRecord } from "@/features/radar-engine/types";
 import {
+  DAILY_BRIEF_SCENARIOS,
   LEGACY_DUPLICATE_SIGNAL_ITEM,
   RADAR_CARD_SCENARIOS,
   WAVJOR_IS_WATCHING_SCENARIOS,
   WHAT_MATTERS_SCENARIOS,
   WHILE_YOU_WERE_AWAY_SCENARIOS,
+  type DailyBriefScenario,
   type PreviewScenario,
 } from "@/app/dev/radar-preview/fixtures";
 
@@ -27,11 +37,12 @@ export const metadata: Metadata = { title: "Radar Preview (dev only)" };
  * Radar Presentation Visual Verification Harness — SAFE LOCAL PREVIEW ONLY.
  *
  * Renders the REAL production Dashboard intelligence components
- * (`IntelligenceSurface`/`WavjorRadar`/`WhileYouWereAway`/`WavjorWatching`)
- * against hand-built, deterministic local fixture data (`fixtures.ts`) —
- * never JSX copies, never a live engine run, never a Supabase read or write.
- * Covers all four Dashboard intelligence sections (Dashboard V2
- * consolidation — previously only three of the four were covered here).
+ * (`DailyBrief`/`IntelligenceSurface`/`WavjorRadar`/`WhileYouWereAway`/
+ * `WavjorWatching`) against hand-built, deterministic local fixture data
+ * (`fixtures.ts`) — never JSX copies, never a live engine run, never a
+ * Supabase read or write. Covers all five Dashboard intelligence sections
+ * (Dashboard Daily Brief V1 added `DailyBrief`; the prior Dashboard V2
+ * consolidation added `IntelligenceSurface` coverage here).
  *
  * PROVEN SAFE, not just assumed:
  * 1. `NODE_ENV !== "development"` hard-404s below — this route cannot be
@@ -116,6 +127,42 @@ export default function RadarPreviewPage() {
     watchingPairs.map((pair) => [pair.item.id, pair.presentation]),
   );
 
+  // Today's Brief — Dashboard V2 consolidation. Each scenario's raw
+  // `RadarSituationRecord`s are piped through the exact same real,
+  // synchronous mapping functions every section above already uses
+  // (`radarToBackgroundItem`, `buildRadarIntelligencePresentation`), then
+  // through the real `buildDailyBrief()` composition — never a hand-built
+  // `DailyBrief` object, never a second synthesis implementation.
+  function recordsToItemsAndPresentations(records: RadarSituationRecord[]): {
+    items: BackgroundIntelligenceItem[];
+    presentations: Record<string, RadarIntelligencePresentation>;
+  } {
+    const items = records.map((record) => ({
+      ...radarToBackgroundItem(record),
+      isNewSinceLastVisit: true,
+    }));
+    const presentations = Object.fromEntries(
+      records.map((record) => [record.radarSituationId, buildRadarIntelligencePresentation(record)]),
+    );
+    return { items, presentations };
+  }
+
+  const dailyBriefSections = DAILY_BRIEF_SCENARIOS.map((scenario: DailyBriefScenario) => {
+    const away = recordsToItemsAndPresentations(scenario.whileYouWereAwayRecords);
+    const radar = recordsToItemsAndPresentations(scenario.radarHighlightRecords);
+    const background: BackgroundIntelligenceForDashboard = {
+      whileYouWereAway: away.items,
+      wavjorIsWatching: [],
+      radarHighlights: radar.items,
+      radarPresentations: { ...away.presentations, ...radar.presentations },
+      hasAnyBackgroundHistory: scenario.hasAnyBackgroundHistory,
+      unavailable: scenario.unavailable,
+      monitoringStatus: scenario.monitoringStatus ?? NEVER_RUN_MONITORING_STATUS,
+    };
+    const brief = buildDailyBrief(scenario.whatMattersFindings, background);
+    return { scenario, brief, presentations: background.radarPresentations };
+  });
+
   return (
     <div className="mx-auto flex w-full max-w-[1180px] flex-col gap-16 px-6 py-10">
       <div className="border-gold/30 bg-gold/5 flex flex-col gap-1 rounded-xl border p-4">
@@ -127,6 +174,18 @@ export default function RadarPreviewPage() {
           fixtures. No Supabase reads/writes, no provider calls — see this
           page&apos;s own doc comment for exactly why.
         </p>
+      </div>
+
+      <div className="flex flex-col gap-10">
+        <h1 className="text-foreground text-lg font-bold">Today&apos;s Brief — per-scenario</h1>
+        {dailyBriefSections.map(({ scenario, brief, presentations }) => (
+          <div key={scenario.key} className="flex flex-col gap-3">
+            <p className="text-muted-foreground text-xs font-semibold tracking-[0.14em] uppercase">
+              Scenario {scenario.key} — {scenario.label}
+            </p>
+            <DailyBrief brief={brief} presentations={presentations} />
+          </div>
+        ))}
       </div>
 
       <div className="flex flex-col gap-3">

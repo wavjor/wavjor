@@ -4,7 +4,11 @@ import type { ThesisSnapshot } from "@/features/thesis-lifecycle/types";
 import type { PersonalRelevanceAssessment } from "@/features/personal-relevance/types";
 import type { DecisionGuidanceAssessment } from "@/features/decision-guidance/types";
 import type { IntelligenceFinding } from "@/components/dashboard/intelligence-types";
-import type { BackgroundIntelligenceItem } from "@/features/background-intelligence/types";
+import type {
+  BackgroundIntelligenceItem,
+  BackgroundMonitoringStatus,
+} from "@/features/background-intelligence/types";
+import { UNAVAILABLE_MONITORING_STATUS } from "@/features/background-intelligence/types";
 
 /**
  * Radar Presentation Visual Verification Harness — dev-only fixture data.
@@ -486,4 +490,132 @@ export const WHAT_MATTERS_SCENARIOS: IntelligenceFinding[] = [
     memory: NO_MEMORY_PREVIEW,
     reasoning: NOT_ELIGIBLE_REASONING_PREVIEW,
   },
+];
+
+// ---------------------------------------------------------------------------
+// Today's Brief — Dashboard V2 consolidation. Five scenarios exercising
+// `buildDailyBrief()`'s real selection/ranking/state logic end to end.
+// ---------------------------------------------------------------------------
+
+/** A second discovery-origin broader opportunity, distinct from `SCENARIO_A_DISCOVERY` (NVDA) — used only by the Daily Brief scenarios below to demonstrate multiple new opportunities in one day. */
+const DAILY_BRIEF_DISCOVERY_PLTR = baseRecord({
+  primarySymbol: "PLTR",
+  direction: "POSITIVE",
+  relevance: { tier: "OPPORTUNITY", personalImpact: 58, reasons: ["fixture"] },
+  severity: { score: 50, band: "NORMAL", components: ["fixture"] },
+  cause: causeSnapshot({
+    classification: "LIKELY_DRIVER",
+    confidenceScore: 62,
+    supportingDrivers: [driver({ driverType: "MOMENTUM" })],
+  }),
+  thesis: thesisSnapshot({ state: "EARLY_SETUP", previousState: null, confirmationScore: 50 }),
+  personalRelevance: personalRelevance({ relevanceClass: "BROADER_OPPORTUNITY" }),
+  decisionGuidance: decisionGuidance({
+    setupQuality: { score: 62, band: "HIGH_QUALITY", hardGateApplied: false, reasonCodes: ["fixture"] },
+    actionConfidence: { score: 48, band: "MODERATE", reasonCodes: ["fixture"] },
+    action: "INVESTIGATE",
+  }),
+});
+
+/** A third discovery-origin broader opportunity, distinct from NVDA/PLTR. */
+const DAILY_BRIEF_DISCOVERY_SOFI = baseRecord({
+  primarySymbol: "SOFI",
+  direction: "POSITIVE",
+  relevance: { tier: "OPPORTUNITY", personalImpact: 45, reasons: ["fixture"] },
+  severity: { score: 38, band: "NORMAL", components: ["fixture"] },
+  cause: causeSnapshot({ classification: "CAUSE_UNKNOWN", supportingDrivers: [driver({ driverType: "VOLUME" })] }),
+  thesis: thesisSnapshot({ state: "EARLY_SETUP", previousState: null, confirmationScore: 44 }),
+  personalRelevance: personalRelevance({ relevanceClass: "BROADER_OPPORTUNITY" }),
+  decisionGuidance: decisionGuidance({
+    setupQuality: { score: 45, band: "EARLY_SETUP", hardGateApplied: false, reasonCodes: ["fixture"] },
+    actionConfidence: { score: 35, band: "LOW", reasonCodes: ["fixture"] },
+    action: "WAIT_FOR_CONFIRMATION",
+  }),
+});
+
+export type DailyBriefScenario = {
+  key: string;
+  label: string;
+  whatMattersFindings: IntelligenceFinding[];
+  whileYouWereAwayRecords: RadarSituationRecord[];
+  radarHighlightRecords: RadarSituationRecord[];
+  hasAnyBackgroundHistory: boolean;
+  unavailable: boolean;
+  monitoringStatus: BackgroundMonitoringStatus | null;
+};
+
+const DAILY_BRIEF_HEALTHY_STATUS: BackgroundMonitoringStatus = {
+  status: "HEALTHY",
+  lastCheckedAt: FIXTURE_TIME,
+  monitoredAssetCount: 12,
+  coverage: { marketData: "AVAILABLE", fundamentals: "AVAILABLE", newsEvents: "LIMITED" },
+  hasReliableFindings: true,
+};
+
+/** A. Busy day — owned concentration risk, two strengthening theses, three new broader opportunities. */
+export const DAILY_BRIEF_BUSY_DAY: DailyBriefScenario = {
+  key: "A",
+  label: "Busy day",
+  whatMattersFindings: [WHAT_MATTERS_SCENARIOS[0]],
+  whileYouWereAwayRecords: [SCENARIO_B_OWNED_CONCENTRATED, SCENARIO_F_TRANSITION],
+  radarHighlightRecords: [SCENARIO_A_DISCOVERY, DAILY_BRIEF_DISCOVERY_PLTR, DAILY_BRIEF_DISCOVERY_SOFI],
+  hasAnyBackgroundHistory: true,
+  unavailable: false,
+  monitoringStatus: DAILY_BRIEF_HEALTHY_STATUS,
+};
+
+/** B. Quiet day — no material transitions, stable portfolio, nothing rises above the bar. */
+export const DAILY_BRIEF_QUIET_DAY: DailyBriefScenario = {
+  key: "B",
+  label: "Quiet day",
+  whatMattersFindings: [],
+  whileYouWereAwayRecords: [],
+  radarHighlightRecords: [],
+  hasAnyBackgroundHistory: true,
+  unavailable: false,
+  monitoringStatus: DAILY_BRIEF_HEALTHY_STATUS,
+};
+
+/** C. Risk day — a weakening owned position plus a concentration issue. */
+export const DAILY_BRIEF_RISK_DAY: DailyBriefScenario = {
+  key: "C",
+  label: "Risk day",
+  whatMattersFindings: [WHAT_MATTERS_SCENARIOS[0]],
+  whileYouWereAwayRecords: [SCENARIO_C_WEAKENING],
+  radarHighlightRecords: [],
+  hasAnyBackgroundHistory: true,
+  unavailable: false,
+  monitoringStatus: DAILY_BRIEF_HEALTHY_STATUS,
+};
+
+/** D. Discovery day — no portfolio issue, several broader opportunities. */
+export const DAILY_BRIEF_DISCOVERY_DAY: DailyBriefScenario = {
+  key: "D",
+  label: "Discovery day",
+  whatMattersFindings: [],
+  whileYouWereAwayRecords: [],
+  radarHighlightRecords: [SCENARIO_A_DISCOVERY, DAILY_BRIEF_DISCOVERY_PLTR, DAILY_BRIEF_DISCOVERY_SOFI],
+  hasAnyBackgroundHistory: true,
+  unavailable: false,
+  monitoringStatus: DAILY_BRIEF_HEALTHY_STATUS,
+};
+
+/** E. No data — the honest unavailable state, never dressed up as a quiet market. */
+export const DAILY_BRIEF_NO_DATA: DailyBriefScenario = {
+  key: "E",
+  label: "No data",
+  whatMattersFindings: [],
+  whileYouWereAwayRecords: [],
+  radarHighlightRecords: [],
+  hasAnyBackgroundHistory: false,
+  unavailable: true,
+  monitoringStatus: UNAVAILABLE_MONITORING_STATUS,
+};
+
+export const DAILY_BRIEF_SCENARIOS: DailyBriefScenario[] = [
+  DAILY_BRIEF_BUSY_DAY,
+  DAILY_BRIEF_QUIET_DAY,
+  DAILY_BRIEF_RISK_DAY,
+  DAILY_BRIEF_DISCOVERY_DAY,
+  DAILY_BRIEF_NO_DATA,
 ];
