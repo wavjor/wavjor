@@ -94,5 +94,13 @@ export async function middleware(request: NextRequest) {
 }
 
 export const config = {
-  matcher: ["/((?!_next/static|_next/image|favicon.ico|.*\\.(?:svg|png|jpg|jpeg|gif|webp)$).*)"],
+  // `dev/` is excluded so the Radar Presentation Visual Verification
+  // Harness (`app/dev/radar-preview`) can be PROVEN to never trigger a
+  // Supabase call of any kind (not even the routine session-refresh read
+  // every other route gets) — see that route's own doc comment. The route
+  // itself is separately hard-404'd outside `NODE_ENV === "development"`,
+  // so this exclusion carries no production exposure.
+  matcher: [
+    "/((?!_next/static|_next/image|favicon.ico|dev/|.*\\.(?:svg|png|jpg|jpeg|gif|webp)$).*)",
+  ],
 };
