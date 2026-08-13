@@ -23,13 +23,51 @@ function matchesFilter(situation: RadarSituationRecord, filter: DiscoveryFeedFil
   if (filter.situationType && situation.situationType !== filter.situationType) return false;
   if (filter.thesisState && situation.thesis?.state !== filter.thesisState) return false;
   if (filter.action && situation.decisionGuidance?.action !== filter.action) return false;
+  if (filter.relevanceClass) {
+    const allowed = Array.isArray(filter.relevanceClass)
+      ? filter.relevanceClass
+      : [filter.relevanceClass];
+    const actual = situation.personalRelevance?.relevanceClass;
+    if (!actual || !allowed.includes(actual)) return false;
+  }
+  if (filter.riskAlignment && situation.personalRelevance?.riskAlignment !== filter.riskAlignment) {
+    return false;
+  }
   if (
-    filter.relevanceClass &&
-    situation.personalRelevance?.relevanceClass !== filter.relevanceClass
+    filter.setupQualityBand &&
+    situation.decisionGuidance?.setupQuality.band !== filter.setupQualityBand
   ) {
     return false;
   }
   return true;
+}
+
+/** Higher score first; unranked (`null`, or no Decision Guidance at all) always sorts last — never silently dropped. */
+function compareByScore(
+  a: RankedSituation,
+  b: RankedSituation,
+  useScore: "globalScore" | "personalScore",
+): number {
+  const scoreA = a[useScore];
+  const scoreB = b[useScore];
+  if (scoreA === null && scoreB === null) {
+    return a.situation.radarSituationId.localeCompare(b.situation.radarSituationId);
+  }
+  if (scoreA === null) return 1;
+  if (scoreB === null) return -1;
+  return scoreB - scoreA || a.situation.radarSituationId.localeCompare(b.situation.radarSituationId);
+}
+
+/** Higher `thesis.confirmationScore` first (closest to confirmation) — reads the Thesis Lifecycle's own already-computed score verbatim; a situation with no thesis at all sorts last. */
+function compareByConfirmation(a: RankedSituation, b: RankedSituation): number {
+  const scoreA = a.situation.thesis?.confirmationScore ?? null;
+  const scoreB = b.situation.thesis?.confirmationScore ?? null;
+  if (scoreA === null && scoreB === null) {
+    return a.situation.radarSituationId.localeCompare(b.situation.radarSituationId);
+  }
+  if (scoreA === null) return 1;
+  if (scoreB === null) return -1;
+  return scoreB - scoreA || a.situation.radarSituationId.localeCompare(b.situation.radarSituationId);
 }
 
 /** Opaque token — callers must never parse this themselves; only round-trip it back into the next `DiscoveryFeedQuery.cursor`. Currently just the last item's stable id, but treated as opaque so the encoding can change without breaking callers. */
@@ -91,9 +129,12 @@ export function queryDiscoveryFeed(
       if (byRecency !== 0) return byRecency;
       return a.situation.radarSituationId.localeCompare(b.situation.radarSituationId);
     }
-    // Personal rank when available (this feed is being read by/for a
-    // specific user's already-computed personalization); falls back to
-    // global rank for records with no personal layer at all.
+    if (sort === "SETUP_QUALITY") return compareByScore(a, b, "globalScore");
+    if (sort === "ACTION_CONFIDENCE") return compareByScore(a, b, "personalScore");
+    if (sort === "CONFIRMATION") return compareByConfirmation(a, b);
+    // RANKING (default) — personal rank when available (this feed is being
+    // read by/for a specific user's already-computed personalization);
+    // falls back to global rank for records with no personal layer at all.
     const usePersonal = a.personalRank !== null || b.personalRank !== null;
     return compareByRank(a, b, usePersonal ? "personalRank" : "globalRank");
   });

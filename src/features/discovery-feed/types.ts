@@ -1,5 +1,5 @@
-import type { DecisionGuidanceAction } from "@/features/decision-guidance/types";
-import type { RelevanceClass } from "@/features/personal-relevance/types";
+import type { DecisionGuidanceAction, SetupQualityBand } from "@/features/decision-guidance/types";
+import type { RelevanceClass, RiskAlignment } from "@/features/personal-relevance/types";
 import type { RadarSituationRecord, RadarSituationType } from "@/features/radar-engine/types";
 import type { ThesisState } from "@/features/thesis-lifecycle/types";
 
@@ -55,10 +55,31 @@ export type DiscoveryFeedFilter = {
   situationType?: RadarSituationType;
   thesisState?: ThesisState;
   action?: DecisionGuidanceAction;
-  relevanceClass?: RelevanceClass;
+  /**
+   * A single class, or (Opportunities Page V1's "FOR YOU" scope, which
+   * means `DIRECTLY_AFFECTS_YOU` OR `RELEVANT_TO_YOU`) an array of classes
+   * matched as an OR — never a second relevance model, just a membership
+   * check against the same `RelevanceClass` Personal Relevance already
+   * computed.
+   */
+  relevanceClass?: RelevanceClass | RelevanceClass[];
+  riskAlignment?: RiskAlignment;
+  setupQualityBand?: SetupQualityBand;
 };
 
-export type DiscoveryFeedSort = "RANKING" | "LATEST";
+/**
+ * `SETUP_QUALITY`/`ACTION_CONFIDENCE`/`CONFIRMATION` (Opportunities Page V1)
+ * are NOT new ranking formulas — they reorder by a single dimension of the
+ * SAME already-computed scores `RANKING` blends (`globalScore`/
+ * `personalScore`, see `ranking.ts`), or by the Thesis Lifecycle's own
+ * `confirmationScore` — never a value invented by this presentation layer.
+ */
+export type DiscoveryFeedSort =
+  | "RANKING"
+  | "LATEST"
+  | "SETUP_QUALITY"
+  | "ACTION_CONFIDENCE"
+  | "CONFIRMATION";
 
 /** Bounded page size — never an arbitrary per-category quota; the SAME cap applies uniformly across every situationType/relevanceClass. */
 export const DISCOVERY_FEED_DEFAULT_LIMIT = 20;

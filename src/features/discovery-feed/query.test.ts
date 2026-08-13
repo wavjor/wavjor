@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { queryDiscoveryFeed } from "@/features/discovery-feed/query";
-import { buildRadarSituationRecordFixture } from "@/features/thesis-lifecycle/test-fixtures";
+import {
+  buildRadarSituationRecordFixture,
+  buildThesisSnapshot,
+} from "@/features/thesis-lifecycle/test-fixtures";
 import {
   buildDecisionGuidanceAssessment,
   buildPersonalRelevanceAssessmentForRecord,
@@ -160,5 +163,140 @@ describe("discovery-feed/query — queryDiscoveryFeed", () => {
   it("10. determinism — identical input/query produces an identical page", () => {
     const records = [record()];
     expect(queryDiscoveryFeed(records)).toEqual(queryDiscoveryFeed(records));
+  });
+});
+
+describe("discovery-feed/query — Opportunities Page V1 extensions", () => {
+  it("11. relevanceClass filter accepts an array (OR match) — 'FOR YOU' scope semantics", () => {
+    const owned = record({
+      radarSituationId: "radar:asset:AAA",
+      personalRelevance: buildPersonalRelevanceAssessmentForRecord({
+        relevanceClass: "DIRECTLY_AFFECTS_YOU",
+      }),
+    });
+    const watchlisted = record({
+      radarSituationId: "radar:asset:BBB",
+      personalRelevance: buildPersonalRelevanceAssessmentForRecord({
+        relevanceClass: "RELEVANT_TO_YOU",
+      }),
+    });
+    const broader = record({
+      radarSituationId: "radar:asset:CCC",
+      personalRelevance: buildPersonalRelevanceAssessmentForRecord({
+        relevanceClass: "BROADER_OPPORTUNITY",
+      }),
+    });
+    const page = queryDiscoveryFeed([owned, watchlisted, broader], {
+      filter: { relevanceClass: ["DIRECTLY_AFFECTS_YOU", "RELEVANT_TO_YOU"] },
+    });
+    expect(page.items.map((entry) => entry.situation.radarSituationId).sort()).toEqual([
+      "radar:asset:AAA",
+      "radar:asset:BBB",
+    ]);
+  });
+
+  it("12. filters by riskAlignment without hiding the underlying opportunity from a broader query", () => {
+    const mismatched = record({
+      radarSituationId: "radar:asset:AAA",
+      personalRelevance: buildPersonalRelevanceAssessmentForRecord({
+        riskAlignment: "NOT_ALIGNED_WITH_YOUR_RISK_PROFILE",
+      }),
+    });
+    const aligned = record({
+      radarSituationId: "radar:asset:BBB",
+      personalRelevance: buildPersonalRelevanceAssessmentForRecord({ riskAlignment: "ALIGNED" }),
+    });
+    const filtered = queryDiscoveryFeed([mismatched, aligned], {
+      filter: { riskAlignment: "NOT_ALIGNED_WITH_YOUR_RISK_PROFILE" },
+    });
+    expect(filtered.items.map((e) => e.situation.radarSituationId)).toEqual(["radar:asset:AAA"]);
+
+    const unfiltered = queryDiscoveryFeed([mismatched, aligned]);
+    expect(unfiltered.items).toHaveLength(2);
+  });
+
+  it("13. filters by setupQualityBand", () => {
+    const exceptional = record({
+      radarSituationId: "radar:asset:AAA",
+      decisionGuidance: buildDecisionGuidanceAssessment({ setupQualityScore: 90 }),
+    });
+    const earlySetup = record({
+      radarSituationId: "radar:asset:BBB",
+      decisionGuidance: buildDecisionGuidanceAssessment({ setupQualityScore: 20 }),
+    });
+    const page = queryDiscoveryFeed([exceptional, earlySetup], {
+      filter: { setupQualityBand: "EXCEPTIONAL" },
+    });
+    expect(page.items.map((e) => e.situation.radarSituationId)).toEqual(["radar:asset:AAA"]);
+  });
+
+  it("14. SETUP_QUALITY sort orders by global score alone, independent of personal fit", () => {
+    const strongSetupWeakFit = record({
+      radarSituationId: "radar:asset:AAA",
+      decisionGuidance: buildDecisionGuidanceAssessment({
+        setupQualityScore: 90,
+        actionConfidenceScore: 10,
+      }),
+    });
+    const weakSetupStrongFit = record({
+      radarSituationId: "radar:asset:BBB",
+      decisionGuidance: buildDecisionGuidanceAssessment({
+        setupQualityScore: 20,
+        actionConfidenceScore: 95,
+      }),
+    });
+    const page = queryDiscoveryFeed([strongSetupWeakFit, weakSetupStrongFit], {
+      sort: "SETUP_QUALITY",
+    });
+    expect(page.items[0].situation.radarSituationId).toBe("radar:asset:AAA");
+  });
+
+  it("15. ACTION_CONFIDENCE sort orders by personal score alone, independent of setup quality", () => {
+    const strongSetupWeakFit = record({
+      radarSituationId: "radar:asset:AAA",
+      decisionGuidance: buildDecisionGuidanceAssessment({
+        setupQualityScore: 90,
+        actionConfidenceScore: 10,
+      }),
+    });
+    const weakSetupStrongFit = record({
+      radarSituationId: "radar:asset:BBB",
+      decisionGuidance: buildDecisionGuidanceAssessment({
+        setupQualityScore: 20,
+        actionConfidenceScore: 95,
+      }),
+    });
+    const page = queryDiscoveryFeed([strongSetupWeakFit, weakSetupStrongFit], {
+      sort: "ACTION_CONFIDENCE",
+    });
+    expect(page.items[0].situation.radarSituationId).toBe("radar:asset:BBB");
+  });
+
+  it("16. CONFIRMATION sort orders by the Thesis Lifecycle's own confirmationScore, closest-first", () => {
+    const closeToConfirmation = record({
+      radarSituationId: "radar:asset:AAA",
+      thesis: buildThesisSnapshot({ confirmationScore: 90 }),
+    });
+    const farFromConfirmation = record({
+      radarSituationId: "radar:asset:BBB",
+      thesis: buildThesisSnapshot({ confirmationScore: 15 }),
+    });
+    const page = queryDiscoveryFeed([closeToConfirmation, farFromConfirmation], {
+      sort: "CONFIRMATION",
+    });
+    expect(page.items[0].situation.radarSituationId).toBe("radar:asset:AAA");
+  });
+
+  it("17. CONFIRMATION sort places a situation with no thesis last, never dropped", () => {
+    const withThesis = record({
+      radarSituationId: "radar:asset:AAA",
+      thesis: buildThesisSnapshot({ confirmationScore: 50 }),
+    });
+    const withoutThesis = record({ radarSituationId: "radar:asset:BBB", thesis: null });
+    const page = queryDiscoveryFeed([withThesis, withoutThesis], { sort: "CONFIRMATION" });
+    expect(page.items.map((e) => e.situation.radarSituationId)).toEqual([
+      "radar:asset:AAA",
+      "radar:asset:BBB",
+    ]);
   });
 });
