@@ -36,6 +36,7 @@ describe("decision-guidance/setup-quality — computeSetupQuality", () => {
         thesis: {
           state: "INVALIDATED",
           sinceAt: "2026-08-01T00:00:00.000Z",
+          previousState: null,
           reasonCodes: [],
           confirmationScore: 10,
           horizon: "SWING",
@@ -106,6 +107,7 @@ describe("decision-guidance/setup-quality — computeSetupQuality", () => {
         thesis: {
           state: "CONFIRMED",
           sinceAt: "2026-08-01T00:00:00.000Z",
+          previousState: null,
           reasonCodes: [],
           confirmationScore: 70,
           horizon: "SWING",

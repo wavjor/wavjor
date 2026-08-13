@@ -216,6 +216,7 @@ function buildBackgroundWatchingItem(
     lastSeenAt: "2026-08-11T20:00:00.000Z",
     href: "/assets/AAPL",
     thesisState: null,
+    previousThesisState: null,
     causeClassification: null,
     relevanceClass: null,
     riskAlignment: null,
@@ -324,5 +325,28 @@ describe("buildMonitoringRows", () => {
     const again = buildMonitoringRows({ alertRules: [rule], backgroundWatchingItems: [item] });
     expect(once.rows.map((r) => r.id)).toEqual(["alert:r1", "background:sig1"]);
     expect(once.rows.map((r) => r.id)).toEqual(again.rows.map((r) => r.id));
+  });
+
+  it("Final Production Wiring Phase — a discovery-origin (never held/watchlisted) WATCHING item renders identically to any other Radar-origin item, no special-casing", () => {
+    const discoveryItem = buildBackgroundWatchingItem({
+      id: "radar:global:us-stock:NVDA",
+      sourceEngine: "radar",
+      symbol: "NVDA",
+      href: "/assets/NVDA",
+      thesisState: "EARLY_SETUP",
+      relevanceClass: "BROADER_OPPORTUNITY",
+    });
+    const result = buildMonitoringRows({
+      alertRules: [],
+      backgroundWatchingItems: [discoveryItem],
+    });
+    expect(result.rows).toHaveLength(1);
+    expect(result.rows[0]).toMatchObject({
+      entity: "NVDA",
+      label: "Market activity monitoring",
+      statusLabel: "Watching",
+      source: "background-intelligence",
+      href: "/assets/NVDA",
+    });
   });
 });

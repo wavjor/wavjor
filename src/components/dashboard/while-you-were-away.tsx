@@ -200,6 +200,11 @@ export function WhileYouWereAway({ items, monitoringStatus, className }: WhileYo
                   <p className="text-muted-foreground max-w-lg text-sm leading-relaxed">
                     {row.whyItMatters}
                   </p>
+                  {row.thesisTransitionLabel && (
+                    <p className="text-intelligence/90 text-xs font-medium">
+                      {row.thesisTransitionLabel}
+                    </p>
+                  )}
                   <p className="text-muted-foreground/70 text-xs">
                     {row.noveltyLabel} · {row.confidenceLabel}
                   </p>

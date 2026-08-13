@@ -55,6 +55,18 @@ export type ThesisSnapshot = {
   state: ThesisState;
   /** When THIS state was first entered — distinct from the situation's own `firstDetectedAt`/`lastChangedAt`, since a thesis can persist across several Radar-level lifecycle labels (e.g. `EARLY_SETUP` while Radar cycles ACTIVE->ACTIVE). */
   sinceAt: string;
+  /**
+   * Final Production Wiring Phase — the real state this thesis transitioned
+   * FROM, persisted alongside `sinceAt` so it survives runs where nothing
+   * changed (same "sticky until the next genuine transition" pattern as
+   * `sinceAt` itself — see `builder.ts`'s `attachThesis()`). `null` when
+   * there is no honest prior state to report: the thesis's first-ever
+   * evaluation, or a reopened thesis starting fresh. Never fabricated —
+   * this is the ONLY source "While You Were Away" honest transition
+   * wording (`EARLY_SETUP → CONFIRMING`) is allowed to read from; when
+   * `null`, the UI falls back to current-state-only wording.
+   */
+  previousState: ThesisState | null;
   /** Every reason code that produced this evaluation's state — the full audit trail, same discipline as every other reasonCodes array in this app. */
   reasonCodes: string[];
   /** 0-100, deterministic — Phase 4S's interim confirmation-gate score (see `confirmation-gate.ts`'s own doc comment on why this is explicitly NOT the future Phase 6 Setup Quality system). */

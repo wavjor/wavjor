@@ -39,6 +39,7 @@ function makeBackgroundItem(
     lastSeenAt: "2026-08-11T22:48:00.000Z",
     href: "/assets/MSFT",
     thesisState: null,
+    previousThesisState: null,
     causeClassification: null,
     relevanceClass: null,
     riskAlignment: null,

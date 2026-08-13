@@ -100,6 +100,15 @@ export type BackgroundIntelligenceItem = {
    * `personalRelevance`/`decisionGuidance` absent) — never guessed.
    */
   thesisState: ThesisState | null;
+  /**
+   * Final Production Wiring Phase — the real state this thesis
+   * transitioned FROM (`ThesisSnapshot.previousState`), read straight
+   * through with no re-derivation. `null` whenever there's no honest prior
+   * state to report (first-ever thesis, a reopened thesis, or no thesis at
+   * all) — "While You Were Away" falls back to current-state-only wording
+   * in that case, never fabricating a "from" state.
+   */
+  previousThesisState: ThesisState | null;
   causeClassification: CauseClassification | null;
   relevanceClass: RelevanceClass | null;
   riskAlignment: RiskAlignment | null;

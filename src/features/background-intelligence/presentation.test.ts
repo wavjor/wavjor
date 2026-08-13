@@ -268,6 +268,7 @@ describe("radarToBackgroundItem / signalToBackgroundItem — mapping", () => {
         thesis: {
           state: "CONFIRMING",
           sinceAt: BI_FIXTURE_TIME,
+          previousState: "EARLY_SETUP",
           reasonCodes: [],
           confirmationScore: 55,
           horizon: "SWING",
@@ -309,6 +310,7 @@ describe("radarToBackgroundItem / signalToBackgroundItem — mapping", () => {
       }),
     );
     expect(item.thesisState).toBe("CONFIRMING");
+    expect(item.previousThesisState).toBe("EARLY_SETUP");
     expect(item.causeClassification).toBe("LIKELY_DRIVER");
     expect(item.relevanceClass).toBe("BROADER_OPPORTUNITY");
     expect(item.riskAlignment).toBe("NOT_ALIGNED_WITH_YOUR_RISK_PROFILE");
@@ -319,6 +321,7 @@ describe("radarToBackgroundItem / signalToBackgroundItem — mapping", () => {
   it("Market Intelligence V2 Phase 11 — a radar item whose Phase 4/5/6 layers never ran degrades every new field to null, never fabricated", () => {
     const item = radarToBackgroundItem(buildRadarSituationRecordFixture());
     expect(item.thesisState).toBeNull();
+    expect(item.previousThesisState).toBeNull();
     expect(item.causeClassification).toBeNull();
     expect(item.relevanceClass).toBeNull();
     expect(item.riskAlignment).toBeNull();
@@ -329,6 +332,7 @@ describe("radarToBackgroundItem / signalToBackgroundItem — mapping", () => {
   it("Market Intelligence V2 Phase 11 — a signal item never carries thesis/cause/personal-relevance/decision-guidance fields (Radar-only concepts)", () => {
     const item = signalToBackgroundItem(buildSignalRecordFixture());
     expect(item.thesisState).toBeNull();
+    expect(item.previousThesisState).toBeNull();
     expect(item.causeClassification).toBeNull();
     expect(item.relevanceClass).toBeNull();
     expect(item.decisionAction).toBeNull();

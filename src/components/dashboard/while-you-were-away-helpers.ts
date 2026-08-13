@@ -1,5 +1,6 @@
 import type { VariantProps } from "class-variance-authority";
 import type { badgeVariants } from "@/components/ui/badge";
+import { THESIS_STATE_LABEL } from "@/features/background-intelligence/presentation";
 import type {
   BackgroundIntelligenceAttentionClass,
   BackgroundIntelligenceConfidenceLabel,
@@ -86,13 +87,14 @@ export const ATTENTION_LABEL: Record<BackgroundIntelligenceAttentionClass, strin
  * change — WATCHING/BACKGROUND_ONLY are included only so the type stays a
  * total function; neither ever reaches this component in practice.
  */
-export const ATTENTION_EMPHASIS: Record<BackgroundIntelligenceAttentionClass, "strong" | "quiet"> = {
-  CRITICAL: "strong",
-  ATTENTION: "strong",
-  NOTABLE: "quiet",
-  WATCHING: "quiet",
-  BACKGROUND_ONLY: "quiet",
-};
+export const ATTENTION_EMPHASIS: Record<BackgroundIntelligenceAttentionClass, "strong" | "quiet"> =
+  {
+    CRITICAL: "strong",
+    ATTENTION: "strong",
+    NOTABLE: "quiet",
+    WATCHING: "quiet",
+    BACKGROUND_ONLY: "quiet",
+  };
 
 /** "What kind of change was this?" — real engine-truth novelty, never a fabricated "from state -> to state" (the item contract only ever exposes the resulting state, see `title`/`summary`). "Update" is the honest, generic label for `UNCHANGED` (this item is here because it's new to THIS user's last visit, per `isNewSinceLastVisit`, even when engine-truth novelty itself didn't just change). */
 export const NOVELTY_LABEL: Record<BackgroundIntelligenceNovelty, string> = {
@@ -123,6 +125,17 @@ export type TimelineRow = {
   trustCaveat: string | null;
   confidenceLabel: string;
   noveltyLabel: string;
+  /**
+   * Final Production Wiring Phase — honest "EARLY_SETUP → CONFIRMING"
+   * wording, built ONLY from `BackgroundIntelligenceItem.thesisState`/
+   * `.previousThesisState` (itself sourced from
+   * `ThesisSnapshot.previousState` — a real persisted prior state, never an
+   * inferred one). `null` whenever there's no real prior state to report
+   * (no thesis, no previous state, or the state didn't actually change) —
+   * the row's existing `headline`/`noveltyLabel` wording already covers
+   * that case, so no fallback text is needed here.
+   */
+  thesisTransitionLabel: string | null;
   attentionClass: BackgroundIntelligenceAttentionClass;
   attentionLabel: string;
   badgeVariant: BadgeVariant;
@@ -130,6 +143,12 @@ export type TimelineRow = {
   symbol: string | null;
   href: string | null;
 };
+
+function thesisTransitionLabelFor(item: BackgroundIntelligenceItem): string | null {
+  if (!item.thesisState || !item.previousThesisState) return null;
+  if (item.previousThesisState === item.thesisState) return null;
+  return `${THESIS_STATE_LABEL[item.previousThesisState]} → ${THESIS_STATE_LABEL[item.thesisState]}`;
+}
 
 /** Maps one real `BackgroundIntelligenceItem` to exactly what the timeline row renders — a pure, total function, never dropping `trustCaveat` (a simulated/low-evidence item's caveat is always carried through, never silently upgraded to look fully trustworthy). */
 export function buildTimelineRow(item: BackgroundIntelligenceItem): TimelineRow {
@@ -142,6 +161,7 @@ export function buildTimelineRow(item: BackgroundIntelligenceItem): TimelineRow 
     trustCaveat: item.trustCaveat,
     confidenceLabel: CONFIDENCE_LABEL_TEXT[item.confidenceLabel],
     noveltyLabel: NOVELTY_LABEL[item.novelty],
+    thesisTransitionLabel: thesisTransitionLabelFor(item),
     attentionClass: item.attentionClass,
     attentionLabel: ATTENTION_LABEL[item.attentionClass],
     badgeVariant: ATTENTION_BADGE_VARIANT[item.attentionClass],

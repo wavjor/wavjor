@@ -258,4 +258,104 @@ describe("thesis-lifecycle/builder — applyThesisLifecycle", () => {
 
     expect(record).toEqual(recordBefore);
   });
+
+  it("14. previousState is null for a brand-new thesis (no honest prior state exists)", () => {
+    const record = buildRadarSituationRecordFixture({ lifecycle: "NEW" });
+    const [result] = applyThesisLifecycle([record], [], THESIS_FIXTURE_EVALUATED_AT);
+    expect(result.thesis?.previousState).toBeNull();
+  });
+
+  it("15. previousState captures the real prior state on a genuine transition", () => {
+    const previous = buildRadarSituationRecordFixture({
+      lifecycle: "ACTIVE",
+      thesis: buildThesisSnapshot({ state: "EARLY_SETUP", sinceAt: "2026-08-01T00:00:00.000Z" }),
+    });
+    const record = buildRadarSituationRecordFixture({
+      lifecycle: "STRENGTHENING",
+      severity: buildRadarSeverity({ score: 100 }),
+      evidenceQuality: buildRadarEvidenceQuality({ liveSupportingCount: 3, familyCount: 3 }),
+      cause: buildCauseSnapshot({ classification: "CONFIRMED_CATALYST", confidenceScore: 90 }),
+    });
+
+    const [result] = applyThesisLifecycle([record], [previous], THESIS_FIXTURE_EVALUATED_AT);
+
+    expect(result.thesis?.state).toBe("CONFIRMED");
+    expect(result.thesis?.previousState).toBe("EARLY_SETUP");
+  });
+
+  it("16. previousState is STICKY — it survives an unchanged run rather than being cleared", () => {
+    const previous = buildRadarSituationRecordFixture({
+      lifecycle: "ACTIVE",
+      thesis: buildThesisSnapshot({
+        state: "CONFIRMING",
+        sinceAt: "2026-08-05T00:00:00.000Z",
+        previousState: "EARLY_SETUP",
+      }),
+    });
+    const record = buildRadarSituationRecordFixture({ lifecycle: "ACTIVE" });
+
+    const [result] = applyThesisLifecycle([record], [previous], THESIS_FIXTURE_EVALUATED_AT);
+
+    expect(result.thesis?.state).toBe("CONFIRMING"); // unchanged this run
+    expect(result.thesis?.previousState).toBe("EARLY_SETUP"); // still honestly reported
+  });
+
+  it("17. previousState updates again on a SECOND genuine transition (never stuck on the first one)", () => {
+    const previous = buildRadarSituationRecordFixture({
+      lifecycle: "ACTIVE",
+      thesis: buildThesisSnapshot({
+        state: "CONFIRMING",
+        sinceAt: "2026-08-05T00:00:00.000Z",
+        previousState: "EARLY_SETUP",
+      }),
+    });
+    const record = buildRadarSituationRecordFixture({
+      lifecycle: "STRENGTHENING",
+      severity: buildRadarSeverity({ score: 100 }),
+      evidenceQuality: buildRadarEvidenceQuality({ liveSupportingCount: 3, familyCount: 3 }),
+      cause: buildCauseSnapshot({ classification: "CONFIRMED_CATALYST", confidenceScore: 90 }),
+    });
+
+    const [result] = applyThesisLifecycle([record], [previous], THESIS_FIXTURE_EVALUATED_AT);
+
+    expect(result.thesis?.state).toBe("CONFIRMED");
+    expect(result.thesis?.previousState).toBe("CONFIRMING"); // the state right before THIS transition
+  });
+
+  it("18. a reopened thesis starts with previousState: null — a fresh instance, not a fabricated continuation", () => {
+    const previous = buildRadarSituationRecordFixture({
+      lifecycle: "INVALIDATED",
+      thesis: buildThesisSnapshot({ state: "INVALIDATED", previousState: "WEAKENING" }),
+    });
+    const record = buildRadarSituationRecordFixture({ lifecycle: "NEW" });
+
+    const [result] = applyThesisLifecycle([record], [previous], THESIS_FIXTURE_EVALUATED_AT);
+
+    expect(result.thesis?.reasonCodes).toContain("thesis:reopened");
+    expect(result.thesis?.previousState).toBeNull();
+  });
+
+  it("19. a Phase 4N material-update-only run preserves previousState verbatim (no transition occurred)", () => {
+    const previousCause = buildCauseSnapshot({
+      classification: "CAUSE_UNKNOWN",
+      confidenceScore: 0,
+    });
+    const previous = buildRadarSituationRecordFixture({
+      lifecycle: "ACTIVE",
+      cause: previousCause,
+      thesis: buildThesisSnapshot({
+        state: "EARLY_SETUP",
+        sinceAt: "2026-08-01T00:00:00.000Z",
+        previousState: null,
+        cause: previousCause,
+      }),
+    });
+    const newCause = buildCauseSnapshot({ classification: "LIKELY_DRIVER", confidenceScore: 50 });
+    const record = buildRadarSituationRecordFixture({ lifecycle: "ACTIVE", cause: newCause });
+
+    const [result] = applyThesisLifecycle([record], [previous], THESIS_FIXTURE_EVALUATED_AT);
+
+    expect(result.thesis?.materialUpdates).toHaveLength(1); // confirms this hit the material-update branch
+    expect(result.thesis?.previousState).toBeNull();
+  });
 });

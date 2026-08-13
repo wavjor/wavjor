@@ -272,6 +272,7 @@ export function radarToBackgroundItem(record: RadarSituationRecord): BackgroundI
     lastSeenAt: record.lastChangedAt,
     href: record.primarySymbol ? `/assets/${record.primarySymbol}` : null,
     thesisState: record.thesis?.state ?? null,
+    previousThesisState: record.thesis?.previousState ?? null,
     causeClassification: record.cause?.classification ?? null,
     relevanceClass: record.personalRelevance?.relevanceClass ?? null,
     riskAlignment: record.personalRelevance?.riskAlignment ?? null,
@@ -307,6 +308,7 @@ export function signalToBackgroundItem(record: SignalRecord): BackgroundIntellig
     // Thesis/cause/personal-relevance/decision-guidance are Radar-only
     // concepts — a Signal Engine record has no equivalent to read.
     thesisState: null,
+    previousThesisState: null,
     causeClassification: null,
     relevanceClass: null,
     riskAlignment: null,

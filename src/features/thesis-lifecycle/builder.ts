@@ -85,9 +85,21 @@ function attachThesis(
     };
   }
 
+  // Final Production Wiring Phase — `previousState` follows the exact same
+  // "sticky until the next genuine transition" rule as `sinceAt` above: on
+  // an unchanged run it carries forward whatever was already persisted; on
+  // a genuine transition it becomes the real prior state; a reopened or
+  // first-ever thesis has no honest prior state to report.
+  const previousState = stateUnchanged
+    ? (previousThesis?.previousState ?? null)
+    : reopened
+      ? null
+      : (previousThesis?.state ?? null);
+
   const thesis: ThesisSnapshot = {
     state: interpretation.state,
     sinceAt: stateUnchanged ? previousThesis!.sinceAt : evaluatedAt,
+    previousState,
     reasonCodes: interpretation.reasonCodes,
     confirmationScore: interpretation.confirmationScore,
     horizon: deriveThesisHorizon(record.summaryFacts),

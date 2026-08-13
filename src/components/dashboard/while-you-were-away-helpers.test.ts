@@ -31,6 +31,7 @@ function makeItem(overrides: Partial<BackgroundIntelligenceItem> = {}): Backgrou
     lastSeenAt: "2026-08-11T23:10:00.000Z",
     href: "/assets/AAPL",
     thesisState: null,
+    previousThesisState: null,
     causeClassification: null,
     relevanceClass: null,
     riskAlignment: null,
@@ -122,6 +123,33 @@ describe("buildTimelineRow", () => {
     const notable = buildTimelineRow(makeItem({ attentionClass: "NOTABLE" }));
     expect(notable.emphasis).toBe("quiet");
     expect(notable.badgeVariant).toBe("signal");
+  });
+});
+
+describe("buildTimelineRow — thesisTransitionLabel (Final Production Wiring Phase)", () => {
+  it("1. a real previous state that differs from the current state produces honest 'from -> to' wording", () => {
+    const item = makeItem({ thesisState: "CONFIRMING", previousThesisState: "EARLY_SETUP" });
+    expect(buildTimelineRow(item).thesisTransitionLabel).toBe("Early setup → Confirming");
+  });
+
+  it("2. no previous state (null) produces no transition label — never fabricated", () => {
+    const item = makeItem({ thesisState: "CONFIRMING", previousThesisState: null });
+    expect(buildTimelineRow(item).thesisTransitionLabel).toBeNull();
+  });
+
+  it("3. no current thesis state at all produces no transition label", () => {
+    const item = makeItem({ thesisState: null, previousThesisState: "EARLY_SETUP" });
+    expect(buildTimelineRow(item).thesisTransitionLabel).toBeNull();
+  });
+
+  it("4. previous and current states being identical (a sticky value with no real change) produces no label", () => {
+    const item = makeItem({ thesisState: "CONFIRMED", previousThesisState: "CONFIRMED" });
+    expect(buildTimelineRow(item).thesisTransitionLabel).toBeNull();
+  });
+
+  it("5. a signal-origin item (thesisState always null) never shows a transition label", () => {
+    const item = makeItem({ sourceEngine: "signal", thesisState: null, previousThesisState: null });
+    expect(buildTimelineRow(item).thesisTransitionLabel).toBeNull();
   });
 });
 

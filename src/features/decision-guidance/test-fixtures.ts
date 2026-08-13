@@ -58,6 +58,7 @@ export function buildDecisionGuidanceTruthInput(
     thesis: {
       state: "CONFIRMED",
       sinceAt: "2026-08-01T00:00:00.000Z",
+      previousState: null,
       reasonCodes: ["fixture"],
       confirmationScore: 70,
       horizon: "SWING",

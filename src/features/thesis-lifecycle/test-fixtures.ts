@@ -78,6 +78,7 @@ export function buildThesisSnapshot(overrides: Partial<ThesisSnapshot> = {}): Th
   return {
     state: "EARLY_SETUP",
     sinceAt: THESIS_FIXTURE_EVALUATED_AT,
+    previousState: null,
     reasonCodes: ["thesis:early-setup-created"],
     confirmationScore: 41,
     horizon: "SWING",
