@@ -4,6 +4,9 @@ import type { MacroFact } from "@/features/macro-intelligence/types";
 import type { PersonalRelevanceAssessment } from "@/features/personal-relevance/types";
 import type { DecisionUserProfile } from "@/features/investment-profile/types";
 import type { EnvironmentSignal } from "@/lib/environment-signals";
+import { computeEvidenceCoverage } from "@/features/evidence-engine/coverage";
+import { isEvidentiaryProvenance } from "@/features/research-engine/types";
+import type { EvidenceBundle, EvidenceItem } from "@/features/evidence-engine/types";
 
 /** Test-only fixture builders for Evidence Engine V2.1 — never imported by production code. */
 
@@ -134,6 +137,52 @@ export function buildEnvironmentSignal(overrides: Partial<EnvironmentSignal> = {
     direction: "up",
     strengthLabel: "Strong",
     description: "US equities are broadly higher today.",
+    ...overrides,
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Evidence Engine V2.2 — Agreement / Contradiction Severity / Thesis Health
+// ---------------------------------------------------------------------------
+
+/** A raw, fully-controllable `EvidenceItem` builder — V2.2's tests need direct control over family/direction/strength/reliability/freshness that going through a `CauseSnapshot` adapter can't cleanly express for every scenario. */
+export function buildEvidenceItem(overrides: Partial<EvidenceItem> = {}): EvidenceItem {
+  return {
+    id: `evidence:fixture:${Math.random().toString(36).slice(2)}`,
+    family: "PRICE_MOMENTUM",
+    kind: "fixture",
+    scope: "ASSET",
+    assetSymbol: "NVDA",
+    direction: "SUPPORTIVE",
+    strength: { score: 70, band: "STRONG" },
+    reliability: "HIGH",
+    freshness: "FRESH",
+    observedAt: FIXTURE_NOW,
+    source: { type: "MARKET_DATA", name: "fixture", refId: null, url: null },
+    provenance: "LIVE",
+    isSimulated: false,
+    title: "Fixture evidence",
+    summary: "Fixture evidence summary.",
+    rawMetric: null,
+    normalizedValue: null,
+    timeframe: null,
+    expiresAt: null,
+    metadata: {},
+    ...overrides,
+  };
+}
+
+/** Builds a real `EvidenceBundle` from hand-built items — same coverage/provenanceSummary computation `collectEvidence()` uses, so V2.2 fixtures stay consistent with V2.1's own contract. */
+export function buildEvidenceBundle(items: EvidenceItem[], overrides: Partial<EvidenceBundle> = {}): EvidenceBundle {
+  const liveCount = items.filter((item) => isEvidentiaryProvenance(item.provenance)).length;
+  const simulatedCount = items.filter((item) => item.isSimulated).length;
+  return {
+    assetSymbol: "NVDA",
+    asOf: FIXTURE_NOW,
+    items,
+    coverage: computeEvidenceCoverage(items),
+    provenanceSummary: { liveCount, simulatedCount, totalCount: items.length },
+    version: 1,
     ...overrides,
   };
 }
