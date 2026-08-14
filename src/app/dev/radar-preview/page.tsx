@@ -8,6 +8,9 @@ import { buildRadarCandidates } from "@/components/dashboard/wavjor-radar-helper
 import { WhileYouWereAway } from "@/components/dashboard/while-you-were-away";
 import { WavjorWatching } from "@/components/dashboard/wavjor-watching";
 import { OpportunitiesFeed } from "@/components/opportunities/opportunities-feed";
+import { OpportunityFilters } from "@/components/opportunities/opportunity-filters";
+import { OpportunityScopeTabs } from "@/components/opportunities/opportunity-scope-tabs";
+import { parseOpportunitiesUrlState } from "@/features/opportunities/url-params";
 import {
   dedupeCrossEngineBySymbol,
   radarToBackgroundItem,
@@ -22,6 +25,7 @@ import { NEVER_RUN_MONITORING_STATUS } from "@/features/background-intelligence/
 import type { RadarIntelligencePresentation } from "@/features/background-intelligence/radar-intelligence-presentation";
 import type { RadarSituationRecord } from "@/features/radar-engine/types";
 import { queryDiscoveryFeed } from "@/features/discovery-feed/query";
+import { classifyPresentationTier } from "@/features/opportunities/service";
 import type { OpportunityItem } from "@/features/opportunities/types";
 import {
   DAILY_BRIEF_SCENARIOS,
@@ -173,19 +177,28 @@ export default function RadarPreviewPage() {
 
   // Opportunities Page V1 — the exact same real, pure `queryDiscoveryFeed()`
   // + `buildRadarIntelligencePresentation()` chain `service.ts` uses in
-  // production, run here over hand-built fixture records only.
+  // production, run here over hand-built fixture records only. Mirrors
+  // `service.ts`'s own Featured-exclusion rule (Opportunities Quality/UX
+  // V1) — every dev scenario here is an unfiltered view, so a Featured
+  // record is always excluded from the regular query set, exactly like the
+  // real default (unfiltered) production view.
   function toOpportunityItems(scenario: OpportunitiesScenario): {
     items: OpportunityItem[];
     featured: OpportunityItem | null;
   } {
-    const page = queryDiscoveryFeed(scenario.records);
+    const feedRecords = scenario.featured
+      ? scenario.records.filter((record) => record.radarSituationId !== scenario.featured!.radarSituationId)
+      : scenario.records;
+    const page = queryDiscoveryFeed(feedRecords);
     const items: OpportunityItem[] = page.items.map((entry) => ({
       ...entry,
       presentation: buildRadarIntelligencePresentation(entry.situation),
+      tier: classifyPresentationTier(entry.situation),
     }));
     const featured: OpportunityItem | null = scenario.featured
       ? {
           situation: scenario.featured,
+          tier: classifyPresentationTier(scenario.featured),
           globalRank: null,
           globalScore: scenario.featured.decisionGuidance?.setupQuality.score ?? null,
           personalRank: null,
@@ -228,6 +241,15 @@ export default function RadarPreviewPage() {
 
       <div className="flex flex-col gap-10">
         <h1 className="text-foreground text-lg font-bold">Opportunities — per-scenario</h1>
+
+        <div className="flex flex-col gap-4">
+          <p className="text-muted-foreground text-xs font-semibold tracking-[0.14em] uppercase">
+            Filter controls — labeled, no ambiguous &quot;any&quot; row (Opportunities Quality/UX V1)
+          </p>
+          <OpportunityScopeTabs state={parseOpportunitiesUrlState({})} />
+          <OpportunityFilters state={parseOpportunitiesUrlState({})} />
+        </div>
+
         {opportunitiesSections.map(({ scenario, items, featured }) => (
           <div key={scenario.key} className="flex flex-col gap-3">
             <p className="text-muted-foreground text-xs font-semibold tracking-[0.14em] uppercase">

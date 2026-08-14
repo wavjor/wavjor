@@ -712,6 +712,77 @@ export const OPPORTUNITIES_FILTERED_ZERO: OpportunitiesScenario = {
   isFiltered: true,
 };
 
+/**
+ * Opportunities Quality/UX V1 — "FINAL PRODUCT TEST" fixture, mirroring the
+ * exact production observation that motivated this pass: two strong,
+ * Confirmed, directly-owned setups (SPCX/TSLA, 96/93) alongside four
+ * near-identical low-evidence Early Setup broader opportunities
+ * (CRWV/DFSC/BQ/BTTC, all 40/44, all Cause Unknown, all "Wait for
+ * confirmation"). Before this pass, all six rendered as visually equal
+ * "Best Opportunities Right Now" cards. This scenario is the visual proof
+ * that SPCX becomes Featured (and is NOT repeated below), TSLA joins it in
+ * Best Opportunities, and the four near-identical weak setups collapse into
+ * a single compact, honestly-labeled Early Signals section instead of
+ * dominating the page.
+ */
+function strongOwnedRecord(symbol: string): RadarSituationRecord {
+  return baseRecord({
+    primarySymbol: symbol,
+    direction: "POSITIVE",
+    relevance: { tier: "OWNED", personalImpact: 90, reasons: ["fixture"] },
+    severity: { score: 70, band: "IMPORTANT", components: ["fixture"] },
+    cause: causeSnapshot({
+      classification: "LIKELY_DRIVER",
+      confidenceScore: 80,
+      supportingDrivers: [driver({ driverType: "EARNINGS", isCatalystLike: true }), driver({ driverType: "MOMENTUM" })],
+    }),
+    thesis: thesisSnapshot({ state: "CONFIRMED", previousState: "CONFIRMING", confirmationScore: 90 }),
+    personalRelevance: personalRelevance({
+      relevanceClass: "DIRECTLY_AFFECTS_YOU",
+      isHeld: true,
+      portfolioWeightPercent: 12,
+      riskAlignment: "ALIGNED",
+    }),
+    decisionGuidance: decisionGuidance({
+      setupQuality: { score: 96, band: "EXCEPTIONAL", hardGateApplied: false, reasonCodes: ["fixture"] },
+      actionConfidence: { score: 93, band: "HIGH", reasonCodes: ["fixture"] },
+      action: "MONITOR",
+    }),
+  });
+}
+
+function weakBroaderRecord(symbol: string): RadarSituationRecord {
+  return baseRecord({
+    primarySymbol: symbol,
+    direction: "POSITIVE",
+    relevance: { tier: "OPPORTUNITY", personalImpact: 35, reasons: ["fixture"] },
+    severity: { score: 25, band: "NORMAL", components: ["fixture"] },
+    cause: causeSnapshot({ classification: "CAUSE_UNKNOWN", supportingDrivers: [driver({ driverType: "MOMENTUM" })] }),
+    thesis: thesisSnapshot({ state: "EARLY_SETUP", previousState: null, confirmationScore: 38 }),
+    personalRelevance: personalRelevance({ relevanceClass: "BROADER_OPPORTUNITY" }),
+    decisionGuidance: decisionGuidance({
+      setupQuality: { score: 40, band: "EARLY_SETUP", hardGateApplied: false, reasonCodes: ["fixture"] },
+      actionConfidence: { score: 44, band: "MODERATE", reasonCodes: ["fixture"] },
+      action: "WAIT_FOR_CONFIRMATION",
+    }),
+  });
+}
+
+export const OPPORTUNITIES_QUALITY_MIX: OpportunitiesScenario = {
+  key: "I",
+  label: "Production quality mix — 2 strong + 4 near-identical weak",
+  featured: strongOwnedRecord("SPCX"),
+  records: [
+    strongOwnedRecord("SPCX"),
+    strongOwnedRecord("TSLA"),
+    weakBroaderRecord("CRWV"),
+    weakBroaderRecord("DFSC"),
+    weakBroaderRecord("BQ"),
+    weakBroaderRecord("BTTC"),
+  ],
+  isFiltered: false,
+};
+
 export const OPPORTUNITIES_SCENARIOS: OpportunitiesScenario[] = [
   OPPORTUNITIES_FEATURED,
   OPPORTUNITIES_MULTIPLE,
@@ -721,4 +792,5 @@ export const OPPORTUNITIES_SCENARIOS: OpportunitiesScenario[] = [
   OPPORTUNITIES_WEAKENING,
   OPPORTUNITIES_EMPTY,
   OPPORTUNITIES_FILTERED_ZERO,
+  OPPORTUNITIES_QUALITY_MIX,
 ];
