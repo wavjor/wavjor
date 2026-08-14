@@ -35,6 +35,7 @@ import { classifyPresentationTier } from "@/features/opportunities/service";
 import type { OpportunityItem } from "@/features/opportunities/types";
 import {
   DAILY_BRIEF_SCENARIOS,
+  EVIDENCE_ENGINE_SCENARIOS,
   LEGACY_DUPLICATE_SIGNAL_ITEM,
   OPPORTUNITIES_SCENARIOS,
   RADAR_CARD_SCENARIOS,
@@ -45,6 +46,8 @@ import {
   type OpportunitiesScenario,
   type PreviewScenario,
 } from "@/app/dev/radar-preview/fixtures";
+import { collectEvidence } from "@/features/evidence-engine/collector";
+import { buildEvidencePresentation } from "@/features/evidence-engine/presentation";
 
 export const metadata: Metadata = { title: "Radar Preview (dev only)" };
 
@@ -242,6 +245,23 @@ export default function RadarPreviewPage() {
     ...toOpportunityItems(scenario),
   }));
 
+  // Evidence Engine V2.1 Phase 44 — the real `collectEvidence()` /
+  // `buildEvidencePresentation()` pipeline over hand-built fixtures (never
+  // `evidence-engine/test-fixtures.ts`, see `fixtures.ts`'s own doc comment
+  // on why this route never imports test-only builders). Zero provider
+  // calls: every input is a fixture literal, the same fixed
+  // `ALWAYS_ON_NOW` clock every other section on this page already uses.
+  const evidenceSections = EVIDENCE_ENGINE_SCENARIOS.map((scenario) => {
+    const bundle = collectEvidence({
+      assetSymbol: scenario.assetSymbol,
+      now: ALWAYS_ON_NOW,
+      causeSnapshot: scenario.causeSnapshot,
+      causeObservedAt: ALWAYS_ON_NOW,
+      personalRelevance: scenario.personalRelevance,
+    });
+    return { scenario, bundle, presentation: buildEvidencePresentation(bundle) };
+  });
+
   return (
     <div className="mx-auto flex w-full max-w-[1180px] flex-col gap-16 px-6 py-10">
       <div className="border-gold/30 bg-gold/5 flex flex-col gap-1 rounded-xl border p-4">
@@ -284,6 +304,49 @@ export default function RadarPreviewPage() {
             </div>
           ))}
         </div>
+      </div>
+
+      <div className="flex flex-col gap-10">
+        <h1 className="text-foreground text-lg font-bold">Evidence Engine V2.1 — per-scenario</h1>
+        <p className="text-muted-foreground max-w-2xl text-sm leading-relaxed">
+          The real <code>collectEvidence()</code> / <code>buildEvidencePresentation()</code> pipeline over fixture
+          Cause Attribution + Personal Relevance data — zero provider calls, zero final agreement score (that&apos;s
+          V2.2&apos;s job).
+        </p>
+        {evidenceSections.map(({ scenario, bundle, presentation }) => (
+          <div key={scenario.key} className="border-border/60 flex flex-col gap-3 rounded-xl border p-4">
+            <p className="text-muted-foreground text-xs font-semibold tracking-[0.14em] uppercase">
+              Scenario {scenario.key} — {scenario.label}
+            </p>
+            <p className="text-foreground/70 text-xs">
+              {bundle.coverage.independentFamilyCount} independent families · {bundle.items.length} evidence items ·{" "}
+              {bundle.provenanceSummary.liveCount} live / {bundle.provenanceSummary.simulatedCount} simulated
+            </p>
+            {(
+              [
+                ["STRONG EVIDENCE", presentation.strongEvidence],
+                ["SUPPORTING", presentation.supporting],
+                ["CONTRADICTING", presentation.contradicting],
+                ["MISSING", presentation.missing],
+              ] as const
+            ).map(([bucketLabel, lines]) =>
+              lines.length === 0 ? null : (
+                <div key={bucketLabel} className="flex flex-col gap-1">
+                  <p className="text-muted-foreground text-[11px] font-bold tracking-[0.1em] uppercase">
+                    {bucketLabel}
+                  </p>
+                  <ul className="flex flex-col gap-1">
+                    {lines.map((line, index) => (
+                      <li key={`${line.family}-${index}`} className="text-foreground/85 text-sm">
+                        <span className="text-muted-foreground">[{line.family}]</span> {line.text}
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              ),
+            )}
+          </div>
+        ))}
       </div>
 
       <div className="flex flex-col gap-10">

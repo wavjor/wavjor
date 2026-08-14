@@ -794,3 +794,93 @@ export const OPPORTUNITIES_SCENARIOS: OpportunitiesScenario[] = [
   OPPORTUNITIES_FILTERED_ZERO,
   OPPORTUNITIES_QUALITY_MIX,
 ];
+
+// ---------------------------------------------------------------------------
+// Evidence Engine V2.1 — reuses this file's own `driver()`/`causeSnapshot()`/
+// `personalRelevance()` builders (never `evidence-engine/test-fixtures.ts`,
+// which is documented "never imported by production code"). `page.tsx` pipes
+// these through the real `collectEvidence()`/`buildEvidencePresentation()`
+// functions — no second, hand-rolled presentation logic lives here.
+// ---------------------------------------------------------------------------
+
+export type EvidenceScenario = {
+  key: string;
+  label: string;
+  assetSymbol: string;
+  causeSnapshot: CauseSnapshot | null;
+  personalRelevance: PersonalRelevanceAssessment | null;
+};
+
+export const EVIDENCE_MOMENTUM_ONLY_SCENARIO: EvidenceScenario = {
+  key: "A",
+  label: "Momentum only, one family (ARX — weak case)",
+  assetSymbol: "ARX",
+  causeSnapshot: causeSnapshot({
+    classification: "CONTRIBUTING_FACTORS",
+    primaryDriver: driver({ driverType: "MOMENTUM", supportScore: 35, rawMetricValue: 3.1 }),
+  }),
+  personalRelevance: null,
+};
+
+export const EVIDENCE_MULTI_FAMILY_SCENARIO: EvidenceScenario = {
+  key: "B",
+  label: "Multi-family confirmation (NVDA — strong case)",
+  assetSymbol: "NVDA",
+  causeSnapshot: causeSnapshot({
+    classification: "CONFIRMED_CATALYST",
+    primaryDriver: driver({
+      driverType: "EARNINGS",
+      isCatalystLike: true,
+      supportScore: 88,
+      headline: "NVIDIA beats on revenue and raises full-year guidance",
+      sourceName: "FMP news",
+    }),
+    supportingDrivers: [
+      driver({ driverType: "MOMENTUM", evidenceRefId: "ev-nvda-momentum", supportScore: 82, rawMetricValue: 9.6 }),
+      driver({ driverType: "VOLUME", evidenceRefId: "ev-nvda-volume", supportScore: 75, rawMetricValue: 62 }),
+      driver({
+        driverType: "RELATIVE_STRENGTH",
+        evidenceRefId: "ev-nvda-rs",
+        supportScore: 70,
+        rawMetricValue: 6.2,
+        benchmarkSymbol: "SPY",
+      }),
+    ],
+  }),
+  personalRelevance: personalRelevance({
+    relevanceClass: "DIRECTLY_AFFECTS_YOU",
+    isHeld: true,
+    portfolioWeightPercent: 18,
+    riskAlignment: "ALIGNED",
+    horizonAlignment: "ALIGNED",
+  }),
+};
+
+export const EVIDENCE_MIXED_CONTRADICTORY_SCENARIO: EvidenceScenario = {
+  key: "C",
+  label: "Mixed / contradictory evidence (TSLA)",
+  assetSymbol: "TSLA",
+  causeSnapshot: causeSnapshot({
+    classification: "LIKELY_DRIVER",
+    primaryDriver: driver({ driverType: "MOMENTUM", evidenceRefId: "ev-tsla-momentum", supportScore: 68, rawMetricValue: 5.4 }),
+    supportingDrivers: [
+      driver({ driverType: "SECTOR_MOVE", evidenceRefId: "ev-tsla-sector", supportScore: 55, rawMetricValue: 2.1 }),
+    ],
+    contradictingEvidence: [
+      { evidenceRefId: "ev-tsla-volume-div", driverType: "VOLUME", direction: "NEGATIVE", reasonCode: "contradicting:volume-divergence" },
+    ],
+  }),
+  personalRelevance: personalRelevance({
+    relevanceClass: "RELEVANT_TO_YOU",
+    isHeld: true,
+    portfolioWeightPercent: 32,
+    riskAlignment: "NOT_ALIGNED_WITH_YOUR_RISK_PROFILE",
+    horizonAlignment: "ALIGNED",
+  }),
+};
+
+export const EVIDENCE_ENGINE_SCENARIOS: EvidenceScenario[] = [
+  EVIDENCE_MOMENTUM_ONLY_SCENARIO,
+  EVIDENCE_MULTI_FAMILY_SCENARIO,
+  EVIDENCE_MIXED_CONTRADICTORY_SCENARIO,
+];
