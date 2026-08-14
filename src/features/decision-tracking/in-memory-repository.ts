@@ -21,6 +21,8 @@ export interface DecisionTrackingRepository {
   getLatestSnapshot(userId: string, symbol: string): Promise<DecisionSnapshot | null>;
   /** Batched (Phase 53 — no N+1): one call for every symbol a pipeline run touches. */
   listLatestSnapshots(userId: string, symbols: string[]): Promise<Map<string, DecisionSnapshot>>;
+  /** Dashboard Intelligence Consolidation V2 — every current snapshot for a user, regardless of symbol, bounded the same way `radar-engine`'s `listSituations` is. The Dashboard "Today" composer's one entry point into current decision state. */
+  listSnapshotsForUser(userId: string): Promise<DecisionSnapshot[]>;
   saveSnapshot(userId: string, snapshot: DecisionSnapshot): Promise<void>;
   appendEvent(userId: string, event: DecisionTransition): Promise<void>;
   listRecentEvents(
@@ -56,6 +58,14 @@ export function createInMemoryDecisionTrackingRepository(): DecisionTrackingRepo
         if (record) result.set(symbol, clone(record));
       }
       return result;
+    },
+
+    async listSnapshotsForUser(userId) {
+      const prefix = `${userId}:`;
+      return Array.from(snapshots.entries())
+        .filter(([entryKey]) => entryKey.startsWith(prefix))
+        .map(([, record]) => clone(record))
+        .sort((a, b) => a.symbol.localeCompare(b.symbol));
     },
 
     async saveSnapshot(userId, snapshot) {

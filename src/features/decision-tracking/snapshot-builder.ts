@@ -66,6 +66,8 @@ export function buildDecisionSnapshot(params: {
     thesisHealthState: health.state,
     thesisHealthTrend: health.trend,
     thesisHealthScore: health.score,
+    reason: decision.reason,
+    watchNext: decision.watchNext,
     evidenceAgreementBand: health.agreement.band,
     evidenceAgreementScore: health.agreement.score,
     evidenceCoverageFamilyCount: health.coverage.independentFamilyCount,

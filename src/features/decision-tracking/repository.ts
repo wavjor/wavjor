@@ -80,6 +80,17 @@ export function createSupabaseDecisionTrackingRepository(
       return result;
     },
 
+    async listSnapshotsForUser(userId) {
+      const { data, error } = await client
+        .from("decision_snapshots")
+        .select("payload")
+        .eq("user_id", userId)
+        .order("symbol", { ascending: true })
+        .limit(MAX_BOUNDED_ROWS);
+      if (error) throw new Error(`decision_snapshots listSnapshotsForUser failed: ${error.message}`);
+      return (data ?? []).map((row) => row.payload as DecisionSnapshot);
+    },
+
     async saveSnapshot(userId, snapshot) {
       const nowIso = new Date().toISOString();
       const columns = {

@@ -100,6 +100,20 @@ export type DecisionSnapshot = {
   thesisHealthTrend: ThesisHealthTrend;
   thesisHealthScore: number;
 
+  /**
+   * Dashboard Intelligence Consolidation V2 — the Human Action Engine's own
+   * primary plain-language reason and watch-next list, copied verbatim at
+   * snapshot-build time (`snapshot-builder.ts`). Storing these (rather than
+   * re-deriving them, or re-running `buildHumanActionDecisionFromRadarSituation`)
+   * lets the Dashboard's "Today" composer render a real reason/watch-next
+   * directly from a persisted snapshot with zero recomputation — the exact
+   * text `human-action-engine/presentation.ts` would have produced from the
+   * same decision. No migration needed: both fields live only inside the
+   * existing `payload jsonb` column, never a new indexed column.
+   */
+  reason: string;
+  watchNext: string[];
+
   evidenceAgreementBand: AgreementBand;
   /** Raw 0-100 — needed to reconstruct a real `ThesisHealthSnapshot.agreementScore` for change-reason text; the band alone can't. */
   evidenceAgreementScore: number;

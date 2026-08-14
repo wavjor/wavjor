@@ -1,0 +1,55 @@
+import type { HumanActionTone } from "@/features/human-action-engine/presentation";
+
+/**
+ * Dashboard Intelligence Consolidation V2 — "Today," the ONE consolidated
+ * "what should I do?" section replacing "Today's Brief" + "What Matters to
+ * You Today." Every field here is derived purely from an already-persisted
+ * `DecisionSnapshot`/`DecisionTransition` (`today-composer.ts`) — no new
+ * engine, no AI, no recomputation of Human Action policy.
+ */
+
+export type DashboardTodayItem = {
+  /** = the symbol — stable, unique per user (one `DecisionSnapshot` per symbol). */
+  id: string;
+  symbol: string;
+  owned: boolean;
+  actionLabel: string;
+  tone: HumanActionTone;
+  /** The Human Action Engine's own primary reason, copied verbatim from the persisted snapshot. */
+  reason: string;
+  /** "Changed from Hold" — `null` when no material transition occurred within the lookback window (never fabricated). */
+  changedFromLabel: string | null;
+  /** 0-100 — the real underlying confidence score. */
+  confidencePercent: number;
+  watchNext: string[];
+  /** `/assets/<symbol>` — always present, the guaranteed-safe navigation target. */
+  href: string;
+  /** Non-null only when a real `RadarIntelligencePresentation` exists for this symbol — lets the card open the shared Intelligence Drawer instead of only linking to Asset Detail. */
+  presentationId: string | null;
+};
+
+export type DashboardTodayDisplayState = "items" | "calm";
+
+export type DashboardToday = {
+  displayState: DashboardTodayDisplayState;
+  /** Ranked highest-priority-first, capped (Phase 10 — 2-4 primary items). */
+  items: DashboardTodayItem[];
+  /** How many additional qualifying items exist beyond the cap — 0 when everything qualifying is shown. */
+  moreCount: number;
+};
+
+/** A compact "While You Were Away" timeline row built from a real `DecisionTransition` — never a full duplicate of a Today card (Phase 16). */
+export type DecisionEventTimelineRow = {
+  id: string;
+  symbol: string;
+  /** "Hold → Consider reducing". */
+  transitionLabel: string;
+  occurredAt: string;
+  severity: "LOW" | "MEDIUM" | "HIGH" | "CRITICAL";
+};
+
+/** The Dashboard footer's truthful, human-summarized monitoring state (Phase 19/20/46) — never a raw scanned/active/showing breakdown. */
+export type DashboardWatchSummary = {
+  monitoredCount: number;
+  needsAttentionCount: number;
+};

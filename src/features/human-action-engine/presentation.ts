@@ -16,7 +16,8 @@ import type { HumanAction, HumanActionConfidenceBand, HumanActionDecision, Human
 
 export type HumanActionTone = "positive" | "neutral" | "caution" | "negative";
 
-const TONE_BY_ACTION: Record<HumanAction, HumanActionTone> = {
+/** Exported (Dashboard Intelligence Consolidation V2) so the Dashboard "Today" composer can derive tone directly from a persisted `DecisionSnapshot.action` without recomputing a full `HumanActionDecision` — same single source of truth, never a second copy of this table. */
+export const TONE_BY_ACTION: Record<HumanAction, HumanActionTone> = {
   CONSIDER_BUYING: "positive",
   CONSIDER_ADDING: "positive",
   HOLD: "neutral",
