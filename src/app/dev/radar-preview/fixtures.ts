@@ -1532,6 +1532,38 @@ export const ACTION_FIRST_DRAWER_PRESENTATIONS = {
     CONSIDER_SELLING_SCENARIO,
     "A critical contradiction now invalidates NVDA's thesis.",
   ),
+  /**
+   * News Intelligence V2 (Phase 56) — a real, non-null `cause.primaryDriver`
+   * with headline/sourceName/sourceUrl all populated, so the Drawer's
+   * "News / Catalyst" section renders its full COMPLETE-quality path: the
+   * neutral `whatHappened` sentence, the `whyItMatters` sentence, and a real
+   * "Read original source" link — through the unmodified real
+   * `buildRadarIntelligencePresentation()`, not a second implementation.
+   */
+  newsWithCatalyst: buildRadarIntelligencePresentation(
+    baseRecord({
+      primarySymbol: "AAPL",
+      relevance: { tier: "OWNED", personalImpact: 65, reasons: ["fixture"] },
+      cause: causeSnapshot({
+        classification: "CONFIRMED_CATALYST",
+        confidenceScore: 88,
+        primaryDriver: driver({
+          driverType: "EARNINGS",
+          isCatalystLike: true,
+          headline: "Apple beats Q3 estimates on record Services revenue, raises full-year guidance",
+          sourceName: "Reuters",
+          sourceUrl: "https://www.reuters.com/example-aapl-earnings",
+          supportScore: 90,
+        }),
+      }),
+      personalRelevance: personalRelevance({
+        relevanceClass: "DIRECTLY_AFFECTS_YOU",
+        isHeld: true,
+        portfolioWeightPercent: 18,
+        riskAlignment: "ALIGNED",
+      }),
+    }),
+  ),
 };
 
 /** Dashboard scenario A: an owned position (Hold) alongside a strong new opportunity (Consider buying), rendered through the real `buildRadarCandidates()`/`WavjorRadar` pipeline. */

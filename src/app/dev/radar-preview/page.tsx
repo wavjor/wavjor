@@ -613,6 +613,13 @@ export default function RadarPreviewPage() {
 
         <div className="flex flex-col gap-3">
           <p className="text-muted-foreground text-xs font-semibold tracking-[0.14em] uppercase">
+            F2. Drawer — News/Catalyst section, confirmed catalyst with real source (News Intelligence V2)
+          </p>
+          <DrawerPreview presentation={ACTION_FIRST_DRAWER_PRESENTATIONS.newsWithCatalyst} />
+        </div>
+
+        <div className="flex flex-col gap-3">
+          <p className="text-muted-foreground text-xs font-semibold tracking-[0.14em] uppercase">
             G. Incomplete profile — strong setup still resolves to Wait
           </p>
           <WavjorRadar
