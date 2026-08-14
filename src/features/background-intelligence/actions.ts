@@ -10,6 +10,26 @@ import {
   EMPTY_BACKGROUND_INTELLIGENCE,
   type BackgroundIntelligenceForDashboard,
 } from "@/features/background-intelligence/types";
+import { loadHumanActionWiringContext, type HumanActionWiringContext } from "@/features/human-action-engine/context-loader";
+
+/**
+ * Action-First UX V1 — best-effort load, isolated from the main
+ * `getBackgroundIntelligenceForUser()` try/catch on purpose: a Human Action
+ * wiring failure (e.g. a transient profile/holdings query error) must never
+ * take down the entire Dashboard read (Phase 38's fallback safety) — it only
+ * degrades `humanAction` to `null` on every card for this one request.
+ */
+async function loadHumanActionContextSafely(
+  userId: string,
+  supabase: Awaited<ReturnType<typeof resolveSession>>["supabase"],
+): Promise<HumanActionWiringContext | undefined> {
+  try {
+    return await loadHumanActionWiringContext(userId, supabase);
+  } catch (error) {
+    console.error("[background-intelligence/actions] Human Action context load failed — falling back to technical guidance only", error);
+    return undefined;
+  }
+}
 
 /**
  * The one Dashboard-facing entry point into Background Intelligence.
@@ -48,7 +68,8 @@ export async function getBackgroundIntelligenceAction(): Promise<BackgroundIntel
     .maybeSingle();
   const lastSeenWatermark = settingsRow?.background_intelligence_last_seen_at ?? null;
 
-  const result = await getBackgroundIntelligenceForUser(user.id, lastSeenWatermark);
+  const humanActionContext = await loadHumanActionContextSafely(user.id, supabase);
+  const result = await getBackgroundIntelligenceForUser(user.id, lastSeenWatermark, undefined, humanActionContext);
 
   if (shouldAdvanceWatermark(result)) {
     const nowIso = new Date().toISOString();

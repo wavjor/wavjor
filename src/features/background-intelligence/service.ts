@@ -16,6 +16,7 @@ import {
   buildRadarIntelligencePresentation,
   type RadarIntelligencePresentation,
 } from "@/features/background-intelligence/radar-intelligence-presentation";
+import type { HumanActionWiringContext } from "@/features/human-action-engine/context-loader";
 import {
   EMPTY_BACKGROUND_INTELLIGENCE,
   UNAVAILABLE_BACKGROUND_INTELLIGENCE,
@@ -72,18 +73,41 @@ function sortByAttention(items: BackgroundIntelligenceItem[]): BackgroundIntelli
 function buildRadarPresentationsFor(
   selectedItems: BackgroundIntelligenceItem[],
   radarRecords: RadarSituationRecord[],
+  humanActionContext?: HumanActionWiringContext,
 ): Record<string, RadarIntelligencePresentation> {
   const neededIds = new Set(
     selectedItems.filter((item) => item.sourceEngine === "radar").map((item) => item.id),
   );
   if (neededIds.size === 0) return {};
 
+  const now = new Date().toISOString();
   const presentations: Record<string, RadarIntelligencePresentation> = {};
   for (const record of radarRecords) {
     if (!neededIds.has(record.radarSituationId)) continue;
-    presentations[record.radarSituationId] = buildRadarIntelligencePresentation(record);
+    presentations[record.radarSituationId] = buildRadarIntelligencePresentation(
+      record,
+      humanActionContext ? { now, personal: buildRadarSituationPersonalContext(humanActionContext), position: resolvePosition(record, humanActionContext) } : undefined,
+    );
   }
   return presentations;
+}
+
+/** Action-First UX V1 — `assetExcluded` is conservatively always `false` in this wiring: computing it correctly needs a real symbol -> `InvestmentInterest` category mapping this phase doesn't build (see the final report's REMAINING_GAPS). The Human Action Engine itself fully supports and tests this gate; only the production data feed for it is deferred. */
+function buildRadarSituationPersonalContext(context: HumanActionWiringContext) {
+  return { decisionProfile: context.decisionProfile, hasDeployableCapital: context.hasDeployableCapital, assetExcluded: false };
+}
+
+function resolvePosition(record: RadarSituationRecord, context: HumanActionWiringContext) {
+  const symbol = record.primarySymbol;
+  if (!symbol) return null;
+  const base = context.positionsBySymbol.get(symbol);
+  if (!base) return null;
+  // The record's own `personalRelevance.portfolioWeightPercent` (already
+  // computed by the same Radar evaluation pass every other field on this
+  // presentation reads from) is authoritative — never let this wiring's
+  // own, independently-recomputed weight silently diverge from what the
+  // rest of the card/drawer already displays.
+  return { ...base, portfolioWeightPercent: record.personalRelevance?.portfolioWeightPercent ?? base.portfolioWeightPercent };
 }
 
 async function resolveRepositories(
@@ -142,6 +166,7 @@ export async function getBackgroundIntelligenceForUser(
   userId: string,
   lastSeenWatermark: string | null,
   repositories?: BackgroundIntelligenceRepositories,
+  humanActionContext?: HumanActionWiringContext,
 ): Promise<BackgroundIntelligenceForDashboard> {
   try {
     const { signalRecords, radarRecords } = await fetchRawRecords(userId, repositories);
@@ -187,6 +212,7 @@ export async function getBackgroundIntelligenceForUser(
     const radarPresentations = buildRadarPresentationsFor(
       [...whileYouWereAway, ...wavjorIsWatching, ...radarHighlights],
       radarRecords,
+      humanActionContext,
     );
 
     return {

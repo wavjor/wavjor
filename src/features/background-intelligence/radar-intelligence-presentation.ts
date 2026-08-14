@@ -17,6 +17,11 @@ import {
   RISK_MISMATCH_LABEL,
   THESIS_STATE_LABEL,
 } from "@/features/background-intelligence/labels";
+import { buildHumanActionDecisionFromRadarSituation } from "@/features/human-action-engine/from-radar-situation";
+import { buildHumanActionPresentation } from "@/features/human-action-engine/presentation";
+import type { RadarSituationPersonalContext } from "@/features/human-action-engine/from-radar-situation";
+import type { HumanActionPresentation } from "@/features/human-action-engine/presentation";
+import type { HumanActionDecisionSnapshot, PositionContext } from "@/features/human-action-engine/types";
 
 /**
  * Radar Intelligence Presentation V2 — the ONE authoritative translation
@@ -536,19 +541,90 @@ export type RadarIntelligencePresentation = {
   freshnessLabel: string;
 
   assetHref: string | null;
+
+  /**
+   * Action-First UX V1 — `null` whenever the optional second parameter is
+   * omitted (every pre-existing call site keeps working unchanged) OR the
+   * computation itself fails (Phase 38 fallback: a Human Action Engine
+   * error degrades this single field to `null`, never breaks the rest of
+   * the presentation). When present, this is the DOMINANT field every
+   * consuming component should render first — see `presentation.ts`'s own
+   * doc comment for the full contract.
+   */
+  humanAction: HumanActionPresentation | null;
+
+  /**
+   * Action-First UX V1 Phase 16 — Evidence V2.2's own Thesis Health, as
+   * supporting context ("Strong · Stable," "Fragile · Deteriorating") —
+   * more useful than a raw thesis score alone. Computed from the SAME
+   * `ThesisHealth` the `humanAction` decision itself used (never a second,
+   * independent computation) — `null` under the exact same conditions as
+   * `humanAction`.
+   */
+  thesisHealth: { label: string } | null;
 };
+
+/** Optional context enabling `humanAction`/`thesisHealth` — omit for the pre-existing, technical-guidance-only behavior. */
+export type RadarIntelligenceHumanActionContext = {
+  now: string;
+  personal: RadarSituationPersonalContext;
+  position: PositionContext | null;
+  previous?: HumanActionDecisionSnapshot | null;
+};
+
+const HEALTH_STATE_LABEL: Record<string, string> = {
+  VERY_STRONG: "Very strong",
+  STRONG: "Strong",
+  HEALTHY: "Healthy",
+  FRAGILE: "Fragile",
+  WEAK: "Weak",
+  INVALIDATING: "Invalidating",
+};
+const HEALTH_TREND_LABEL: Record<string, string> = {
+  IMPROVING: "Improving",
+  STABLE: "Stable",
+  DETERIORATING: "Deteriorating",
+  RAPIDLY_DETERIORATING: "Rapidly deteriorating",
+};
+
+function buildHumanActionAndHealthFields(
+  record: RadarSituationRecord,
+  context: RadarIntelligenceHumanActionContext | undefined,
+): { humanAction: HumanActionPresentation | null; thesisHealth: { label: string } | null } {
+  if (!context) return { humanAction: null, thesisHealth: null };
+  try {
+    const decision = buildHumanActionDecisionFromRadarSituation({ record, ...context });
+    const health = decision.thesisContext.health;
+    return {
+      humanAction: buildHumanActionPresentation(decision),
+      thesisHealth: { label: `${HEALTH_STATE_LABEL[health.state]} · ${HEALTH_TREND_LABEL[health.trend]}` },
+    };
+  } catch (error) {
+    console.error(
+      "[background-intelligence/radar-intelligence-presentation] Human Action computation failed — falling back to technical guidance only",
+      error,
+    );
+    return { humanAction: null, thesisHealth: null };
+  }
+}
 
 /**
  * The one pure mapping function from a persisted `RadarSituationRecord` to
  * the full Radar Detail presentation. No I/O, no AI, no recomputation of any
  * engine decision — see this module's own doc comment. Callable identically
  * from `background-intelligence/service.ts` (production) and tests.
+ *
+ * `humanActionContext` is optional (Action-First UX V1) — supplying it adds
+ * the `humanAction` field; omitting it reproduces the exact pre-existing
+ * behavior byte-for-byte (`humanAction: null`).
  */
 export function buildRadarIntelligencePresentation(
   record: RadarSituationRecord,
+  humanActionContext?: RadarIntelligenceHumanActionContext,
 ): RadarIntelligencePresentation {
   const thesis = record.thesis ?? null;
   const guidance = record.decisionGuidance ?? null;
+  const { humanAction, thesisHealth } = buildHumanActionAndHealthFields(record, humanActionContext);
 
   return {
     id: record.radarSituationId,
@@ -595,5 +671,8 @@ export function buildRadarIntelligencePresentation(
     freshnessLabel: FRESHNESS_LABEL[record.freshness],
 
     assetHref: record.primarySymbol ? `/assets/${record.primarySymbol}` : null,
+
+    humanAction,
+    thesisHealth,
   };
 }

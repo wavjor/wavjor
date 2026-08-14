@@ -8,6 +8,7 @@ import { cn, formatRelativeTime } from "@/lib/utils";
 import { resolveWhileYouWereAwayDisplayState } from "@/features/background-intelligence/presentation";
 import { WhileYouWereAwayAcknowledge } from "@/components/dashboard/while-you-were-away-ack";
 import { RadarIntelligenceDrawer } from "@/components/dashboard/radar-intelligence-drawer";
+import { HUMAN_ACTION_TONE_TEXT_CLASS } from "@/components/dashboard/human-action-tone";
 import {
   buildTimelineRow,
   COVERAGE_ROWS,
@@ -222,6 +223,11 @@ export function WhileYouWereAway({
                   {row.thesisTransitionLabel && (
                     <p className="text-intelligence/90 text-xs font-medium">
                       {row.thesisTransitionLabel}
+                    </p>
+                  )}
+                  {presentations[row.id]?.humanAction && (
+                    <p className={cn("text-sm font-semibold", HUMAN_ACTION_TONE_TEXT_CLASS[presentations[row.id]!.humanAction!.tone])}>
+                      {presentations[row.id]!.humanAction!.label}
                     </p>
                   )}
                   <p className="text-muted-foreground/70 text-xs">

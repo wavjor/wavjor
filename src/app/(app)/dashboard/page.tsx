@@ -72,6 +72,7 @@ export default async function DashboardPage() {
     backgroundRadarItems: backgroundIntelligence.radarHighlights,
     context: hasIntelligenceError ? null : intelligenceResult.context,
     excludeFindingIds: new Set(whatMattersFindings.map((finding) => finding.id)),
+    presentations: backgroundIntelligence.radarPresentations,
   });
 
   // Today's Brief — the Dashboard's synthesis layer, composed purely from

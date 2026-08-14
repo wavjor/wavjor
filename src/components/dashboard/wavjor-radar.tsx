@@ -8,6 +8,7 @@ import { cn } from "@/lib/utils";
 import { RadarIntelligenceDrawer } from "@/components/dashboard/radar-intelligence-drawer";
 import type { RadarCandidate } from "@/components/dashboard/wavjor-radar-helpers";
 import type { RadarIntelligencePresentation } from "@/features/background-intelligence/radar-intelligence-presentation";
+import { HUMAN_ACTION_TONE_TEXT_CLASS } from "@/components/dashboard/human-action-tone";
 
 function RadarCard({
   candidate,
@@ -46,6 +47,15 @@ function RadarCard({
         </span>
       </div>
 
+      {presentation?.humanAction && (
+        <div className="flex flex-col gap-1">
+          <p className={cn("font-heading text-lg leading-tight font-bold", HUMAN_ACTION_TONE_TEXT_CLASS[presentation.humanAction.tone])}>
+            {presentation.humanAction.label}
+          </p>
+          <p className="text-foreground/85 text-sm leading-relaxed">{presentation.humanAction.reason}</p>
+        </div>
+      )}
+
       <div className="flex flex-1 flex-col gap-1.5">
         <p className="text-foreground text-base leading-snug font-semibold">{candidate.headline}</p>
         <p className="text-muted-foreground text-sm leading-relaxed">{candidate.relevanceReason}</p>
@@ -60,34 +70,49 @@ function RadarCard({
         )}
       </div>
 
-      {candidate.actionLabel && (
-        <div className="flex flex-col gap-0.5">
-          <span className="text-muted-foreground/70 text-[10px] font-semibold tracking-[0.14em] uppercase">
-            Wavjor suggests
-          </span>
-          <span className={cn("text-sm font-semibold", accentClass)}>{candidate.actionLabel}</span>
-        </div>
-      )}
-
-      {presentation && (presentation.setupQuality || presentation.actionConfidence) && (
-        <div className="flex items-center gap-3 text-xs">
-          {presentation.setupQuality && (
-            <span className="text-muted-foreground">
-              Setup {presentation.setupQuality.score}/100
-            </span>
+      {presentation?.humanAction ? (
+        <div className="flex flex-col gap-1">
+          {presentation.humanAction.watchNext.length > 0 && (
+            <p className="text-muted-foreground/70 text-xs">
+              Watching: {presentation.humanAction.watchNext.join(" · ")}
+            </p>
           )}
-          {presentation.actionConfidence && (
-            <span className="text-muted-foreground">
-              Confidence {presentation.actionConfidence.score}/100
-            </span>
-          )}
+          <p className="text-muted-foreground text-xs">
+            {presentation.humanAction.confidenceLabel} · {presentation.humanAction.confidencePercent}%
+          </p>
         </div>
-      )}
+      ) : (
+        <>
+          {candidate.actionLabel && (
+            <div className="flex flex-col gap-0.5">
+              <span className="text-muted-foreground/70 text-[10px] font-semibold tracking-[0.14em] uppercase">
+                Wavjor suggests
+              </span>
+              <span className={cn("text-sm font-semibold", accentClass)}>{candidate.actionLabel}</span>
+            </div>
+          )}
 
-      {presentation && presentation.watchNext.length > 0 && (
-        <p className="text-muted-foreground/70 text-xs">
-          Watching: {presentation.watchNext.join(" · ")}
-        </p>
+          {presentation && (presentation.setupQuality || presentation.actionConfidence) && (
+            <div className="flex items-center gap-3 text-xs">
+              {presentation.setupQuality && (
+                <span className="text-muted-foreground">
+                  Setup {presentation.setupQuality.score}/100
+                </span>
+              )}
+              {presentation.actionConfidence && (
+                <span className="text-muted-foreground">
+                  Confidence {presentation.actionConfidence.score}/100
+                </span>
+              )}
+            </div>
+          )}
+
+          {presentation && presentation.watchNext.length > 0 && (
+            <p className="text-muted-foreground/70 text-xs">
+              Watching: {presentation.watchNext.join(" · ")}
+            </p>
+          )}
+        </>
       )}
 
       <div className="mt-1 flex flex-wrap items-center gap-x-4 gap-y-1">

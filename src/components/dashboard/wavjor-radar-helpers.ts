@@ -17,6 +17,7 @@ import type {
   WavjorIntelligenceContext,
 } from "@/features/intelligence-engine/types";
 import type { RankedFinding } from "@/features/intelligence-engine/brain/types";
+import type { RadarIntelligencePresentation } from "@/features/background-intelligence/radar-intelligence-presentation";
 
 /**
  * Pure "Wavjor Radar" candidate selection — an exploratory "what's worth a
@@ -227,7 +228,43 @@ export type BuildRadarCandidatesInput = {
   context: WavjorIntelligenceContext | null;
   /** Stable ids (`RankedFinding.id`) already selected into "What Matters to You Today" — a Brain-origin candidate sharing one of these is dropped rather than repeated. */
   excludeFindingIds: ReadonlySet<string>;
+  /**
+   * Action-First UX V1 Phase 8 — optional. When supplied, a low-value
+   * radar-origin candidate (unowned `WAIT`, low urgency, no real thesis
+   * transition) is suppressed from THIS surface only — never deleted, never
+   * hidden from Opportunities → Early Signals, which reads the same
+   * underlying `RadarSituationRecord` independently. Omitting this param
+   * (or a candidate having no `humanAction` yet) reproduces the exact
+   * pre-existing behavior — no suppression, fail-open, never fail-closed on
+   * missing data.
+   */
+  presentations?: Record<string, RadarIntelligencePresentation>;
 };
+
+/**
+ * Phase 8's deterministic Dashboard-eligibility rule. A candidate is
+ * suppressed from the main Dashboard ONLY when ALL of: it's a `WAIT` action
+ * (never a decisive one), the asset is unowned, urgency is `LOW`, and there
+ * is no real thesis-state transition since the prior evaluation — i.e. a
+ * genuinely low-stakes, unchanged, non-owned "still early" read. Anything
+ * highly relevant (owned), upgraded to a stronger action, high-urgency, or
+ * showing a material thesis transition always stays eligible.
+ */
+function isEligibleForDashboardRadar(
+  item: BackgroundIntelligenceItem,
+  presentations: Record<string, RadarIntelligencePresentation> | undefined,
+): boolean {
+  if (!presentations) return true;
+  const humanAction = presentations[item.id]?.humanAction;
+  if (!humanAction) return true;
+
+  if (humanAction.action !== "WAIT") return true;
+  if (humanAction.ownershipContext === "owned") return true;
+  if (humanAction.urgency !== "LOW") return true;
+  if (item.thesisState && item.previousThesisState && item.thesisState !== item.previousThesisState) return true;
+
+  return false;
+}
 
 /**
  * Selects at most `MAX_RADAR_ITEMS` (2) candidates — never padded: 1
@@ -237,7 +274,10 @@ export type BuildRadarCandidatesInput = {
  * `importance-engine.ts`'s own sort).
  */
 export function buildRadarCandidates(input: BuildRadarCandidatesInput): RadarCandidate[] {
-  const fromBackground = input.backgroundRadarItems.map(radarCandidateFromBackgroundItem);
+  const eligibleBackgroundItems = input.backgroundRadarItems.filter((item) =>
+    isEligibleForDashboardRadar(item, input.presentations),
+  );
+  const fromBackground = eligibleBackgroundItems.map(radarCandidateFromBackgroundItem);
   const fromBrain = input.context
     ? buildBrainOpportunityCandidates(input.context, input.excludeFindingIds)
     : [];

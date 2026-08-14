@@ -281,7 +281,16 @@ function watchNextLineFor(
 ): string | null {
   if (!candidate?.presentationId) return null;
   const presentation = presentations[candidate.presentationId];
-  if (!presentation || presentation.watchNext.length === 0) return null;
+  if (!presentation) return null;
+
+  // Action-First UX V1 — prefer the Human Action Engine's own watch-next
+  // (already worded for this exact purpose) when available; falls back to
+  // the pre-existing technical-guidance phrasing unchanged otherwise.
+  if (presentation.humanAction && presentation.humanAction.watchNext.length > 0) {
+    return `Watching: ${presentation.humanAction.watchNext.join(" · ")}`;
+  }
+
+  if (presentation.watchNext.length === 0) return null;
   return `Watching whether ${presentation.watchNext.join(" and ")} continue to confirm the setup.`;
 }
 
