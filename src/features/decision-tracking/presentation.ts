@@ -1,5 +1,12 @@
+import {
+  CONFIDENCE_LABEL,
+  URGENCY_LABEL,
+  TONE_BY_ACTION,
+  type HumanActionPresentation,
+} from "@/features/human-action-engine/presentation";
 import { HUMAN_ACTION_LABEL } from "@/features/human-action-engine/types";
-import type { DecisionTransition, DecisionTransitionPresentation } from "@/features/decision-tracking/types";
+import { buildWhatWouldChangeDecision } from "@/features/human-action-engine/reasons";
+import type { DecisionSnapshot, DecisionTransition, DecisionTransitionPresentation } from "@/features/decision-tracking/types";
 
 /**
  * Phase 27/28/47 — the deterministic presentation adapter. `null` for a
@@ -22,5 +29,52 @@ export function buildDecisionTransitionPresentation(
     explanation: transition.explanation,
     occurredAt: transition.occurredAt,
     severity: transition.severity,
+    toAction: transition.to,
   };
+}
+
+/**
+ * Production Decision Consistency Fix Phase 4 — the canonical resolver's
+ * core building block: a full `HumanActionPresentation` built ENTIRELY from
+ * an already-persisted `DecisionSnapshot`, never a recomputation. This is
+ * what lets Dashboard/Opportunities/Radar/Drawer all render the exact same
+ * current action, reason, confidence, and urgency for the same user+symbol
+ * — because they're all reading the same one row, not four independent
+ * (and, per `stability.ts`'s hysteresis, potentially divergent) engine runs.
+ * `whatWouldChange` is the one field not persisted verbatim — it's a pure
+ * function of `action` alone (`reasons.ts`), so deriving it here is exactly
+ * as accurate as the original decision's own value, never an approximation.
+ */
+export function buildHumanActionPresentationFromSnapshot(snapshot: DecisionSnapshot): HumanActionPresentation {
+  return {
+    action: snapshot.action,
+    label: HUMAN_ACTION_LABEL[snapshot.action],
+    tone: TONE_BY_ACTION[snapshot.action],
+    reason: snapshot.reason,
+    supportingReasons: snapshot.supportingReasons,
+    cautionReasons: snapshot.cautionReasons,
+    watchNext: snapshot.watchNext,
+    whatWouldChange: buildWhatWouldChangeDecision(snapshot.action),
+    confidenceLabel: CONFIDENCE_LABEL[snapshot.humanActionConfidence],
+    confidencePercent: snapshot.humanActionConfidenceScore,
+    urgency: snapshot.urgency,
+    urgencyLabel: URGENCY_LABEL[snapshot.urgency],
+    ownershipContext: snapshot.owned ? "owned" : "unowned",
+    isCriticalOverride: snapshot.criticalOverrideApplied,
+  };
+}
+
+/**
+ * Production Decision Consistency Fix Phase 5 — deterministic freshness: a
+ * snapshot is safe to present as canonical only when it's at least as
+ * recent as the Radar evaluation being rendered alongside it. Decision
+ * Tracking runs in the SAME background-orchestration tick immediately after
+ * Radar persists (same `now`), so in the common case this is an equality
+ * check; it only ever rejects a snapshot when the Radar record has moved
+ * past what Decision Tracking last evaluated for this symbol (e.g. this
+ * symbol lost decision-tracking eligibility on a later tick) — never a
+ * source of false staleness under normal operation.
+ */
+export function isSnapshotFreshForRecord(snapshot: DecisionSnapshot, recordLastObservedAt: string): boolean {
+  return new Date(snapshot.observedAt).getTime() >= new Date(recordLastObservedAt).getTime();
 }

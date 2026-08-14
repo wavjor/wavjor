@@ -22,7 +22,11 @@ import { buildHumanActionPresentation } from "@/features/human-action-engine/pre
 import type { RadarSituationPersonalContext } from "@/features/human-action-engine/from-radar-situation";
 import type { HumanActionPresentation } from "@/features/human-action-engine/presentation";
 import type { HumanActionDecisionSnapshot, PositionContext } from "@/features/human-action-engine/types";
-import type { DecisionTransitionPresentation } from "@/features/decision-tracking/types";
+import {
+  buildHumanActionPresentationFromSnapshot,
+  isSnapshotFreshForRecord,
+} from "@/features/decision-tracking/presentation";
+import type { DecisionSnapshot, DecisionTransitionPresentation } from "@/features/decision-tracking/types";
 import type { ThesisHealthComparisonInput } from "@/features/evidence-engine/health-types";
 
 /**
@@ -638,6 +642,18 @@ export type RadarIntelligencePresentation = {
   humanAction: HumanActionPresentation | null;
 
   /**
+   * Production Decision Consistency Fix Phase 4/41 — where `humanAction`
+   * came from. `"SNAPSHOT"` means it was built directly from the canonical,
+   * persisted `DecisionSnapshot` for this symbol (the same one Dashboard
+   * Today/Smart Alerts read) — the normal, consistent case. `"FALLBACK_COMPUTED"`
+   * means no fresh snapshot existed and this was recomputed live from the
+   * `RadarSituationRecord` (e.g. a symbol Decision Tracking hasn't evaluated
+   * yet). `null` when `humanAction` itself is `null`. Never used to change
+   * rendering — purely for tests/observability (Phase 41's mismatch canary).
+   */
+  humanActionSource: "SNAPSHOT" | "FALLBACK_COMPUTED" | null;
+
+  /**
    * Action-First UX V1 Phase 16 — Evidence V2.2's own Thesis Health, as
    * supporting context ("Strong · Stable," "Fragile · Deteriorating") —
    * more useful than a raw thesis score alone. Computed from the SAME
@@ -667,6 +683,15 @@ export type RadarIntelligenceHumanActionContext = {
   position: PositionContext | null;
   previous?: HumanActionDecisionSnapshot | null;
   previousThesisHealth?: ThesisHealthComparisonInput | null;
+  /**
+   * Production Decision Consistency Fix Phase 4 — the canonical resolver's
+   * one new input: the symbol's current persisted `DecisionSnapshot`, if
+   * any. When present and fresh (`isSnapshotFreshForRecord`), it becomes
+   * the SOURCE of `humanAction`/`thesisHealth` directly — no recomputation
+   * at all — instead of merely informing `previous`/`previousThesisHealth`
+   * hysteresis on a fresh (and possibly still-divergent) recompute.
+   */
+  latestSnapshot?: DecisionSnapshot | null;
 };
 
 /** Phase 27 — kept structurally separate from `RadarIntelligenceHumanActionContext` (never spread into `buildHumanActionDecisionFromRadarSituation`'s params) since it isn't a Human Action Engine input at all — purely a presentation-layer lookup. */
@@ -692,21 +717,43 @@ const HEALTH_TREND_LABEL: Record<string, string> = {
 function buildHumanActionAndHealthFields(
   record: RadarSituationRecord,
   context: RadarIntelligenceHumanActionContext | undefined,
-): { humanAction: HumanActionPresentation | null; thesisHealth: { label: string } | null } {
-  if (!context) return { humanAction: null, thesisHealth: null };
+): {
+  humanAction: HumanActionPresentation | null;
+  thesisHealth: { label: string } | null;
+  humanActionSource: "SNAPSHOT" | "FALLBACK_COMPUTED" | null;
+} {
+  if (!context) return { humanAction: null, thesisHealth: null, humanActionSource: null };
+
+  // Production Decision Consistency Fix Phase 4/5 — the canonical resolver:
+  // a fresh persisted DecisionSnapshot for this symbol is ALWAYS preferred
+  // over an independent recompute, so this surface agrees with Dashboard
+  // Today/Smart Alerts (both snapshot-sourced) instead of potentially
+  // diverging via `stability.ts`'s hysteresis on a `previous: null` recompute.
+  const { latestSnapshot, ...humanActionParams } = context;
+  if (latestSnapshot && record.lastObservedAt && isSnapshotFreshForRecord(latestSnapshot, record.lastObservedAt)) {
+    return {
+      humanAction: buildHumanActionPresentationFromSnapshot(latestSnapshot),
+      thesisHealth: {
+        label: `${HEALTH_STATE_LABEL[latestSnapshot.thesisHealthState]} · ${HEALTH_TREND_LABEL[latestSnapshot.thesisHealthTrend]}`,
+      },
+      humanActionSource: "SNAPSHOT",
+    };
+  }
+
   try {
-    const decision = buildHumanActionDecisionFromRadarSituation({ record, ...context });
+    const decision = buildHumanActionDecisionFromRadarSituation({ record, ...humanActionParams });
     const health = decision.thesisContext.health;
     return {
       humanAction: buildHumanActionPresentation(decision),
       thesisHealth: { label: `${HEALTH_STATE_LABEL[health.state]} · ${HEALTH_TREND_LABEL[health.trend]}` },
+      humanActionSource: "FALLBACK_COMPUTED",
     };
   } catch (error) {
     console.error(
       "[background-intelligence/radar-intelligence-presentation] Human Action computation failed — falling back to technical guidance only",
       error,
     );
-    return { humanAction: null, thesisHealth: null };
+    return { humanAction: null, thesisHealth: null, humanActionSource: null };
   }
 }
 
@@ -727,10 +774,23 @@ export function buildRadarIntelligencePresentation(
 ): RadarIntelligencePresentation {
   const thesis = record.thesis ?? null;
   const guidance = record.decisionGuidance ?? null;
-  const { humanAction, thesisHealth } = buildHumanActionAndHealthFields(record, humanActionContext);
-  const recentTransition = record.primarySymbol
+  const { humanAction, thesisHealth, humanActionSource } = buildHumanActionAndHealthFields(record, humanActionContext);
+  const recentTransitionRaw = record.primarySymbol
     ? (recentTransitionContext?.recentTransitionsBySymbol.get(record.primarySymbol) ?? null)
     : null;
+  // Production Decision Consistency Fix Phase 27/28 — a transition badge is
+  // only ever coherent if it explains the CURRENT action: a transition
+  // superseded by a later action change (e.g. Hold -> Sell -> Hold, with
+  // this lookup only finding the older Hold -> Sell record) must never be
+  // shown as if it were current. When `humanAction` is unavailable (no
+  // context supplied at all — a caller that opted out of Human Action
+  // entirely) there's nothing to cross-check against, so the transition is
+  // shown as-is (exact pre-existing behavior); when `humanAction` IS
+  // available, it must agree with the transition's own `toAction`.
+  const recentTransition =
+    recentTransitionRaw && (!humanAction || recentTransitionRaw.toAction === humanAction.action)
+      ? recentTransitionRaw
+      : null;
 
   return {
     id: record.radarSituationId,
@@ -779,6 +839,7 @@ export function buildRadarIntelligencePresentation(
     assetHref: record.primarySymbol ? `/assets/${record.primarySymbol}` : null,
 
     humanAction,
+    humanActionSource,
     thesisHealth,
     recentTransition,
   };

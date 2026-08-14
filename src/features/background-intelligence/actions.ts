@@ -13,6 +13,7 @@ import {
 import { loadHumanActionWiringContext, type HumanActionWiringContext } from "@/features/human-action-engine/context-loader";
 import { getDecisionTrackingRepository } from "@/features/decision-tracking/persistence";
 import { loadRecentTransitionPresentationsForUser } from "@/features/decision-tracking/recent-transitions";
+import { getLatestDecisionSnapshotsForUser } from "@/features/decision-tracking/snapshot-query";
 import type { DecisionTransitionPresentation } from "@/features/decision-tracking/types";
 
 /**
@@ -89,9 +90,10 @@ export async function getBackgroundIntelligenceAction(): Promise<BackgroundIntel
     .maybeSingle();
   const lastSeenWatermark = settingsRow?.background_intelligence_last_seen_at ?? null;
 
-  const [humanActionContext, recentTransitionsBySymbol] = await Promise.all([
+  const [humanActionContext, recentTransitionsBySymbol, snapshotsBySymbol] = await Promise.all([
     loadHumanActionContextSafely(user.id, supabase),
     loadRecentTransitionsSafely(user.id),
+    getLatestDecisionSnapshotsForUser(user.id),
   ]);
   const result = await getBackgroundIntelligenceForUser(
     user.id,
@@ -99,6 +101,7 @@ export async function getBackgroundIntelligenceAction(): Promise<BackgroundIntel
     undefined,
     humanActionContext,
     recentTransitionsBySymbol,
+    snapshotsBySymbol,
   );
 
   if (shouldAdvanceWatermark(result)) {

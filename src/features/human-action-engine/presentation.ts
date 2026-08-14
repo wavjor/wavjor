@@ -28,13 +28,13 @@ export const TONE_BY_ACTION: Record<HumanAction, HumanActionTone> = {
   CONSIDER_SELLING: "negative",
 };
 
-const CONFIDENCE_LABEL: Record<HumanActionConfidenceBand, string> = {
+export const CONFIDENCE_LABEL: Record<HumanActionConfidenceBand, string> = {
   LOW: "Low confidence",
   MODERATE: "Moderate confidence",
   HIGH: "High confidence",
 };
 
-const URGENCY_LABEL: Record<HumanActionUrgency, string> = {
+export const URGENCY_LABEL: Record<HumanActionUrgency, string> = {
   LOW: "Low urgency",
   MEDIUM: "Medium urgency",
   HIGH: "High urgency",
@@ -81,4 +81,30 @@ export function buildHumanActionPresentation(decision: HumanActionDecision): Hum
     ownershipContext: decision.positionContext ? "owned" : "unowned",
     isCriticalOverride: decision.criticalOverrideApplied,
   };
+}
+
+/**
+ * Production Decision Consistency Fix Phase 10/36 — the one place a raw
+ * `confidencePercent` becomes display text. A bare "0%" on a strong action
+ * (CONSIDER_BUYING/ADDING/REDUCING/SELLING) reads as "Wavjor has no
+ * confidence in this," which is misleading when the score floored to 0
+ * precisely BECAUSE the evidence was decisive enough to trigger a critical
+ * override (e.g. a rapidly-deteriorating thesis) — the true state is the
+ * opposite of "no confidence." Never presents false precision either way:
+ * a genuine floor-to-0 that is NOT a critical override is flagged as
+ * "unavailable" rather than a number that looks authoritative but isn't.
+ */
+export type ConfidenceDisplay = { text: string; isCriticalOverride: boolean };
+
+export function buildConfidenceDisplay(input: {
+  confidenceLabel: string;
+  confidencePercent: number;
+  isCriticalOverride: boolean;
+}): ConfidenceDisplay {
+  if (input.confidencePercent <= 0) {
+    return input.isCriticalOverride
+      ? { text: "Critical override", isCriticalOverride: true }
+      : { text: "Confidence unavailable", isCriticalOverride: false };
+  }
+  return { text: `${input.confidenceLabel} · ${input.confidencePercent}%`, isCriticalOverride: false };
 }

@@ -118,6 +118,25 @@ export type DecisionSnapshot = {
   reason: string;
   watchNext: string[];
 
+  /**
+   * Production Decision Consistency Fix — the remaining fields
+   * `human-action-engine/presentation.ts`'s `HumanActionPresentation` needs
+   * that weren't previously persisted, copied verbatim at snapshot-build
+   * time (same discipline as `reason`/`watchNext` above): every surface can
+   * now build a full, coherent presentation directly from this ONE
+   * canonical snapshot instead of independently recomputing
+   * `HumanActionDecision` (which, lacking this snapshot's `previous`
+   * context, could reach a different action via `stability.ts`'s hysteresis
+   * than the persisted truth — the root cause of the same symbol showing
+   * `CONSIDER_SELLING` on one surface and `WAIT` on another). No migration
+   * needed: all three fields live only inside the existing `payload jsonb`
+   * column.
+   */
+  supportingReasons: string[];
+  cautionReasons: string[];
+  /** Mirrors `HumanActionDecision.criticalOverrideApplied` verbatim — lets a confidence-presentation layer distinguish a legitimate, decisive critical-override low score from a genuinely-unavailable one (never render a bare misleading "0%"). */
+  criticalOverrideApplied: boolean;
+
   evidenceAgreementBand: AgreementBand;
   /** Raw 0-100 — needed to reconstruct a real `ThesisHealthSnapshot.agreementScore` for change-reason text; the band alone can't. */
   evidenceAgreementScore: number;
@@ -198,4 +217,6 @@ export type DecisionTransitionPresentation = {
   explanation: string;
   occurredAt: string;
   severity: DecisionEventSeverity;
+  /** Production Decision Consistency Fix Phase 27/28 — the raw `to` action this transition landed on, so a consumer can guard against showing a "Changed from X" badge for a transition that's since been SUPERSEDED by a newer action change (i.e. only render it when `toAction === ` the symbol's current canonical action). */
+  toAction: HumanAction;
 };

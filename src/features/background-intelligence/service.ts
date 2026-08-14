@@ -17,7 +17,7 @@ import {
   type RadarIntelligencePresentation,
 } from "@/features/background-intelligence/radar-intelligence-presentation";
 import type { HumanActionWiringContext } from "@/features/human-action-engine/context-loader";
-import type { DecisionTransitionPresentation } from "@/features/decision-tracking/types";
+import type { DecisionSnapshot, DecisionTransitionPresentation } from "@/features/decision-tracking/types";
 import {
   EMPTY_BACKGROUND_INTELLIGENCE,
   UNAVAILABLE_BACKGROUND_INTELLIGENCE,
@@ -76,6 +76,7 @@ function buildRadarPresentationsFor(
   radarRecords: RadarSituationRecord[],
   humanActionContext?: HumanActionWiringContext,
   recentTransitionsBySymbol?: Map<string, DecisionTransitionPresentation>,
+  snapshotsBySymbol?: Map<string, DecisionSnapshot>,
 ): Record<string, RadarIntelligencePresentation> {
   const neededIds = new Set(
     selectedItems.filter((item) => item.sourceEngine === "radar").map((item) => item.id),
@@ -87,9 +88,17 @@ function buildRadarPresentationsFor(
   const presentations: Record<string, RadarIntelligencePresentation> = {};
   for (const record of radarRecords) {
     if (!neededIds.has(record.radarSituationId)) continue;
+    const latestSnapshot = record.primarySymbol ? (snapshotsBySymbol?.get(record.primarySymbol) ?? null) : null;
     presentations[record.radarSituationId] = buildRadarIntelligencePresentation(
       record,
-      humanActionContext ? { now, personal: buildRadarSituationPersonalContext(humanActionContext), position: resolvePosition(record, humanActionContext) } : undefined,
+      humanActionContext
+        ? {
+            now,
+            personal: buildRadarSituationPersonalContext(humanActionContext),
+            position: resolvePosition(record, humanActionContext),
+            latestSnapshot,
+          }
+        : undefined,
       recentTransitionContext,
     );
   }
@@ -177,6 +186,7 @@ export async function getBackgroundIntelligenceForUser(
   repositories?: BackgroundIntelligenceRepositories,
   humanActionContext?: HumanActionWiringContext,
   recentTransitionsBySymbol?: Map<string, DecisionTransitionPresentation>,
+  snapshotsBySymbol?: Map<string, DecisionSnapshot>,
 ): Promise<BackgroundIntelligenceForDashboard> {
   try {
     const { signalRecords, radarRecords } = await fetchRawRecords(userId, repositories);
@@ -224,6 +234,7 @@ export async function getBackgroundIntelligenceForUser(
       radarRecords,
       humanActionContext,
       recentTransitionsBySymbol,
+      snapshotsBySymbol,
     );
 
     return {

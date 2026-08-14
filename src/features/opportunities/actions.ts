@@ -9,6 +9,7 @@ import {
 } from "@/features/opportunities/service";
 import type { OpportunitiesFeedResult } from "@/features/opportunities/types";
 import { loadHumanActionWiringContext, type HumanActionWiringContext } from "@/features/human-action-engine/context-loader";
+import { getLatestDecisionSnapshotsForUser } from "@/features/decision-tracking/snapshot-query";
 
 /** Action-First UX V1 — isolated from `getOpportunitiesFeedForUser`'s own try/catch so a Human Action wiring failure degrades individual cards to technical guidance only, never the whole feed to `UNAVAILABLE` (Phase 38). */
 async function loadHumanActionContextSafely(
@@ -49,6 +50,9 @@ export async function getOpportunitiesFeedAction(
   });
   if (!eligible) return { status: "NOT_ELIGIBLE" };
 
-  const humanActionContext = await loadHumanActionContextSafely(user!.id, supabase);
-  return getOpportunitiesFeedForUser(user!.id, query, undefined, humanActionContext);
+  const [humanActionContext, snapshotsBySymbol] = await Promise.all([
+    loadHumanActionContextSafely(user!.id, supabase),
+    getLatestDecisionSnapshotsForUser(user!.id),
+  ]);
+  return getOpportunitiesFeedForUser(user!.id, query, undefined, humanActionContext, snapshotsBySymbol);
 }

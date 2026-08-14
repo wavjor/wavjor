@@ -7,6 +7,7 @@ import { queryDiscoveryFeed } from "@/features/discovery-feed/query";
 import type { DiscoveryFeedFilter, DiscoveryFeedQuery } from "@/features/discovery-feed/types";
 import { buildRadarIntelligencePresentation } from "@/features/background-intelligence/radar-intelligence-presentation";
 import type { HumanActionWiringContext } from "@/features/human-action-engine/context-loader";
+import type { DecisionSnapshot } from "@/features/decision-tracking/types";
 import {
   SCOPE_RELEVANCE_CLASSES,
   type OpportunitiesFeedResult,
@@ -121,7 +122,11 @@ function toFilter(scope: OpportunityScope, extra: DiscoveryFeedFilter): Discover
 }
 
 /** Action-First UX V1 — same wiring pattern as `background-intelligence/service.ts`'s own helper; see that file's doc comment on why `assetExcluded` is conservatively `false` here. */
-function humanActionContextFor(record: RadarSituationRecord, context: HumanActionWiringContext | undefined) {
+function humanActionContextFor(
+  record: RadarSituationRecord,
+  context: HumanActionWiringContext | undefined,
+  snapshotsBySymbol: Map<string, DecisionSnapshot> | undefined,
+) {
   if (!context) return undefined;
   const symbol = record.primarySymbol;
   const base = symbol ? context.positionsBySymbol.get(symbol) : undefined;
@@ -137,6 +142,12 @@ function humanActionContextFor(record: RadarSituationRecord, context: HumanActio
       assetExcluded: false,
     },
     position,
+    // Production Decision Consistency Fix Phase 17 — Opportunities cards now
+    // prefer the canonical, symbol-scoped DecisionSnapshot for their action
+    // (same resolver Dashboard/Radar/Drawer all use) instead of always
+    // recomputing fresh with no hysteresis — the root cause of an owned
+    // position showing WAIT here while Dashboard showed CONSIDER_SELLING.
+    latestSnapshot: symbol ? (snapshotsBySymbol?.get(symbol) ?? null) : null,
   };
 }
 
@@ -153,6 +164,7 @@ export async function getOpportunitiesFeedForUser(
   query: OpportunitiesQuery = {},
   repositories?: { radarRepository: RadarRepository },
   humanActionContext?: HumanActionWiringContext,
+  snapshotsBySymbol?: Map<string, DecisionSnapshot>,
 ): Promise<OpportunitiesFeedResult> {
   try {
     const radarRepository = repositories?.radarRepository ?? (await getRadarRepository());
@@ -169,7 +181,7 @@ export async function getOpportunitiesFeedForUser(
           globalScore: featuredRecord.decisionGuidance?.setupQuality.score ?? null,
           personalRank: null,
           personalScore: featuredRecord.decisionGuidance?.actionConfidence.score ?? null,
-          presentation: buildRadarIntelligencePresentation(featuredRecord, humanActionContextFor(featuredRecord, humanActionContext)),
+          presentation: buildRadarIntelligencePresentation(featuredRecord, humanActionContextFor(featuredRecord, humanActionContext, snapshotsBySymbol)),
           tier: classifyPresentationTier(featuredRecord),
         }
       : null;
@@ -197,7 +209,7 @@ export async function getOpportunitiesFeedForUser(
 
     const items: OpportunityItem[] = page.items.map((entry) => ({
       ...entry,
-      presentation: buildRadarIntelligencePresentation(entry.situation, humanActionContextFor(entry.situation, humanActionContext)),
+      presentation: buildRadarIntelligencePresentation(entry.situation, humanActionContextFor(entry.situation, humanActionContext, snapshotsBySymbol)),
       tier: classifyPresentationTier(entry.situation),
     }));
 
