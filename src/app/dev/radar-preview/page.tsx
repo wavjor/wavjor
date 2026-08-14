@@ -34,6 +34,7 @@ import { queryDiscoveryFeed } from "@/features/discovery-feed/query";
 import { classifyPresentationTier } from "@/features/opportunities/service";
 import type { OpportunityItem } from "@/features/opportunities/types";
 import {
+  buildHumanActionPreviewDecisions,
   DAILY_BRIEF_SCENARIOS,
   EVIDENCE_ENGINE_SCENARIOS,
   LEGACY_DUPLICATE_SIGNAL_ITEM,
@@ -47,6 +48,7 @@ import {
   type OpportunitiesScenario,
   type PreviewScenario,
 } from "@/app/dev/radar-preview/fixtures";
+import { HUMAN_ACTION_LABEL } from "@/features/human-action-engine/types";
 import { collectEvidence } from "@/features/evidence-engine/collector";
 import { buildEvidencePresentation } from "@/features/evidence-engine/presentation";
 import { computeThesisHealth } from "@/features/evidence-engine/thesis-health";
@@ -291,6 +293,11 @@ export default function RadarPreviewPage() {
     return { scenario, health, presentation: buildHealthPresentation(health, familyStates) };
   });
 
+  // Decision Guidance V2 — Human Action Engine Phase 57. SHADOW MODE: the
+  // real buildHumanActionDecision() pipeline over fixture inputs (never
+  // human-action-engine/test-fixtures.ts). Zero provider calls.
+  const humanActionSections = buildHumanActionPreviewDecisions();
+
   return (
     <div className="mx-auto flex w-full max-w-[1180px] flex-col gap-16 px-6 py-10">
       <div className="border-gold/30 bg-gold/5 flex flex-col gap-1 rounded-xl border p-4">
@@ -432,6 +439,71 @@ export default function RadarPreviewPage() {
                 <ul className="flex flex-col gap-1">
                   {presentation.reasons.map((reason, index) => (
                     <li key={index} className="text-foreground/85 text-sm">{reason}</li>
+                  ))}
+                </ul>
+              </div>
+            )}
+          </div>
+        ))}
+      </div>
+
+      <div className="flex flex-col gap-10">
+        <h1 className="text-foreground text-lg font-bold">Decision Guidance V2 — Human Action Engine (SHADOW MODE)</h1>
+        <p className="text-muted-foreground max-w-2xl text-sm leading-relaxed">
+          The real <code>buildHumanActionDecision()</code> pipeline — nothing in production reads this yet. Every
+          decision is deterministic: market thesis + evidence + your profile + your position, never a raw enum.
+        </p>
+        {humanActionSections.map(({ scenario, decision }) => (
+          <div key={scenario.key} className="border-border/60 flex flex-col gap-2 rounded-xl border p-4">
+            <p className="text-muted-foreground text-xs font-semibold tracking-[0.14em] uppercase">
+              Scenario {scenario.key} — {scenario.label}
+            </p>
+            <p className="text-foreground text-base font-bold">{HUMAN_ACTION_LABEL[decision.action]}</p>
+            <p className="text-foreground/70 text-xs">
+              Confidence: {decision.confidence} · Urgency: {decision.urgency}
+              {decision.criticalOverrideApplied ? " · Critical override" : ""}
+              {decision.stabilityHeld ? " · Held by stability" : ""}
+              {decision.technicalConflict ? ` · Technical guidance conflict (${decision.technicalGuidance})` : ""}
+            </p>
+            <p className="text-foreground/85 text-sm">{decision.reason}</p>
+            {decision.supportingReasons.length > 0 && (
+              <div className="flex flex-col gap-1">
+                <p className="text-muted-foreground text-[11px] font-bold tracking-[0.1em] uppercase">Why</p>
+                <ul className="flex flex-col gap-1">
+                  {decision.supportingReasons.map((r, index) => (
+                    <li key={index} className="text-foreground/85 text-sm">✓ {r.text}</li>
+                  ))}
+                </ul>
+              </div>
+            )}
+            {decision.cautionReasons.length > 0 && (
+              <div className="flex flex-col gap-1">
+                <p className="text-muted-foreground text-[11px] font-bold tracking-[0.1em] uppercase">Caution</p>
+                <ul className="flex flex-col gap-1">
+                  {decision.cautionReasons.map((r, index) => (
+                    <li key={index} className="text-sm text-amber-500">⚠ {r.text}</li>
+                  ))}
+                </ul>
+              </div>
+            )}
+            {decision.watchNext.length > 0 && (
+              <div className="flex flex-col gap-1">
+                <p className="text-muted-foreground text-[11px] font-bold tracking-[0.1em] uppercase">Watch next</p>
+                <ul className="flex flex-col gap-1">
+                  {decision.watchNext.map((text, index) => (
+                    <li key={index} className="text-foreground/85 text-sm">{text}</li>
+                  ))}
+                </ul>
+              </div>
+            )}
+            {decision.whatWouldChangeDecision.length > 0 && (
+              <div className="flex flex-col gap-1">
+                <p className="text-muted-foreground text-[11px] font-bold tracking-[0.1em] uppercase">
+                  What would change this
+                </p>
+                <ul className="flex flex-col gap-1">
+                  {decision.whatWouldChangeDecision.map((text, index) => (
+                    <li key={index} className="text-foreground/85 text-sm">{text}</li>
                   ))}
                 </ul>
               </div>

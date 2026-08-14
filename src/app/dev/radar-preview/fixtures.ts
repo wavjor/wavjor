@@ -2,7 +2,15 @@ import type { RadarSituationRecord } from "@/features/radar-engine/types";
 import type { CauseDriver, CauseSnapshot } from "@/features/cause-attribution/types";
 import type { ThesisSnapshot } from "@/features/thesis-lifecycle/types";
 import type { PersonalRelevanceAssessment } from "@/features/personal-relevance/types";
-import type { DecisionGuidanceAssessment } from "@/features/decision-guidance/types";
+import type { DecisionGuidanceAssessment, SetupQualityAssessment } from "@/features/decision-guidance/types";
+import type { DecisionUserProfile } from "@/features/investment-profile/types";
+import { buildHumanActionDecision } from "@/features/human-action-engine/builder";
+import type {
+  HumanActionInput,
+  HumanActionPersonalContext,
+  HumanActionThesisContext,
+  PositionContext,
+} from "@/features/human-action-engine/types";
 import type { IntelligenceFinding } from "@/components/dashboard/intelligence-types";
 import type {
   BackgroundIntelligenceItem,
@@ -1051,3 +1059,276 @@ export const THESIS_HEALTH_SCENARIOS: ThesisHealthScenario[] = [
   HEALTH_LOW_COVERAGE_ALIGNED_SCENARIO,
   HEALTH_HIGH_COVERAGE_MIXED_SCENARIO,
 ];
+
+// ---------------------------------------------------------------------------
+// Decision Guidance V2 — Human Action Engine (SHADOW MODE). Reuses the exact
+// `EvidenceItem` compositions already verified above for the matching
+// `ThesisHealthScenario`s (`S1_PREV`/`HEALTH_IMPROVING_SCENARIO`, `S3_PREV`/
+// `HEALTH_FRAGILE_WEAKENING_SCENARIO`, `HEALTH_INVALIDATING_SCENARIO`) rather
+// than re-deriving a fourth parallel set of "strong"/"weak" fixtures —
+// `computeThesisHealth()` runs for real on each, `buildHumanActionDecision()`
+// then runs for real on top. Zero provider calls.
+// ---------------------------------------------------------------------------
+
+function setupQuality(overrides: Partial<SetupQualityAssessment> = {}): SetupQualityAssessment {
+  return { score: 85, band: "HIGH_QUALITY", hardGateApplied: false, reasonCodes: [], ...overrides };
+}
+
+function decisionProfile(overrides: Partial<DecisionUserProfile> = {}): DecisionUserProfile {
+  return {
+    effectiveRiskProfile: "BALANCED",
+    horizon: "SWING",
+    activityStyle: "BALANCED_ACTIVITY",
+    lossTolerance: "TOL_10",
+    profitProtectionStyle: "BALANCED",
+    concentrationTolerance: "MODERATE",
+    capitalContext: { investableCapitalRange: null, monthlyContributionRange: null },
+    liquidityConstraint: null,
+    assetPreferences: { preferred: [], excluded: [] },
+    profileConfidence: "HIGH",
+    decisionReady: true,
+    ...overrides,
+  };
+}
+
+function humanActionPersonal(overrides: Partial<HumanActionPersonalContext> = {}): HumanActionPersonalContext {
+  return {
+    personalRelevance: personalRelevance({ relevanceClass: "DIRECTLY_AFFECTS_YOU" }),
+    decisionProfile: decisionProfile(),
+    hasDeployableCapital: true,
+    assetExcluded: false,
+    ...overrides,
+  };
+}
+
+function positionContext(overrides: Partial<PositionContext> = {}): PositionContext {
+  return {
+    quantity: 10,
+    averageCost: 100,
+    costBasisEstimated: false,
+    currentPrice: 106,
+    positionValue: 1060,
+    portfolioWeightPercent: 8,
+    unrealizedPLPercent: 6,
+    unrealizedPLAbsolute: 60,
+    holdingAgeDays: 30,
+    ...overrides,
+  };
+}
+
+function thesisContextFrom(
+  currentItems: EvidenceItem[],
+  previous: ThesisHealthComparisonInput | null,
+  overrides: Partial<Omit<HumanActionThesisContext, "health">> = {},
+): HumanActionThesisContext {
+  const bundle = evidenceBundle(currentItems);
+  return {
+    health: computeThesisHealth(bundle, "SWING", previous),
+    thesisLifecycleState: "CONFIRMED",
+    causeClassification: "CONFIRMED_CATALYST",
+    setupQuality: setupQuality(),
+    technicalActionConfidenceBand: "HIGH",
+    ...overrides,
+  };
+}
+
+export type HumanActionScenario = {
+  key: string;
+  label: string;
+  input: HumanActionInput;
+};
+
+const s1PrevInput = healthComparisonInput(S1_PREV, "SWING");
+const s3PrevInput = healthComparisonInput(S3_PREV, "SWING");
+
+const CONSIDER_BUYING_SCENARIO: HumanActionScenario = {
+  key: "A",
+  label: "Consider buying — unowned, strong confirmed multi-evidence setup",
+  input: {
+    assetSymbol: "NVDA",
+    now: FIXTURE_TIME,
+    isHeld: false,
+    thesisContext: thesisContextFrom(HEALTH_IMPROVING_SCENARIO.currentItems, null, {
+      setupQuality: setupQuality({ score: 91, band: "EXCEPTIONAL" }),
+    }),
+    personalContext: humanActionPersonal(),
+    position: null,
+    technicalGuidance: "INVESTIGATE",
+    previous: null,
+  },
+};
+
+const WAIT_SCENARIO: HumanActionScenario = {
+  key: "B",
+  label: "Wait — unowned, weak early setup (ARX-style)",
+  input: {
+    assetSymbol: "ARX",
+    now: FIXTURE_TIME,
+    isHeld: false,
+    thesisContext: thesisContextFrom(
+      [evidenceItem({ family: "PRICE_MOMENTUM", direction: "SUPPORTIVE", strength: { score: 35, band: "WEAK" } })],
+      null,
+      { setupQuality: setupQuality({ score: 40, band: "EARLY_SETUP" }), technicalActionConfidenceBand: "MODERATE", thesisLifecycleState: "EARLY_SETUP", causeClassification: "CAUSE_UNKNOWN" },
+    ),
+    personalContext: humanActionPersonal(),
+    position: null,
+    technicalGuidance: "WAIT_FOR_CONFIRMATION",
+    previous: null,
+  },
+};
+
+const HOLD_SCENARIO: HumanActionScenario = {
+  key: "C",
+  label: "Hold — owned, healthy stable thesis",
+  input: {
+    assetSymbol: "TSLA",
+    now: FIXTURE_TIME,
+    isHeld: true,
+    thesisContext: thesisContextFrom(
+      [
+        evidenceItem({ family: "PRICE_MOMENTUM", direction: "SUPPORTIVE", strength: { score: 60, band: "STRONG" } }),
+        evidenceItem({ family: "SECTOR_PEER", direction: "SUPPORTIVE", strength: { score: 55, band: "MODERATE" } }),
+      ],
+      null,
+    ),
+    personalContext: humanActionPersonal({ personalRelevance: personalRelevance({ isHeld: true, portfolioWeightPercent: 8, riskAlignment: "ALIGNED" }) }),
+    position: positionContext({ unrealizedPLPercent: 6, portfolioWeightPercent: 8 }),
+    technicalGuidance: "MONITOR",
+    previous: null,
+  },
+};
+
+const CONSIDER_ADDING_SCENARIO: HumanActionScenario = {
+  key: "D",
+  label: "Consider adding — owned, very strong and improving, room in position",
+  input: {
+    assetSymbol: "NVDA",
+    now: FIXTURE_TIME,
+    isHeld: true,
+    thesisContext: thesisContextFrom(HEALTH_IMPROVING_SCENARIO.currentItems, s1PrevInput, {
+      setupQuality: setupQuality({ score: 91, band: "EXCEPTIONAL" }),
+    }),
+    personalContext: humanActionPersonal({ personalRelevance: personalRelevance({ isHeld: true, portfolioWeightPercent: 5, riskAlignment: "ALIGNED" }) }),
+    position: positionContext({ unrealizedPLPercent: 2, portfolioWeightPercent: 5 }),
+    technicalGuidance: "MONITOR",
+    previous: null,
+  },
+};
+
+const CONSIDER_REDUCING_SCENARIO: HumanActionScenario = {
+  key: "E",
+  label: "Consider reducing — owned, profitable but deteriorating (protect-early)",
+  input: {
+    assetSymbol: "NVDA",
+    now: FIXTURE_TIME,
+    isHeld: true,
+    thesisContext: thesisContextFrom(HEALTH_FRAGILE_WEAKENING_SCENARIO.currentItems, s3PrevInput),
+    personalContext: humanActionPersonal({
+      decisionProfile: decisionProfile({ profitProtectionStyle: "PROTECT_EARLY" }),
+      personalRelevance: personalRelevance({ isHeld: true, portfolioWeightPercent: 10, riskAlignment: "ALIGNED" }),
+    }),
+    position: positionContext({ unrealizedPLPercent: 7, portfolioWeightPercent: 10 }),
+    technicalGuidance: "REVIEW_POSITION",
+    previous: null,
+  },
+};
+
+const CONSIDER_SELLING_SCENARIO: HumanActionScenario = {
+  key: "F",
+  label: "Consider selling — owned, invalidating thesis with critical contradiction",
+  input: {
+    assetSymbol: "NVDA",
+    now: FIXTURE_TIME,
+    isHeld: true,
+    thesisContext: thesisContextFrom(HEALTH_INVALIDATING_SCENARIO.currentItems, null),
+    personalContext: humanActionPersonal({ personalRelevance: personalRelevance({ isHeld: true, portfolioWeightPercent: 9, riskAlignment: "ALIGNED" }) }),
+    position: positionContext({ unrealizedPLPercent: 4, portfolioWeightPercent: 9 }),
+    technicalGuidance: "REVIEW_RISK",
+    previous: null,
+  },
+};
+
+const STAY_AWAY_SCENARIO: HumanActionScenario = {
+  key: "G",
+  label: "Stay away — strong setup, severe risk mismatch",
+  input: {
+    assetSymbol: "DOGE",
+    now: FIXTURE_TIME,
+    isHeld: false,
+    thesisContext: thesisContextFrom(HEALTH_IMPROVING_SCENARIO.currentItems, null),
+    personalContext: humanActionPersonal({
+      decisionProfile: decisionProfile({ effectiveRiskProfile: "CONSERVATIVE" }),
+      personalRelevance: personalRelevance({ riskAlignment: "NOT_ALIGNED_WITH_YOUR_RISK_PROFILE" }),
+    }),
+    position: null,
+    technicalGuidance: "REVIEW_RISK",
+    previous: null,
+  },
+};
+
+const NO_ACTION_NEEDED_SCENARIO: HumanActionScenario = {
+  key: "H",
+  label: "No action needed — nothing material, no real evidence yet",
+  input: {
+    assetSymbol: "MSFT",
+    now: FIXTURE_TIME,
+    isHeld: false,
+    thesisContext: thesisContextFrom([], null, { thesisLifecycleState: null, causeClassification: "CAUSE_UNKNOWN", setupQuality: setupQuality({ score: 0, band: "IGNORE", hardGateApplied: true }), technicalActionConfidenceBand: "LOW" }),
+    personalContext: humanActionPersonal(),
+    position: null,
+    technicalGuidance: "NO_ACTION",
+    previous: null,
+  },
+};
+
+const INCOMPLETE_PROFILE_SCENARIO: HumanActionScenario = {
+  key: "I",
+  label: "Incomplete profile — strong setup, but Wavjor doesn't know you yet",
+  input: {
+    assetSymbol: "NVDA",
+    now: FIXTURE_TIME,
+    isHeld: false,
+    thesisContext: thesisContextFrom(HEALTH_IMPROVING_SCENARIO.currentItems, null, {
+      setupQuality: setupQuality({ score: 91, band: "EXCEPTIONAL" }),
+    }),
+    personalContext: humanActionPersonal({ decisionProfile: decisionProfile({ decisionReady: false, profileConfidence: "LOW" }) }),
+    position: null,
+    technicalGuidance: "INVESTIGATE",
+    previous: null,
+  },
+};
+
+const COST_BASIS_UNKNOWN_SCENARIO: HumanActionScenario = {
+  key: "J",
+  label: "Cost basis unknown — owned, weakening thesis, no reliable P/L",
+  input: {
+    assetSymbol: "NVDA",
+    now: FIXTURE_TIME,
+    isHeld: true,
+    thesisContext: thesisContextFrom(HEALTH_FRAGILE_WEAKENING_SCENARIO.currentItems, s3PrevInput),
+    personalContext: humanActionPersonal({ personalRelevance: personalRelevance({ isHeld: true, portfolioWeightPercent: 10, riskAlignment: "ALIGNED" }) }),
+    position: positionContext({ averageCost: null, costBasisEstimated: true, unrealizedPLPercent: null, unrealizedPLAbsolute: null, portfolioWeightPercent: 10 }),
+    technicalGuidance: "REVIEW_POSITION",
+    previous: null,
+  },
+};
+
+export const HUMAN_ACTION_SCENARIOS: HumanActionScenario[] = [
+  CONSIDER_BUYING_SCENARIO,
+  WAIT_SCENARIO,
+  HOLD_SCENARIO,
+  CONSIDER_ADDING_SCENARIO,
+  CONSIDER_REDUCING_SCENARIO,
+  CONSIDER_SELLING_SCENARIO,
+  STAY_AWAY_SCENARIO,
+  NO_ACTION_NEEDED_SCENARIO,
+  INCOMPLETE_PROFILE_SCENARIO,
+  COST_BASIS_UNKNOWN_SCENARIO,
+];
+
+export function buildHumanActionPreviewDecisions() {
+  return HUMAN_ACTION_SCENARIOS.map((scenario) => ({
+    scenario,
+    decision: buildHumanActionDecision(scenario.input),
+  }));
+}
