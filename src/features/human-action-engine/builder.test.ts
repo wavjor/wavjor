@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { buildHumanActionDecision } from "@/features/human-action-engine/builder";
+import { buildHumanActionPresentation } from "@/features/human-action-engine/presentation";
 import { toHumanActionDecisionSnapshot, buildActionChangeReason } from "@/features/human-action-engine/snapshot";
 import {
   buildDecisionProfile,
@@ -13,6 +14,7 @@ import {
   FIXTURE_NOW,
 } from "@/features/human-action-engine/test-fixtures";
 import { HUMAN_ACTIONS, OWNED_ACTIONS, UNOWNED_ACTIONS } from "@/features/human-action-engine/types";
+import type { HumanActionInput } from "@/features/human-action-engine/types";
 
 describe("HumanActionDecision — contract", () => {
   it("returns a well-formed decision object", () => {
@@ -558,5 +560,143 @@ describe("Cash / Deployable Capital V1 — caution reasons and confidence", () =
     );
     expect(decision.action).toBe("HOLD");
     expect(decision.cautionReasons.some((r) => r.category === "CAPITAL_CONSTRAINT")).toBe(false);
+  });
+});
+
+describe("Production Semantic + Risk-Fit Cleanup V1 — risk-fit caution copy", () => {
+  it("a completed profile + owned holding never gets the blanket 'unknown' warning once riskAlignment resolves to ALIGNED/NOT_ALIGNED — root cause was upstream (buildHoldingsWeights dropping assetType), not this copy", () => {
+    const decision = buildHumanActionDecision(
+      buildHumanActionInput({
+        isHeld: true,
+        position: buildPositionContext(),
+        personalContext: buildPersonalContext({
+          decisionProfile: buildDecisionProfile({ profileConfidence: "HIGH" }),
+          personalRelevance: buildPersonalRelevance({ isHeld: true, riskAlignment: "ALIGNED" }),
+        }),
+      }),
+    );
+    expect(decision.cautionReasons.some((r) => r.category === "RISK_MISMATCH")).toBe(false);
+  });
+
+  it("asset-side missing risk data (reasonCodes includes risk:tier-unknown) produces precise copy that names the asset classification, never a blanket line blaming the user's profile", () => {
+    const decision = buildHumanActionDecision(
+      buildHumanActionInput({
+        personalContext: buildPersonalContext({
+          personalRelevance: buildPersonalRelevance({
+            riskAlignment: "UNKNOWN",
+            reasonCodes: ["risk:tier-unknown"],
+          }),
+        }),
+      }),
+    );
+    const caution = decision.cautionReasons.find((r) => r.category === "RISK_MISMATCH");
+    expect(caution?.text).toContain("Wavjor hasn't classified this asset's risk category yet");
+    expect(caution?.text).not.toMatch(/^Your risk fit/);
+  });
+
+  it("a genuinely unassessable situation (no primary asset) produces different, honest copy — never fabricated asset-classification language", () => {
+    const decision = buildHumanActionDecision(
+      buildHumanActionInput({
+        personalContext: buildPersonalContext({
+          personalRelevance: buildPersonalRelevance({
+            riskAlignment: "UNKNOWN",
+            reasonCodes: ["risk:no-assessable-asset"],
+          }),
+        }),
+      }),
+    );
+    const caution = decision.cautionReasons.find((r) => r.category === "RISK_MISMATCH");
+    expect(caution?.text).toBe("There isn't enough asset detail yet to assess how this fits your risk profile.");
+    expect(caution?.text).not.toContain("classified this asset's risk category");
+  });
+});
+
+describe("Production Semantic + Risk-Fit Cleanup V1 Phase 3 — forbidden action/reason combinations", () => {
+  it("Forbidden combo #1 (CONSIDER_SELLING + 'Nothing has changed') is ONLY ever reached when the action genuinely didn't change (stabilityHeld) — never a fabricated no-change claim next to a fresh Sell", () => {
+    // Force stability to hold: previous action already CONSIDER_SELLING,
+    // raw policy this tick would flip (MINOR materiality) to something else.
+    const previousSnapshot = {
+      assetSymbol: "NVDA",
+      action: "CONSIDER_SELLING" as const,
+      confidence: "LOW" as const,
+      urgency: "HIGH" as const,
+      thesisHealthScore: 40,
+      thesisHealthState: "WEAK" as const,
+      observedAt: "2026-08-14T11:00:00.000Z",
+      version: 1,
+    };
+    const decision = buildHumanActionDecision(
+      buildHumanActionInput({
+        isHeld: true,
+        position: buildPositionContext({ unrealizedPLPercent: 2 }),
+        thesisContext: buildThesisContext({
+          health: buildThesisHealth({ state: "HEALTHY", trend: "STABLE", materiality: "MINOR" }),
+        }),
+        previous: previousSnapshot,
+      }),
+    );
+    if (decision.reason.includes("Nothing has changed")) {
+      expect(decision.stabilityHeld).toBe(true);
+      expect(decision.action).toBe(previousSnapshot.action);
+    }
+  });
+
+  it("Forbidden combo #2 (HOLD + 'The thesis has broken down') is structurally impossible — every HOLD-reaching branch supplies its own non-empty, HOLD-appropriate reasons; the Sell fallback text is keyed only to CONSIDER_SELLING", () => {
+    const scenarios: HumanActionInput[] = [
+      buildHumanActionInput({ isHeld: true, position: buildPositionContext() }), // healthy owned
+      buildHumanActionInput({ isHeld: true, position: null }), // resolveOwnedFallback
+      buildHumanActionInput({
+        isHeld: true,
+        position: buildPositionContext(),
+        personalContext: buildPersonalContext({ decisionProfile: buildDecisionProfile({ decisionReady: false }) }),
+      }), // profile incomplete
+      buildHumanActionInput({
+        isHeld: true,
+        position: buildPositionContext({ portfolioWeightPercent: 5 }),
+        thesisContext: buildThesisContext({ health: buildThesisHealth({ state: "VERY_STRONG", trend: "STABLE" }) }),
+      }), // strong but not improving (no add)
+    ];
+    for (const input of scenarios) {
+      const decision = buildHumanActionDecision(input);
+      if (decision.action === "HOLD") {
+        expect(decision.reason).not.toContain("broken down");
+        expect(decision.reason.length).toBeGreaterThan(0);
+      }
+    }
+  });
+
+  it("Forbidden combo #3 (WAIT + reduce-implying copy) is structurally impossible — WAIT is unowned-only and no unowned reason text ever mentions reducing a position", () => {
+    const scenarios: HumanActionInput[] = [
+      buildHumanActionInput({ isHeld: false }),
+      buildHumanActionInput({
+        isHeld: false,
+        thesisContext: buildThesisContext({
+          setupQuality: buildSetupQuality({ score: 40, band: "EARLY_SETUP" }),
+          technicalActionConfidenceBand: "MODERATE",
+        }),
+      }),
+      buildHumanActionInput({
+        isHeld: false,
+        personalContext: buildPersonalContext({ decisionProfile: buildDecisionProfile({ decisionReady: false }) }),
+      }),
+    ];
+    for (const input of scenarios) {
+      const decision = buildHumanActionDecision(input);
+      if (decision.action === "WAIT") {
+        expect(decision.reason.toLowerCase()).not.toContain("reduc");
+        for (const supporting of decision.supportingReasons) {
+          expect(supporting.text.toLowerCase()).not.toContain("reduc");
+        }
+      }
+    }
+  });
+
+  it("action, reason, confidence, and decisionBasis always come from the SAME decision object — never independently sourced (atomic presentation coherence, Phase 6)", () => {
+    const decision = buildHumanActionDecision(buildHumanActionInput());
+    const presentation = buildHumanActionPresentation(decision);
+    expect(presentation.action).toBe(decision.action);
+    expect(presentation.reason).toBe(decision.reason);
+    expect(presentation.confidencePercent).toBe(decision.confidenceScore);
+    expect(presentation.decisionBasis).toBe(decision.decisionBasis);
   });
 });

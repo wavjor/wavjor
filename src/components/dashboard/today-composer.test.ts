@@ -233,6 +233,54 @@ describe("buildDecisionEventTimeline (Phase 15/16/17/35)", () => {
     const rows = buildDecisionEventTimeline({ recentTransitions: transitions, excludeSymbols: new Set(), max: 3 });
     expect(rows).toHaveLength(3);
   });
+
+  it("Production Semantic + Risk-Fit Cleanup V1 Phase 5 — a real flip-flop (4 transitions, same symbol) collapses to ONE row, never crowding out other symbols", () => {
+    const transitions = [
+      transition({ symbol: "ONDS", occurredAt: "2026-08-14T17:05:00.000Z", from: "HOLD", to: "CONSIDER_SELLING" }),
+      transition({ symbol: "ONDS", occurredAt: "2026-08-14T18:25:00.000Z", from: "CONSIDER_SELLING", to: "HOLD" }),
+      transition({ symbol: "ONDS", occurredAt: "2026-08-14T18:35:00.000Z", from: "HOLD", to: "CONSIDER_SELLING" }),
+      transition({ symbol: "ONDS", occurredAt: "2026-08-14T18:50:00.000Z", from: "CONSIDER_SELLING", to: "HOLD" }),
+      transition({ symbol: "TSLA", occurredAt: "2026-08-14T18:40:00.000Z", from: "CONSIDER_SELLING", to: "HOLD" }),
+    ];
+    const rows = buildDecisionEventTimeline({ recentTransitions: transitions, excludeSymbols: new Set(), max: 5 });
+
+    const ondsRows = rows.filter((r) => r.symbol === "ONDS");
+    expect(ondsRows).toHaveLength(1);
+    expect(rows).toHaveLength(2); // ONDS (collapsed) + TSLA, never 5 raw rows
+  });
+
+  it("the collapsed row shows the LATEST transition, never a stale earlier one", () => {
+    const transitions = [
+      transition({ symbol: "ONDS", occurredAt: "2026-08-14T17:05:00.000Z", from: "HOLD", to: "CONSIDER_SELLING" }),
+      transition({ symbol: "ONDS", occurredAt: "2026-08-14T18:50:00.000Z", from: "CONSIDER_SELLING", to: "HOLD" }),
+    ];
+    const rows = buildDecisionEventTimeline({ recentTransitions: transitions, excludeSymbols: new Set() });
+    expect(rows).toHaveLength(1);
+    expect(rows[0].transitionLabel).toBe("Consider selling → Hold");
+    expect(rows[0].occurredAt).toBe("2026-08-14T18:50:00.000Z");
+  });
+
+  it("priorChangeCount honestly reflects how many earlier transitions were collapsed — real history is never silently deleted, only presented as one row", () => {
+    const transitions = [
+      transition({ symbol: "ONDS", occurredAt: "2026-08-14T17:05:00.000Z" }),
+      transition({ symbol: "ONDS", occurredAt: "2026-08-14T18:25:00.000Z" }),
+      transition({ symbol: "ONDS", occurredAt: "2026-08-14T18:35:00.000Z" }),
+      transition({ symbol: "ONDS", occurredAt: "2026-08-14T18:50:00.000Z" }),
+    ];
+    const rows = buildDecisionEventTimeline({ recentTransitions: transitions, excludeSymbols: new Set() });
+    expect(rows[0].priorChangeCount).toBe(3);
+  });
+
+  it("distinct symbols are never collapsed into each other — genuinely distinct events are all preserved (up to the cap)", () => {
+    const transitions = [
+      transition({ symbol: "ONDS", occurredAt: "2026-08-14T17:00:00.000Z" }),
+      transition({ symbol: "TSLA", occurredAt: "2026-08-14T18:00:00.000Z" }),
+      transition({ symbol: "AAPL", occurredAt: "2026-08-14T19:00:00.000Z" }),
+    ];
+    const rows = buildDecisionEventTimeline({ recentTransitions: transitions, excludeSymbols: new Set() });
+    expect(rows.map((r) => r.symbol).sort()).toEqual(["AAPL", "ONDS", "TSLA"]);
+    expect(rows.every((r) => r.priorChangeCount === 0)).toBe(true);
+  });
 });
 
 describe("buildWatchSummary (Phase 19/20/46)", () => {

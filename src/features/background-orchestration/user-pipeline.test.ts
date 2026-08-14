@@ -410,8 +410,9 @@ describe("user pipeline — real risk profile / investment horizon loading (Fina
 
   it("4. a CONSERVATIVE risk profile genuinely changes the persisted Radar risk-alignment assessment for a real situation", async () => {
     // BTC is on the known-crypto symbol heuristic (asset-risk.ts) — a HIGH
-    // risk tier regardless of typed assetType, since `RunRadarEngineParams.holdings`
-    // only ever carries `{symbol, weightPercent}`, not a typed assetType.
+    // risk tier from the symbol alone, so this case doesn't depend on
+    // `assetType` flowing through `buildHoldingsWeights` at all (see test
+    // #5 below, which uses an equity holding and DOES depend on it).
     const btcSituation = buildRadarFusedSituation({
       id: "fus:asset_move:asset:BTC:movement:5D",
       subjectKey: "asset:BTC:movement:5D",
@@ -493,6 +494,63 @@ describe("user pipeline — real risk profile / investment horizon loading (Fina
     expect(aggressiveBtc?.personalRelevance?.riskAlignment).toBe("ALIGNED");
     expect(conservativeBtc?.direction).toBe(aggressiveBtc?.direction);
     expect(conservativeBtc?.relevance.tier).toBe(aggressiveBtc?.relevance.tier);
+  });
+
+  it("5. Production Semantic + Risk-Fit Cleanup V1 — an owned EQUITY holding (no symbol-based tier heuristic) gets a real risk-alignment result, never the blanket UNKNOWN — root cause was buildHoldingsWeights() silently dropping assetType", async () => {
+    const aaplSituation = buildRadarFusedSituation({
+      id: "fus:asset_move:asset:AAPL:movement:5D",
+      subjectKey: "asset:AAPL:movement:5D",
+      primaryEntity: "AAPL",
+      affectedAssets: ["AAPL"],
+      direction: "POSITIVE",
+    });
+    const aaplContext: WavjorIntelligenceContext = {
+      stories: [],
+      signals: [],
+      generatedAt: NOW,
+      brain: null,
+      fusedSituations: [aaplSituation],
+      fusionMeta: {
+        hasVerifiedLiveEventEvidence: false,
+        hasSimulatedEventEvidence: false,
+        hasMacroEvidence: false,
+      },
+    };
+    const holdingUserContext: LoadBackgroundUserContextResult = {
+      ok: true,
+      context: {
+        userId: USER,
+        personalInput: {
+          holdings: [
+            buildHolding({
+              symbol: "AAPL",
+              name: "Apple Inc.",
+              shares: 50,
+              avgPrice: 150,
+              currentPrice: 200,
+              currency: "USD",
+              assetType: "equity",
+            }),
+          ],
+          cashBalance: 0,
+          exchangeRates: {},
+          watchlistSymbols: [],
+        },
+        activeAlertRules: [],
+        trustedAccess: { userId: USER, client: {} as TrustedUserAccess["client"] },
+      },
+    };
+    const harness = makeHarness({
+      loadUserContext: async (userId) => (userId === USER ? holdingUserContext : okUserContext("nope")),
+      buildContext: async () => aaplContext,
+      loadPersonalProfile: async () => ({ riskProfile: "AGGRESSIVE", investmentHorizon: "MEDIUM_TERM" }),
+    });
+
+    await execute(buildChangeDrivenJob(), harness);
+
+    const aapl = (await harness.radarRepo.listSituations(USER)).find((s) => s.primarySymbol === "AAPL");
+    expect(aapl?.personalRelevance?.riskAlignment).not.toBe("UNKNOWN");
+    expect(aapl?.personalRelevance?.riskAlignment).toBe("ALIGNED");
   });
 });
 

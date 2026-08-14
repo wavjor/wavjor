@@ -103,6 +103,20 @@ describe("radar-intelligence-presentation — buildRadarWhatHappened", () => {
       "Wavjor detected a meaningful change, but the available evidence is not strong enough to explain it yet.",
     );
   });
+
+  it("Production Semantic + Risk-Fit Cleanup V1 Phase 7 — the low-information fallback (summaryFacts present, no evidence phrase, no direction verb) is factual and action-first, never the old generic passive-voice line", () => {
+    const record = buildRadarSituationRecordFixture({
+      primarySymbol: "ONDS",
+      direction: "UNKNOWN",
+      cause: null,
+      summaryFacts: ["type=ASSET_MOVE"],
+      evidenceQuality: { liveSupportingCount: 1, familyCount: 1, maxConfidenceScore: 40 },
+    });
+    const text = buildRadarWhatHappened(record);
+    expect(text).toBe("ONDS showed a meaningful market move. Wavjor is tracking whether it changes the thesis.");
+    expect(text).not.toContain("as it develops");
+    expect(text).not.toMatch(/^ONDS moved and Wavjor is tracking the situation/);
+  });
 });
 
 describe("radar-intelligence-presentation — buildRadarIntelligencePresentation", () => {

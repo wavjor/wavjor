@@ -217,4 +217,17 @@ describe("hasNoMarketEvidence regression — PORTFOLIO_PERSONAL must never mask 
     );
     expect(outcome.action).toBe("NO_ACTION_NEEDED");
   });
+
+  it("Production Semantic + Risk-Fit Cleanup V1 — CONSIDER_BUYING with unknown risk alignment gets precise asset-side copy, never the old blanket 'Your risk alignment...isn't fully known yet' line", () => {
+    const outcome = resolveUnownedAction(
+      buildThesisContext(),
+      buildPersonalContext({
+        personalRelevance: buildPersonalRelevance({ riskAlignment: "UNKNOWN", reasonCodes: ["risk:tier-unknown"] }),
+      }),
+    );
+    expect(outcome.action).toBe("CONSIDER_BUYING");
+    const riskReason = outcome.reasons.find((r) => r.category === "RISK_MISMATCH");
+    expect(riskReason?.text).toContain("Wavjor hasn't classified this asset's risk category yet");
+    expect(riskReason?.text).not.toMatch(/^Your risk alignment/);
+  });
 });
