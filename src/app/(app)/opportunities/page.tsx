@@ -57,10 +57,10 @@ export default async function OpportunitiesPage({
 
       {result.status === "OK" && (
         <p className="text-muted-foreground -mt-2 text-xs">
-          {result.scanStatus.scannedCount} scanned · {result.scanStatus.activeCount} active
-          opportunit{result.scanStatus.activeCount === 1 ? "y" : "ies"}
+          {result.scanStatus.scannedCount} scanned · {result.totalMatching} opportunit
+          {result.totalMatching === 1 ? "y" : "ies"} available
           {result.scanStatus.lastScannedAt && (
-            <> · Last market scan {formatRelativeTime(result.scanStatus.lastScannedAt)}</>
+            <> · Opportunity data updated {formatRelativeTime(result.scanStatus.lastScannedAt)}</>
           )}
         </p>
       )}
