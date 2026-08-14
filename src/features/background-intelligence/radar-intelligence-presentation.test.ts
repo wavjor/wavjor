@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
+  buildCauseWhatHappened,
+  buildCauseWhyItMatters,
   buildRadarIntelligencePresentation,
   buildRadarWhatHappened,
 } from "@/features/background-intelligence/radar-intelligence-presentation";
@@ -411,5 +413,115 @@ describe("radar-intelligence-presentation — recentTransition (Position Protect
       recentTransitionsBySymbol: new Map([["AAPL", { headline: "x", subheadline: "y", explanation: "z", occurredAt: "2026-08-14T12:00:00.000Z", severity: "LOW" }]]),
     });
     expect(presentation.recentTransition).toBeNull();
+  });
+});
+
+describe("News Intelligence V2 — buildCauseWhatHappened / buildCauseWhyItMatters", () => {
+  it("A. a catalyst-like driver (EARNINGS) produces a neutral, deterministic sentence — never the raw sensational headline", () => {
+    const record = buildRadarSituationRecordFixture({
+      primarySymbol: "TSLA",
+      cause: buildCauseSnapshot({
+        classification: "CONFIRMED_CATALYST",
+        primaryDriver: driver({
+          driverType: "EARNINGS",
+          isCatalystLike: true,
+          headline: "TSLA STOCK CRASHES as earnings DISASTER shocks Wall Street",
+          sourceName: "Reuters",
+          sourceUrl: "https://example.com/a",
+        }),
+      }),
+    });
+    expect(buildCauseWhatHappened(record)).toBe("TSLA reported earnings results.");
+    expect(buildCauseWhatHappened(record)).not.toMatch(/DISASTER|CRASHES|shocks/i);
+    expect(buildCauseWhyItMatters(record)).toBe(
+      "Earnings results can materially change the near-term outlook and the current thesis.",
+    );
+  });
+
+  it("honestly returns null (never fabricates) when no primary driver exists", () => {
+    const record = buildRadarSituationRecordFixture({
+      cause: buildCauseSnapshot({ classification: "CAUSE_UNKNOWN", primaryDriver: null }),
+    });
+    expect(buildCauseWhatHappened(record)).toBeNull();
+    expect(buildCauseWhyItMatters(record)).toBeNull();
+  });
+
+  it("D. an UNKNOWN driver type produces no phrase (honest silence over a guess)", () => {
+    const record = buildRadarSituationRecordFixture({
+      cause: buildCauseSnapshot({ primaryDriver: driver({ driverType: "UNKNOWN" }) }),
+    });
+    expect(buildCauseWhatHappened(record)).toBeNull();
+    expect(buildCauseWhyItMatters(record)).toBeNull();
+  });
+
+  it("a technical (non-catalyst-like) driver still produces an honest sentence, distinct wording from a catalyst", () => {
+    const record = buildRadarSituationRecordFixture({
+      primarySymbol: "NVDA",
+      cause: buildCauseSnapshot({
+        primaryDriver: driver({ driverType: "RELATIVE_STRENGTH", isCatalystLike: false }),
+      }),
+    });
+    expect(buildCauseWhatHappened(record)).toBe("NVDA showed a relative-strength move versus peers.");
+  });
+});
+
+describe("News Intelligence V2 — buildCausePresentation data quality + provenance (Phase 34/38)", () => {
+  it("G. headline + source name present -> COMPLETE, and the real source URL is preserved", () => {
+    const record = buildRadarSituationRecordFixture({
+      cause: buildCauseSnapshot({
+        primaryDriver: driver({
+          driverType: "EARNINGS",
+          headline: "Apple reports quarterly results",
+          sourceName: "Bloomberg",
+          sourceUrl: "https://example.com/apple-earnings",
+        }),
+      }),
+    });
+    const presentation = buildRadarIntelligencePresentation(record);
+    expect(presentation.cause?.dataQuality).toBe("COMPLETE");
+    expect(presentation.cause?.sourceUrl).toBe("https://example.com/apple-earnings");
+  });
+
+  it("only a headline (no source name) -> PARTIAL", () => {
+    const record = buildRadarSituationRecordFixture({
+      cause: buildCauseSnapshot({
+        primaryDriver: driver({ driverType: "GUIDANCE", headline: "Company updates guidance", sourceName: null }),
+      }),
+    });
+    const presentation = buildRadarIntelligencePresentation(record);
+    expect(presentation.cause?.dataQuality).toBe("PARTIAL");
+  });
+
+  it("no primary driver at all -> MINIMAL, sourceUrl null (never fabricated)", () => {
+    const record = buildRadarSituationRecordFixture({
+      cause: buildCauseSnapshot({ classification: "CAUSE_UNKNOWN", primaryDriver: null }),
+    });
+    const presentation = buildRadarIntelligencePresentation(record);
+    expect(presentation.cause?.dataQuality).toBe("MINIMAL");
+    expect(presentation.cause?.sourceUrl).toBeNull();
+  });
+
+  it("D. CAUSE_UNKNOWN still uses the existing honest label — 'No verified cause found', never a false causal claim", () => {
+    const record = buildRadarSituationRecordFixture({
+      cause: buildCauseSnapshot({ classification: "CAUSE_UNKNOWN", primaryDriver: null }),
+    });
+    const presentation = buildRadarIntelligencePresentation(record);
+    expect(presentation.cause?.label).toBe("No verified cause found");
+    expect(presentation.cause?.whatHappened).toBeNull();
+  });
+
+  it("backward compatibility — summary/canonicalTitle/label/confidenceScore are unchanged by the new fields", () => {
+    const record = buildRadarSituationRecordFixture({
+      primarySymbol: "TSLA",
+      cause: buildCauseSnapshot({
+        classification: "CONFIRMED_CATALYST",
+        confidenceScore: 82,
+        primaryDriver: driver({ driverType: "EARNINGS", headline: "Tesla beats on earnings", sourceName: "Reuters" }),
+      }),
+    });
+    const presentation = buildRadarIntelligencePresentation(record);
+    expect(presentation.cause?.summary).toBe("Tesla beats on earnings");
+    expect(presentation.cause?.canonicalTitle).toBe("Tesla beats on earnings");
+    expect(presentation.cause?.confidenceScore).toBe(82);
   });
 });
