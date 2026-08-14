@@ -16,7 +16,18 @@ export type AssetType = "equity" | "crypto" | "commodity" | "cash";
 export type AlertRuleCategory = "price" | "portfolio-risk" | "background-intelligence";
 export type NotificationMethod = "push" | "email" | "sms";
 export type AlertType = "price_above" | "price_below" | "percent_change";
-export type NotificationType = "price_alert" | "system";
+// Smart Alerts V2 — see supabase/migrations/20260814050000_smart_alerts_v2.sql
+export type NotificationType = "price_alert" | "system" | "smart_alert";
+export type SmartAlertSeverityRow = "LOW" | "MEDIUM" | "HIGH" | "CRITICAL";
+export type SmartAlertCategoryRow =
+  | "POSITION_RISK"
+  | "POSITION_RECOVERY"
+  | "NEW_OPPORTUNITY"
+  | "OPPORTUNITY_WEAKENED"
+  | "DECISION_CHANGED"
+  | "THESIS_WARNING"
+  | "PROFILE_OR_PORTFOLIO_RISK"
+  | "SYSTEM_STATUS";
 export type PreferredCurrency = "USD" | "TRY";
 export type InvestmentInterest = "stocks" | "etfs" | "crypto" | "forex" | "commodities" | "indices";
 // Market Intelligence V2 Phase 5 — see supabase/migrations/20260813000000_personal_relevance_profile.sql
@@ -506,6 +517,9 @@ export type Database = {
           read: boolean;
           // Hand-added ahead of codegen — Market Intelligence V2 Phase 9.
           source_event_id: string | null;
+          // Hand-added ahead of codegen — Smart Alerts V2.
+          severity: SmartAlertSeverityRow | null;
+          category: SmartAlertCategoryRow | null;
           created_at: string;
         };
         Insert: {
@@ -518,6 +532,8 @@ export type Database = {
           alert_rule_id?: string | null;
           read?: boolean;
           source_event_id?: string | null;
+          severity?: SmartAlertSeverityRow | null;
+          category?: SmartAlertCategoryRow | null;
           created_at?: string;
         };
         Update: {
@@ -530,6 +546,8 @@ export type Database = {
           alert_rule_id?: string | null;
           read?: boolean;
           source_event_id?: string | null;
+          severity?: SmartAlertSeverityRow | null;
+          category?: SmartAlertCategoryRow | null;
           created_at?: string;
         };
         Relationships: [];

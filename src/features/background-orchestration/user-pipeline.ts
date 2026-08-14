@@ -21,6 +21,8 @@ import {
 } from "@/features/personal-relevance/types";
 import type { HumanActionWiringContext } from "@/features/human-action-engine/context-loader";
 import type { DecisionTrackingRunResult } from "@/features/decision-tracking/service";
+import type { DecisionSnapshot, DecisionTransition } from "@/features/decision-tracking/types";
+import type { RunSmartAlertsResult } from "@/features/smart-alerts/service";
 
 /**
  * Background User Pipeline Wiring — the real `USER_EVALUATION` executor
@@ -117,6 +119,21 @@ export type UserPipelineDependencies = {
     records: RadarEngineRunResult["situations"];
     humanActionContext: HumanActionWiringContext;
   }): Promise<DecisionTrackingRunResult>;
+  /**
+   * Smart Alerts V2 — optional, and only ever invoked after
+   * `runDecisionTracking` itself returned (never a standalone trigger);
+   * absent skips Smart Alert classification entirely, zero behavior
+   * change. Runs from the SAME material transitions/snapshots Decision
+   * Tracking's own run already produced (Phase 36) — never a second
+   * Decision Tracking evaluation.
+   */
+  runSmartAlerts?(params: {
+    userId: string;
+    now: string;
+    transitions: DecisionTransition[];
+    snapshotsBySymbol: ReadonlyMap<string, DecisionSnapshot>;
+    decisionReady: boolean;
+  }): Promise<RunSmartAlertsResult>;
 };
 
 function fail(
@@ -309,6 +326,7 @@ export function createUserPipelineExecutor(deps: UserPipelineDependencies) {
     // persistence this run already durably achieved. Absent injected deps
     // (every pre-existing test) skips this entirely — zero behavior change.
     let decisionTrackingCounts: Record<string, number> = {};
+    let smartAlertCounts: Record<string, number> = {};
     if (deps.runDecisionTracking && deps.loadHumanActionContext) {
       try {
         const humanActionContext = await deps.loadHumanActionContext(userId);
@@ -323,6 +341,37 @@ export function createUserPipelineExecutor(deps: UserPipelineDependencies) {
           decisionMaterialTransitions: trackingResult.materialTransitions.length,
           decisionTrackingPersisted: trackingResult.persisted ? 1 : 0,
         };
+
+        // Smart Alerts V2 — Phase 36: runs AFTER Decision Tracking's own
+        // persistence succeeded, from the SAME material transitions/
+        // snapshots that run already produced (never a second Decision
+        // Tracking evaluation). Same best-effort, isolated-failure
+        // discipline as decision tracking itself — a Smart Alerts failure
+        // must never corrupt or block Signal/Radar/Decision Tracking's own
+        // already-durable results.
+        if (deps.runSmartAlerts) {
+          try {
+            const snapshotsBySymbol = new Map(trackingResult.snapshots.map((s) => [s.symbol, s]));
+            const alertsResult = await deps.runSmartAlerts({
+              userId,
+              now: deps.now,
+              transitions: trackingResult.materialTransitions,
+              snapshotsBySymbol,
+              decisionReady: humanActionContext.decisionProfile?.decisionReady ?? false,
+            });
+            smartAlertCounts = {
+              smartAlertEvaluated: alertsResult.smartAlertEvaluated,
+              smartAlertCreated: alertsResult.smartAlertCreated,
+              smartAlertSuppressed: alertsResult.smartAlertSuppressed,
+              smartAlertPersisted: alertsResult.persisted ? 1 : 0,
+            };
+          } catch (error) {
+            console.error(
+              "[background-orchestration/user-pipeline] smart alerts failed — best-effort, never fails the pipeline run",
+              error,
+            );
+          }
+        }
       } catch (error) {
         console.error(
           "[background-orchestration/user-pipeline] decision tracking failed — best-effort, never fails the pipeline run",
@@ -349,6 +398,7 @@ export function createUserPipelineExecutor(deps: UserPipelineDependencies) {
           radarSituationsPersisted: radarResult.situations.length,
           radarHistoryEventsAppended: radarResult.historyEvents.length,
           ...decisionTrackingCounts,
+          ...smartAlertCounts,
         },
       },
     };

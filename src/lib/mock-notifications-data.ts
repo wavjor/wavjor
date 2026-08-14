@@ -3,7 +3,10 @@
  * — real notifications always come from the `notifications` table, created
  * by `features/alerts/trigger-engine.ts` when a price alert first fires.
  */
-export type NotificationType = "price_alert" | "system";
+export type NotificationType = "price_alert" | "system" | "smart_alert";
+
+/** Smart Alerts V2 — mirrors `SmartAlertSeverity`; `null` for every notification type other than `smart_alert`, which has no severity concept. */
+export type NotificationSeverity = "LOW" | "MEDIUM" | "HIGH" | "CRITICAL" | null;
 
 export type AppNotification = {
   id: string;
@@ -14,6 +17,7 @@ export type AppNotification = {
   alertRuleId: string | null;
   read: boolean;
   createdAt: string;
+  severity?: NotificationSeverity;
 };
 
 export type NotificationDirection = "up" | "down" | "neutral";

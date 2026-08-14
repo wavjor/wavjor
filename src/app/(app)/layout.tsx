@@ -208,6 +208,7 @@ async function loadShellData(): Promise<{
     alertRuleId: row.alert_rule_id,
     read: row.read,
     createdAt: row.created_at,
+    severity: row.severity,
   }));
 
   return {

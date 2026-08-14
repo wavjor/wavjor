@@ -49,6 +49,8 @@ import { pairRadarTransitions } from "@/features/radar-notifications/pairing";
 import { loadHumanActionWiringContext } from "@/features/human-action-engine/context-loader";
 import { runDecisionTracking } from "@/features/decision-tracking/service";
 import { createSupabaseDecisionTrackingRepository } from "@/features/decision-tracking/repository";
+import { runSmartAlerts } from "@/features/smart-alerts/service";
+import { createSupabaseSmartAlertRepository } from "@/features/smart-alerts/repository";
 
 /**
  * Server-only production wiring — mirrors the signal/radar `persistence.ts`
@@ -159,6 +161,7 @@ export async function getBackgroundUserPipeline(
     client: adminClient,
     adminClient,
   });
+  const smartAlertRepository = createSupabaseSmartAlertRepository(adminClient);
 
   const runUserPipeline = createUserPipelineExecutor({
     now,
@@ -178,6 +181,9 @@ export async function getBackgroundUserPipeline(
     // exactly like `loadBackgroundUserContext` above).
     loadHumanActionContext: (userId) => loadHumanActionWiringContext(userId, adminClient),
     runDecisionTracking: (params) => runDecisionTracking({ ...params, repository: decisionTrackingRepository }),
+    // Smart Alerts V2 — same sessionless, service-role-only wiring as
+    // decision tracking above.
+    runSmartAlerts: (params) => runSmartAlerts({ ...params, repository: smartAlertRepository }),
   });
 
   return async (params) => {

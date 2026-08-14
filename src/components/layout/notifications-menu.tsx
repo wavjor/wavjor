@@ -26,6 +26,21 @@ const DIRECTION_ICON = {
 } as const;
 
 /**
+ * Smart Alerts V2 Phase 42 — severity display: Critical/High deserve
+ * prominence, everything else (including every non-`smart_alert`
+ * notification, which has no severity at all) renders with no visible
+ * severity label at all. Deliberately no MEDIUM/LOW badge — a smart_alert
+ * row only ever reaches this table when it already cleared the
+ * notification-eligibility bar (`smart-alerts/service.ts` never persists an
+ * ACTIVITY_ONLY-level alert), so a visible label here is reserved for the
+ * genuinely urgent tier, not every row.
+ */
+const SEVERITY_LABEL: Partial<Record<NonNullable<AppNotification["severity"]>, string>> = {
+  CRITICAL: "Critical",
+  HIGH: "High",
+};
+
+/**
  * Real notifications from the `notifications` table (hydrated by
  * `AppDataHydrator`, written by `features/alerts/trigger-engine.ts` when a
  * price alert first fires) — no client-only/fake entries. Mark-as-read
@@ -135,6 +150,16 @@ export function NotificationsMenu() {
                           >
                             {notification.title}
                           </p>
+                          {notification.severity && SEVERITY_LABEL[notification.severity] && (
+                            <span
+                              className={cn(
+                                "shrink-0 text-[10px] font-semibold tracking-wide uppercase",
+                                notification.severity === "CRITICAL" ? "text-loss" : "text-gold",
+                              )}
+                            >
+                              {SEVERITY_LABEL[notification.severity]}
+                            </span>
+                          )}
                         </div>
                         <p className="text-muted-foreground line-clamp-2 text-xs leading-relaxed">
                           {notification.message}
