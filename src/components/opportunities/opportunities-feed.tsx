@@ -8,6 +8,14 @@ import type { OpportunityItem } from "@/features/opportunities/types";
 import type { RadarIntelligencePresentation } from "@/features/background-intelligence/radar-intelligence-presentation";
 
 /**
+ * Opportunities Quality/UX V1 — a PRESENTATION tier split, not a second
+ * qualification gate (see `service.ts`'s `classifyPresentationTier`). Every
+ * item in `items` is equally real and equally accessible; this only decides
+ * which of the two headings it renders under and how much card detail it
+ * gets. Splitting client-side (rather than the server returning two arrays)
+ * keeps `service.ts`'s contract simple — `items` stays one ranked list, the
+ * tier tag travels with each item.
+ *
  * Client-only for the shared "Why Wavjor thinks this" drawer interaction —
  * `items`/`featured` arrive fully computed from the server (`page.tsx`),
  * this component never fetches anything itself. One drawer instance shared
@@ -60,31 +68,31 @@ export function OpportunitiesFeed({
     );
   }
 
+  const primaryItems = items.filter((item) => item.tier === "PRIMARY");
+  const earlySignalItems = items.filter((item) => item.tier === "EARLY_SIGNAL");
+
   return (
     <div className="flex flex-col gap-8">
       {showFeatured && (
-        <div className="max-w-2xl">
-          <OpportunityCard item={featured} featured onOpenDetail={() => handleOpenDetail(featured.presentation)} />
-        </div>
+        <OpportunityCard item={featured} featured onOpenDetail={() => handleOpenDetail(featured.presentation)} />
       )}
 
-      <div className="flex flex-col gap-4">
-        <div className="flex items-baseline justify-between gap-3">
-          <p className="text-foreground/85 text-[13px] font-bold tracking-[0.12em] uppercase">
-            Best opportunities right now
-          </p>
-          <p className="text-muted-foreground text-xs">
-            Showing {items.length} of {totalMatching}
-          </p>
-        </div>
+      <p className="text-muted-foreground -mb-4 self-end text-xs">
+        Showing {items.length} of {totalMatching}
+      </p>
 
-        {items.length === 0 ? (
+      <div className="flex flex-col gap-4">
+        <h2 className="text-foreground/85 text-[13px] font-bold tracking-[0.12em] uppercase">
+          Best opportunities right now
+        </h2>
+
+        {primaryItems.length === 0 ? (
           <p className="text-muted-foreground text-sm">
-            No other setups currently meet the required evidence threshold.
+            No higher-confidence setups currently stand out.
           </p>
         ) : (
           <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
-            {items.map((item) => (
+            {primaryItems.map((item) => (
               <OpportunityCard
                 key={item.situation.radarSituationId}
                 item={item}
@@ -93,23 +101,47 @@ export function OpportunitiesFeed({
             ))}
           </div>
         )}
-
-        {hasMore ? (
-          <Link
-            href={nextPageUrl}
-            className="border-border/50 hover:border-intelligence/30 hover:text-foreground text-muted-foreground self-center rounded-full border px-5 py-2 text-sm font-semibold transition-colors"
-          >
-            Load more
-          </Link>
-        ) : (
-          items.length > 0 && (
-            <p className="text-muted-foreground/70 self-center text-xs">
-              Wavjor is still scanning — no other setups currently meet the required evidence
-              threshold.
-            </p>
-          )
-        )}
       </div>
+
+      {earlySignalItems.length > 0 && (
+        <div className="flex flex-col gap-4">
+          <div className="flex flex-col gap-1">
+            <h2 className="text-foreground/85 text-[13px] font-bold tracking-[0.12em] uppercase">
+              Early signals Wavjor is watching
+            </h2>
+            <p className="text-muted-foreground text-sm leading-relaxed">
+              These setups are still developing and need more evidence.
+            </p>
+          </div>
+
+          <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+            {earlySignalItems.map((item) => (
+              <OpportunityCard
+                key={item.situation.radarSituationId}
+                item={item}
+                compact
+                onOpenDetail={() => handleOpenDetail(item.presentation)}
+              />
+            ))}
+          </div>
+        </div>
+      )}
+
+      {hasMore ? (
+        <Link
+          href={nextPageUrl}
+          className="border-border/50 hover:border-intelligence/30 hover:text-foreground text-muted-foreground self-center rounded-full border px-5 py-2 text-sm font-semibold transition-colors"
+        >
+          Load more
+        </Link>
+      ) : (
+        items.length > 0 && (
+          <p className="text-muted-foreground/70 self-center text-xs">
+            Wavjor is still scanning — no other setups currently meet the required evidence
+            threshold.
+          </p>
+        )
+      )}
 
       <RadarIntelligenceDrawer
         presentation={selected}

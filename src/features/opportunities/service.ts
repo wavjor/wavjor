@@ -13,6 +13,7 @@ import {
   type OpportunityItem,
   type OpportunityScope,
   type OpportunitySort,
+  type PresentationTier,
 } from "@/features/opportunities/types";
 
 /**
@@ -37,6 +38,34 @@ import {
  * the only intended caller, and it is the one place that resolves the real
  * session + rollout flag before this function ever runs.
  */
+
+/**
+ * Opportunities Quality/UX V1 — reuses the SAME `SetupQualityBand` boundary
+ * `selectFeatured()` already gates on (`HIGH_QUALITY`/`EXCEPTIONAL`, i.e.
+ * score >= 50 per `setup-quality.ts`'s own `bandForScore`), just without
+ * `selectFeatured`'s additional freshness/simulated/single-winner
+ * constraints — a PRIMARY-tier item is "strong enough to belong alongside
+ * the best," not necessarily strong enough to BE the one Featured card.
+ * Purely a presentation split: an `EARLY_SIGNAL` item is exactly as
+ * qualified, exactly as accessible, and exactly as real as a `PRIMARY` one.
+ */
+export function classifyPresentationTier(record: RadarSituationRecord): PresentationTier {
+  const band = record.decisionGuidance?.setupQuality.band;
+  return band === "HIGH_QUALITY" || band === "EXCEPTIONAL" ? "PRIMARY" : "EARLY_SIGNAL";
+}
+
+/** `true` when the caller's scope/filter selection means the Featured card (always computed over the FULL unfiltered active set) would not be the honest "best of what's currently shown" — in that case Featured is not rendered at all (see `OpportunitiesFeed`'s `showFeatured`), so its record must NOT be excluded from an already-narrowed result set. */
+function hasActiveScopeOrFilter(query: OpportunitiesQuery): boolean {
+  const scope = query.scope ?? "ALL";
+  const filter = query.filter ?? {};
+  return (
+    scope !== "ALL" ||
+    Boolean(filter.thesisState) ||
+    Boolean(filter.action) ||
+    Boolean(filter.riskAlignment) ||
+    Boolean(filter.setupQualityBand)
+  );
+}
 
 function isActiveQualifyingSituation(record: RadarSituationRecord): boolean {
   if (record.lifecycle === "RESOLVED" || record.lifecycle === "INVALIDATED") return false;
@@ -108,19 +137,8 @@ export async function getOpportunitiesFeedForUser(
     const allRecords = await radarRepository.listSituations(userId);
     const activeRecords = allRecords.filter(isActiveQualifyingSituation);
 
-    const discoveryQuery: DiscoveryFeedQuery = {
-      sort: query.sort,
-      filter: toFilter(query.scope ?? "ALL", query.filter ?? {}),
-      cursor: query.cursor,
-      limit: query.limit,
-    };
-    const page = queryDiscoveryFeed(activeRecords, discoveryQuery);
-
-    const items: OpportunityItem[] = page.items.map((entry) => ({
-      ...entry,
-      presentation: buildRadarIntelligencePresentation(entry.situation),
-    }));
-
+    // Featured is always selected over the FULL active set, independent of
+    // the caller's scope/filter — see `selectFeatured`'s own doc comment.
     const featuredRecord = selectFeatured(activeRecords);
     const featured: OpportunityItem | null = featuredRecord
       ? {
@@ -130,8 +148,36 @@ export async function getOpportunitiesFeedForUser(
           personalRank: null,
           personalScore: featuredRecord.decisionGuidance?.actionConfidence.score ?? null,
           presentation: buildRadarIntelligencePresentation(featuredRecord),
+          tier: classifyPresentationTier(featuredRecord),
         }
       : null;
+
+    // Opportunities Quality/UX V1 — a Featured item is only excluded from
+    // the regular feed when it will actually be rendered as Featured (no
+    // scope/filter narrowing the view away from it). Excluding it
+    // unconditionally would silently drop a real match from a filtered
+    // view where Featured itself never renders — see `hasActiveScopeOrFilter`'s
+    // own doc comment. Excluding it here (before ranking/pagination) rather
+    // than post-filtering the returned page means every page of a
+    // multi-page unfiltered feed stays featured-free, not just the first.
+    const feedRecords =
+      featuredRecord && !hasActiveScopeOrFilter(query)
+        ? activeRecords.filter((record) => record.radarSituationId !== featuredRecord.radarSituationId)
+        : activeRecords;
+
+    const discoveryQuery: DiscoveryFeedQuery = {
+      sort: query.sort,
+      filter: toFilter(query.scope ?? "ALL", query.filter ?? {}),
+      cursor: query.cursor,
+      limit: query.limit,
+    };
+    const page = queryDiscoveryFeed(feedRecords, discoveryQuery);
+
+    const items: OpportunityItem[] = page.items.map((entry) => ({
+      ...entry,
+      presentation: buildRadarIntelligencePresentation(entry.situation),
+      tier: classifyPresentationTier(entry.situation),
+    }));
 
     return {
       status: "OK",

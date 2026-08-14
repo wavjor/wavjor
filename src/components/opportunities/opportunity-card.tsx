@@ -3,23 +3,50 @@ import { ArrowRight } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { cn } from "@/lib/utils";
 import type { OpportunityItem } from "@/features/opportunities/types";
+import type { PersonalRelevancePresentation } from "@/features/background-intelligence/radar-intelligence-presentation";
+
+/**
+ * Opportunities Quality/UX V1 — a compact "why it's outside your holdings"
+ * line for Early Signal cards, standing in for the full sentence
+ * (`relevance.explanation`) Primary cards still show in full. Never a new
+ * interpretation — every branch restates the same `relevanceClass` the
+ * badge beside it already names, just shorter. `DIRECTLY_AFFECTS_YOU` keeps
+ * its full sentence even when compact — a real personal holding stays
+ * worth the extra words regardless of tier.
+ */
+function compactRelevanceLine(relevance: PersonalRelevancePresentation): string {
+  switch (relevance.relevanceClass) {
+    case "BROADER_OPPORTUNITY":
+      return "Outside your portfolio and watchlist.";
+    case "RELEVANT_TO_YOU":
+      return "On your watchlist.";
+    case "MARKET_WIDE":
+      return "Market-wide development.";
+    case "DIRECTLY_AFFECTS_YOU":
+      return relevance.explanation;
+  }
+}
 
 /**
  * One reusable Opportunities card — the same `RadarIntelligencePresentation`
- * every Dashboard Radar/While You Were Away/Watching card already reads,
- * just given room for the fuller Phase 10 layout (cause, personal
- * relevance, both scores, watch-next) a Dashboard summary card doesn't have
- * space for. `featured` only changes visual weight, never the underlying
- * copy logic — there is exactly one presentation truth for a situation
- * everywhere it appears.
+ * every Dashboard Radar/While You Were Away/Watching card already reads.
+ * `featured` only changes visual weight; `compact` (Early Signal tier)
+ * shortens the cause/relevance/watch-next lines to reduce templated-feeling
+ * repetition across many similar low-evidence cards while keeping every
+ * fact truthful — full detail always remains one click away in the drawer.
+ * There is exactly one presentation truth for a situation everywhere it
+ * appears; compact mode trims which parts of that truth are pre-rendered,
+ * never invents or omits a fact silently.
  */
 export function OpportunityCard({
   item,
   featured = false,
+  compact = false,
   onOpenDetail,
 }: {
   item: OpportunityItem;
   featured?: boolean;
+  compact?: boolean;
   onOpenDetail: () => void;
 }) {
   const { presentation } = item;
@@ -30,7 +57,8 @@ export function OpportunityCard({
   return (
     <div
       className={cn(
-        "group border-border/50 hover:border-opportunity/25 hover:shadow-edge-opportunity relative flex h-full flex-col gap-3 rounded-2xl border bg-white/[0.02] p-5 duration-300 hover:-translate-y-0.5 hover:bg-white/[0.035]",
+        "group border-border/50 hover:border-opportunity/25 hover:shadow-edge-opportunity relative flex h-full flex-col gap-3 rounded-2xl border bg-white/[0.02] duration-300 hover:-translate-y-0.5 hover:bg-white/[0.035]",
+        compact ? "p-4" : "p-5",
         featured && "border-opportunity/30 bg-white/[0.03]",
       )}
     >
@@ -64,19 +92,26 @@ export function OpportunityCard({
       </div>
 
       <div className="flex flex-1 flex-col gap-2">
-        <p className="text-foreground text-base leading-snug font-semibold">
+        <p
+          className={cn(
+            "text-foreground leading-snug font-semibold",
+            compact ? "text-sm" : "text-base",
+          )}
+        >
           {presentation.whatHappened}
         </p>
 
         {presentation.cause && (
           <p className="text-muted-foreground/80 text-xs">
             <span className="font-medium">{presentation.cause.label}</span>
-            {presentation.cause.summary ? ` — ${presentation.cause.summary}` : ""}
+            {!compact && presentation.cause.summary ? ` — ${presentation.cause.summary}` : ""}
           </p>
         )}
 
         {relevance && (
-          <p className="text-muted-foreground text-sm leading-relaxed">{relevance.explanation}</p>
+          <p className="text-muted-foreground text-sm leading-relaxed">
+            {compact ? compactRelevanceLine(relevance) : relevance.explanation}
+          </p>
         )}
 
         {isRiskMismatch && (
@@ -86,9 +121,11 @@ export function OpportunityCard({
 
       {presentation.decisionGuidance && (
         <div className="flex flex-col gap-0.5">
-          <span className="text-muted-foreground/70 text-[10px] font-semibold tracking-[0.14em] uppercase">
-            Wavjor suggests
-          </span>
+          {!compact && (
+            <span className="text-muted-foreground/70 text-[10px] font-semibold tracking-[0.14em] uppercase">
+              Wavjor suggests
+            </span>
+          )}
           <span className="text-intelligence text-sm font-semibold">
             {presentation.decisionGuidance.label}
           </span>
@@ -122,7 +159,7 @@ export function OpportunityCard({
 
       {presentation.watchNext.length > 0 && (
         <p className="text-muted-foreground/70 text-xs">
-          Watching: {presentation.watchNext.join(" · ")}
+          Watching: {compact ? presentation.watchNext[0] : presentation.watchNext.join(" · ")}
         </p>
       )}
 
