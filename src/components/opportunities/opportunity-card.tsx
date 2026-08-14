@@ -120,7 +120,13 @@ export function OpportunityCard({
         {presentation.cause && (
           <p className="text-muted-foreground/80 text-xs">
             <span className="font-medium">{presentation.cause.label}</span>
-            {!compact && presentation.cause.summary ? ` — ${presentation.cause.summary}` : ""}
+            {/* News Intelligence V2 — prefer the neutral, deterministic
+                whatHappened phrase over the source's own (possibly
+                sensational) headline text; summary remains the honest
+                fallback when no driver-type phrase exists (Phase 6/24). */}
+            {!compact && (presentation.cause.whatHappened ?? presentation.cause.summary)
+              ? ` — ${presentation.cause.whatHappened ?? presentation.cause.summary}`
+              : ""}
           </p>
         )}
 

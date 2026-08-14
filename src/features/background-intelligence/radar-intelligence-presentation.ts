@@ -249,6 +249,78 @@ export function buildWhyOnRadar(record: RadarSituationRecord): string {
 // CAUSE
 // ---------------------------------------------------------------------------
 
+/**
+ * News Intelligence V2 — neutral, deterministic "what happened" phrasing
+ * per `CauseDriverType`, deliberately distinct from `summary`/`canonicalTitle`
+ * below (which may carry the SOURCE's own, possibly sensational, headline
+ * verbatim — that raw text stays available as provenance, never as
+ * Wavjor's own framing). `null` for `UNKNOWN` — an honest "couldn't
+ * categorize this evidence" case never gets a fabricated phrase.
+ */
+const DRIVER_WHAT_HAPPENED_PHRASE: Record<CauseDriverType, string | null> = {
+  EARNINGS: "reported earnings results",
+  GUIDANCE: "updated its outlook or guidance",
+  REGULATORY: "had a regulatory development",
+  LEGAL: "had a legal development",
+  M_AND_A: "was involved in M&A activity",
+  MACRO: "was affected by macro conditions",
+  COMPANY_EVENT_OTHER: "had a company-specific development",
+  SECTOR_MOVE: "moved with its sector",
+  MARKET_MOVE: "moved with the broader market",
+  MOMENTUM: "showed a momentum move",
+  RELATIVE_STRENGTH: "showed a relative-strength move versus peers",
+  VOLUME: "saw unusual trading volume",
+  VOLATILITY: "saw a volatility spike",
+  UNKNOWN: null,
+};
+
+/** News Intelligence V2 Phase 7 — deterministic, bounded "market significance" sentence per driver type. Never free-form invented narrative. */
+const DRIVER_WHY_MATTERS_PHRASE: Record<CauseDriverType, string | null> = {
+  EARNINGS: "Earnings results can materially change the near-term outlook and the current thesis.",
+  GUIDANCE: "Updated guidance can shift the market's expectations for future performance.",
+  REGULATORY: "Regulatory developments can introduce new risk or constraints on the business.",
+  LEGAL: "Legal developments can create financial or reputational risk.",
+  M_AND_A: "M&A activity can materially change ownership, strategy, or valuation.",
+  MACRO: "Macro conditions can pressure or support the thesis independent of company-specific factors.",
+  COMPANY_EVENT_OTHER: "Company-specific developments can affect the near-term outlook.",
+  SECTOR_MOVE: "Sector-wide moves can affect this position even without company-specific news.",
+  MARKET_MOVE: "Broad market moves can affect this position independent of company-specific news.",
+  MOMENTUM: "Momentum shifts can affect near-term price behavior.",
+  RELATIVE_STRENGTH: "Relative-strength changes can signal shifting demand versus peers.",
+  VOLUME: "Unusual volume can signal a shift in investor interest.",
+  VOLATILITY: "Higher volatility can increase the risk around this position.",
+  UNKNOWN: null,
+};
+
+/** News Intelligence V2 Phase 38 — how much real source detail this driver actually carries; the user-facing explanation must never exceed what this reports. */
+export type NewsDataQuality = "COMPLETE" | "PARTIAL" | "MINIMAL";
+
+function classifyNewsDataQuality(driver: CauseDriver | null): NewsDataQuality {
+  if (!driver) return "MINIMAL";
+  const hasHeadline = driver.headline !== null;
+  const hasSource = driver.sourceName !== null;
+  if (hasHeadline && hasSource) return "COMPLETE";
+  if (hasHeadline || hasSource) return "PARTIAL";
+  return "MINIMAL";
+}
+
+/** Phase 6/24 — neutral, factual, never the source's own (possibly sensational) framing. `null` when no primary driver exists, or its type is `UNKNOWN` (Phase 39 — honest silence over a guess). */
+export function buildCauseWhatHappened(record: RadarSituationRecord): string | null {
+  const primary = record.cause?.primaryDriver;
+  if (!primary) return null;
+  const phrase = DRIVER_WHAT_HAPPENED_PHRASE[primary.driverType];
+  if (!phrase) return null;
+  const subject = record.primarySymbol ?? "This situation";
+  return `${subject} ${phrase}.`;
+}
+
+/** Phase 7 — deterministic market-significance sentence, `null` under the same honest conditions as `buildCauseWhatHappened`. */
+export function buildCauseWhyItMatters(record: RadarSituationRecord): string | null {
+  const primary = record.cause?.primaryDriver;
+  if (!primary) return null;
+  return DRIVER_WHY_MATTERS_PHRASE[primary.driverType] ?? null;
+}
+
 export type CausePresentation = {
   classification: CauseClassification;
   label: string;
@@ -257,6 +329,12 @@ export type CausePresentation = {
   canonicalTitle: string | null;
   source: string | null;
   publishedAt: string | null;
+  /** News Intelligence V2 Phase 34 — the original article URL, when the underlying `CauseDriver` carries one. `null` whenever no real link exists (never a fabricated one). Additive: no prior consumer read a URL off this presentation at all. */
+  sourceUrl: string | null;
+  /** News Intelligence V2 — neutral "what happened"/"why it matters" (Phase 6/7), and how complete the underlying source data actually is (Phase 38). All additive; `summary`/`canonicalTitle` above are UNCHANGED so existing consumers (Opportunities cards, prior tests) keep working byte-for-byte. */
+  whatHappened: string | null;
+  whyItMatters: string | null;
+  dataQuality: NewsDataQuality;
 };
 
 function buildCauseSummary(record: RadarSituationRecord): string {
@@ -302,6 +380,10 @@ export function buildCausePresentation(record: RadarSituationRecord): CausePrese
     canonicalTitle: primary?.headline ?? null,
     source: primary?.sourceName ?? null,
     publishedAt: primary?.effectiveAt ?? null,
+    sourceUrl: primary?.sourceUrl ?? null,
+    whatHappened: buildCauseWhatHappened(record),
+    whyItMatters: buildCauseWhyItMatters(record),
+    dataQuality: classifyNewsDataQuality(primary ?? null),
   };
 }
 

@@ -180,20 +180,48 @@ export function RadarIntelligenceDrawer({
                 </Section>
               )}
 
-              <Section title="Cause">
+              <Section title="News / Catalyst">
                 {presentation.cause ? (
                   <div className="flex flex-col gap-1.5">
                     <span className="text-foreground text-sm font-semibold">
                       {presentation.cause.label}
                     </span>
-                    <p className="text-foreground/90 text-sm leading-relaxed">
-                      {presentation.cause.summary}
-                    </p>
-                    {presentation.cause.source && (
-                      <p className="text-muted-foreground/70 text-xs">
-                        {presentation.cause.source}
-                        {presentation.cause.publishedAt &&
-                          ` · ${formatRelativeTime(presentation.cause.publishedAt)}`}
+                    {presentation.cause.whatHappened && (
+                      <p className="text-foreground/90 text-sm leading-relaxed">
+                        {presentation.cause.whatHappened}
+                      </p>
+                    )}
+                    {presentation.cause.whyItMatters && (
+                      <p className="text-muted-foreground text-sm leading-relaxed">
+                        {presentation.cause.whyItMatters}
+                      </p>
+                    )}
+                    {!presentation.cause.whatHappened && (
+                      <p className="text-foreground/90 text-sm leading-relaxed">
+                        {presentation.cause.summary}
+                      </p>
+                    )}
+                    {presentation.cause.dataQuality === "MINIMAL" && (
+                      <p className="text-muted-foreground/70 text-xs italic">
+                        News may be relevant here, but Wavjor has not verified a specific source for it.
+                      </p>
+                    )}
+                    {(presentation.cause.source || presentation.cause.publishedAt) && (
+                      <p className="text-muted-foreground/70 flex flex-wrap items-center gap-x-1.5 text-xs">
+                        {presentation.cause.source && <span>{presentation.cause.source}</span>}
+                        {presentation.cause.publishedAt && (
+                          <span>{formatRelativeTime(presentation.cause.publishedAt)}</span>
+                        )}
+                        {presentation.cause.sourceUrl && (
+                          <a
+                            href={presentation.cause.sourceUrl}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="text-intelligence font-semibold"
+                          >
+                            Read original source
+                          </a>
+                        )}
                       </p>
                     )}
                     {presentation.cause.confidenceScore !== null && (
