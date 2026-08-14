@@ -15,9 +15,6 @@ import type { BuyAddSizingBand, ReduceSizingBand, SizingGuidance, SizingInput } 
  * sizing only. `CONSIDER_REDUCING` never reads `deployableCapital` at all.
  */
 
-/** Mirrors `radar-engine/relevance.ts`'s own `HIGH_EXPOSURE_POSITION_WEIGHT_PERCENT` — reused, not reinvented, so "already concentrated" means the same thing everywhere in this app. */
-const HIGH_EXPOSURE_POSITION_WEIGHT_PERCENT = 20;
-
 function downgrade(band: BuyAddSizingBand): BuyAddSizingBand {
   if (band === "MEANINGFUL") return "MODERATE";
   if (band === "MODERATE") return "SMALL";
@@ -53,11 +50,15 @@ function sizeIncrease(input: SizingInput): SizingGuidance {
   // Concentration guard — checked FIRST, can force DO_NOT_INCREASE outright
   // regardless of setup quality: "a strong setup does not justify dangerous
   // concentration" (7.6). Never weakens the objective setup quality score
-  // itself, only the sizing band.
+  // itself, only the sizing band. Uses the SAME personalized ceiling
+  // (`concentrationCeilingPercent`, sourced from `policy-thresholds.ts`'s
+  // `CONCENTRATION_CEILING_BY_COMFORT`) the core Human Action policy already
+  // applies — Personalization V3 (9.7): "already too concentrated" means the
+  // same weight% everywhere, not a second hardcoded number.
   const alreadyHighExposure =
     input.owned &&
     input.currentPositionWeightPercent !== null &&
-    input.currentPositionWeightPercent >= HIGH_EXPOSURE_POSITION_WEIGHT_PERCENT;
+    input.currentPositionWeightPercent >= input.concentrationCeilingPercent;
   if (input.isConcentrationActive || alreadyHighExposure) {
     reasons.push(
       input.isConcentrationActive
@@ -93,6 +94,14 @@ function sizeIncrease(input: SizingInput): SizingGuidance {
   if (input.volatilityBand === "HIGH" || input.volatilityBand === "ELEVATED") {
     band = downgrade(band);
     reasons.push(`sizing:volatility-${input.volatilityBand.toLowerCase()}`);
+  }
+  // Personalization V3 (9.7) — a stated near-term liquidity need is a real,
+  // semantically-justified reason to be more conservative about tying up
+  // MORE capital in a new/larger position; `POSSIBLY`/`LONGER_TERM`/unstated
+  // never downgrade (never invented policy for an unspecified preference).
+  if (input.liquidityConstraint === "SOON") {
+    band = downgrade(band);
+    reasons.push("sizing:near-term-liquidity-need");
   }
 
   return { availability: "AVAILABLE", direction: "INCREASE", band, reasons };

@@ -11,6 +11,7 @@ describe("deriveEffectiveRiskProfile", () => {
     expect(result.effectiveRiskProfile).toBe("BALANCED");
     expect(result.riskProfileConflict).toBe(false);
     expect(result.confidence).toBe("LOW");
+    expect(result.conflictReason).toBeNull();
   });
 
   it("trusts a stated label alone with medium confidence when no behavioral signal exists", () => {
@@ -54,6 +55,10 @@ describe("deriveEffectiveRiskProfile", () => {
     expect(result.riskProfileConflict).toBe(true);
     expect(result.effectiveRiskProfile).toBe("CONSERVATIVE");
     expect(result.confidence).toBe("LOW");
+    // Personalization V3 (9.3) — the conflict is never silently hidden behind a bare boolean.
+    expect(result.conflictReason).toBe(
+      "You said aggressive, but your other answers imply a more conservative tolerance — Wavjor used the safer interpretation.",
+    );
   });
 
   it("flags a conflict and downgrades when stated is conservative but behavior signals aggressive", () => {

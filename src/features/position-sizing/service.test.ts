@@ -15,6 +15,8 @@ function baseInput(overrides: Partial<SizingInput> = {}): SizingInput {
     urgency: "LOW",
     isConcentrationActive: false,
     volatilityBand: "NORMAL",
+    concentrationCeilingPercent: 20,
+    liquidityConstraint: null,
     ...overrides,
   };
 }
@@ -87,6 +89,44 @@ describe("computeSizingGuidance — concentration guard", () => {
       baseInput({ action: "CONSIDER_ADDING", owned: true, currentPositionWeightPercent: 5 }),
     );
     expect(guidance).toMatchObject({ band: "MEANINGFUL" });
+  });
+
+  it("a user with SMALL_POSITIONS comfort gets a lower concentration ceiling than the default", () => {
+    const guidance = computeSizingGuidance(
+      baseInput({
+        action: "CONSIDER_ADDING",
+        owned: true,
+        currentPositionWeightPercent: 15, // below the default 20% ceiling...
+        concentrationCeilingPercent: 12, // ...but above THIS user's personalized ceiling
+      }),
+    );
+    expect(guidance).toMatchObject({ band: "DO_NOT_INCREASE" });
+  });
+
+  it("a user with CONCENTRATED comfort tolerates a higher weight before the guard fires", () => {
+    const guidance = computeSizingGuidance(
+      baseInput({
+        action: "CONSIDER_ADDING",
+        owned: true,
+        currentPositionWeightPercent: 25, // above the default 20%...
+        concentrationCeilingPercent: 35, // ...but within THIS user's personalized ceiling
+      }),
+    );
+    expect(guidance).toMatchObject({ band: "MEANINGFUL" });
+  });
+});
+
+describe("computeSizingGuidance — liquidity constraint", () => {
+  it("a stated near-term liquidity need downgrades an increase band by one tier", () => {
+    const guidance = computeSizingGuidance(baseInput({ liquidityConstraint: "SOON" }));
+    expect(guidance).toMatchObject({ band: "MODERATE" });
+  });
+
+  it("POSSIBLY/LONGER_TERM/unstated liquidity needs never downgrade (no invented policy for an unspecified preference)", () => {
+    for (const liquidityConstraint of ["POSSIBLY", "LONGER_TERM", null] as const) {
+      const guidance = computeSizingGuidance(baseInput({ liquidityConstraint }));
+      expect(guidance).toMatchObject({ band: "MEANINGFUL" });
+    }
   });
 });
 

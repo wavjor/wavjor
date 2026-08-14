@@ -51,8 +51,20 @@ export type RiskDerivationResult = {
   /** Always resolvable — falls back to the existing `BALANCED` default when no signal exists at all. */
   effectiveRiskProfile: RiskProfile;
   riskProfileConflict: boolean;
+  /**
+   * Personalization V3 (9.3) — WHY, in plain language, when
+   * `riskProfileConflict` is `true`; `null` whenever there's no conflict to
+   * explain. Never hides a detected conflict behind a bare boolean.
+   */
+  conflictReason: string | null;
   /** Confidence in `effectiveRiskProfile` specifically — folded into the wider profile confidence by `completeness.ts`. */
   confidence: ProfileConfidence;
+};
+
+const RISK_LABEL_TEXT: Record<RiskProfile, string> = {
+  CONSERVATIVE: "conservative",
+  BALANCED: "balanced",
+  AGGRESSIVE: "aggressive",
 };
 
 const DEFAULT_RISK_PROFILE: RiskProfile = "BALANCED";
@@ -94,27 +106,40 @@ export function deriveEffectiveRiskProfile(input: RiskDerivationInput): RiskDeri
       return {
         effectiveRiskProfile: SCORE_TO_RISK[saferScore],
         riskProfileConflict: true,
+        conflictReason: `You said ${RISK_LABEL_TEXT[statedRiskLabel!]}, but your other answers imply a more ${RISK_LABEL_TEXT[SCORE_TO_RISK[saferScore]]} tolerance — Wavjor used the safer interpretation.`,
         confidence: "LOW",
       };
     }
     return {
       effectiveRiskProfile: SCORE_TO_RISK[statedScore],
       riskProfileConflict: false,
+      conflictReason: null,
       confidence: "HIGH",
     };
   }
 
   if (statedScore !== null) {
-    return { effectiveRiskProfile: SCORE_TO_RISK[statedScore], riskProfileConflict: false, confidence: "MEDIUM" };
+    return {
+      effectiveRiskProfile: SCORE_TO_RISK[statedScore],
+      riskProfileConflict: false,
+      conflictReason: null,
+      confidence: "MEDIUM",
+    };
   }
 
   if (behavioralScore !== null) {
     return {
       effectiveRiskProfile: SCORE_TO_RISK[round(behavioralScore)],
       riskProfileConflict: false,
+      conflictReason: null,
       confidence: "MEDIUM",
     };
   }
 
-  return { effectiveRiskProfile: DEFAULT_RISK_PROFILE, riskProfileConflict: false, confidence: "LOW" };
+  return {
+    effectiveRiskProfile: DEFAULT_RISK_PROFILE,
+    riskProfileConflict: false,
+    conflictReason: null,
+    confidence: "LOW",
+  };
 }

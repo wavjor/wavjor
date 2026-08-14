@@ -105,6 +105,8 @@ export type PersonalInvestmentProfile = {
   /** Derived + persisted into the pre-existing `risk_profile` column — see `risk.ts`. */
   effectiveRiskProfile: RiskProfile;
   riskProfileConflict: boolean;
+  /** Personalization V3 (9.3) — WHY, in plain language, when `riskProfileConflict` is true; `null` otherwise. */
+  riskProfileConflictReason: string | null;
 
   /** Pre-existing `investment_horizon` column, exposed here for the first time via real UI. */
   investmentHorizon: InvestmentHorizonPreference;

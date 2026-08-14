@@ -64,6 +64,7 @@ export const EMPTY_PERSONAL_INVESTMENT_PROFILE: PersonalInvestmentProfile = {
   portfolioDeclineTolerance: null,
   effectiveRiskProfile: DEFAULT_PERSONAL_RELEVANCE_PROFILE.riskProfile,
   riskProfileConflict: false,
+  riskProfileConflictReason: null,
   investmentHorizon: DEFAULT_PERSONAL_RELEVANCE_PROFILE.investmentHorizon,
   activityStyle: null,
   investableCapitalRange: null,
@@ -123,7 +124,7 @@ export function mapProfileRow(row: ProfileRow): PersonalInvestmentProfile {
     | PortfolioDeclineToleranceBand
     | null;
 
-  const { effectiveRiskProfile, riskProfileConflict, confidence: riskConfidence } = deriveEffectiveRiskProfile({
+  const { effectiveRiskProfile, riskProfileConflict, conflictReason: riskProfileConflictReason, confidence: riskConfidence } = deriveEffectiveRiskProfile({
     statedRiskLabel,
     behavioralRiskReaction,
     portfolioDeclineTolerance,
@@ -163,6 +164,7 @@ export function mapProfileRow(row: ProfileRow): PersonalInvestmentProfile {
     portfolioDeclineTolerance,
     effectiveRiskProfile,
     riskProfileConflict,
+    riskProfileConflictReason,
     investmentHorizon,
     activityStyle,
     investableCapitalRange: asEnum(row.investable_capital_range, CAPITAL_RANGES) as CapitalRange | null,

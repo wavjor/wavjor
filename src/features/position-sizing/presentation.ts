@@ -33,6 +33,7 @@ const REASON_TEXT: Record<string, string> = {
   "sizing:risk-fit-mismatch": "this doesn't fit your stated risk profile",
   "sizing:volatility-elevated": "this asset's volatility is elevated",
   "sizing:volatility-high": "this asset's volatility is unusually high",
+  "sizing:near-term-liquidity-need": "you said you may need this cash soon",
   "sizing:reduce-urgency-critical": "this needs prompt attention",
   "sizing:reduce-urgency-high": "this warrants a meaningful reduction",
   "sizing:reduce-urgency-medium": "this warrants a modest reduction",

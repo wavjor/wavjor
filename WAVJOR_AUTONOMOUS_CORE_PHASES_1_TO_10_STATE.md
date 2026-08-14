@@ -3,7 +3,7 @@
 _Last updated: 2026-08-14T20:50Z_
 
 ## CURRENT_PHASE
-Phase 8 complete. Starting Phase 9 (Personalization V3).
+Phase 9 complete. Starting Phase 10 (Holdings/Watchlist/Search).
 
 ## STATUS SUMMARY
 
@@ -14,8 +14,9 @@ Phase 8 complete. Starting Phase 9 (Personalization V3).
 | 5 — Full Portfolio Protection | **DEPLOYED** | 77c74e8 |
 | 6 — Activity + Decision History | **DEPLOYED** | 26c9b72, 6e5fb88 |
 | 7 — Position Sizing V1 | **DEPLOYED** | c87ea86 |
-| 8 — Portfolio Intelligence | **DEPLOYED** (pending push — see below) | (local, about to push) |
-| 9–10 | Not started | — |
+| 8 — Portfolio Intelligence | **DEPLOYED** | 7f11d3f |
+| 9 — Personalization V3 | **DEPLOYED** (pending push — see below) | (local, about to push) |
+| 10 | Not started | — |
 
 ## PHASE 1 — Risk-fit cleanup
 
@@ -71,9 +72,18 @@ Report: `PORTFOLIO_INTELLIGENCE_V1_REPORT.md`. Summary:
 - Confirmed existing `diversificationIndex` was already weight-based (HHI), not count-based — no rebuild needed.
 - Tests: +30. Gates: typecheck/lint(0 new errors)/test(3342/3342)/build all passed.
 
+## PHASE 9 — Personalization V3 (about to commit/push)
+
+Report: `PERSONALIZATION_V3_REPORT.md`. Summary:
+- Audit found most of this phase already existed under "Personal Investment Profile V2": normalized contract (`normalize.ts`), completeness/confidence (`completeness.ts`), conflict detection (`risk.ts`), decision readiness, capital context separation — all pre-existing and confirmed correct.
+- Two real gaps closed: (1) `riskProfileConflict` boolean now has a `conflictReason` explaining WHY in plain language; (2) `concentrationTolerance`/`liquidityConstraint` were collected but Position Sizing (Phase 7) either duplicated their logic with a hardcoded number or ignored them entirely — now wired to reuse the exact same personalized concentration ceiling the core Human Action policy already computes, plus a liquidity-aware sizing downgrade.
+- New `diagnostics.ts` bundles RAW/NORMALIZED/CONFLICTS/COMPLETENESS/DECISION_READINESS into one inspectable view (9.9).
+- Tests: +8. Gates: typecheck/lint(0 new errors)/test(3348/3348)/build all passed.
+- Open gap: `assetPreferences` still has no downstream consumer (would extend Opportunities' scope, already closed this run).
+
 ## NEXT_TASK
-1. Push Phase 8 commit, verify `LOCAL_HEAD == ORIGIN_HEAD`.
-2. Begin Phase 9 — Personalization V3: profile explainability/normalization, completeness vs confidence, conflict detection, decision readiness, user-vs-asset unknown separation, capital context, tests, deploy.
+1. Push Phase 9 commit, verify `LOCAL_HEAD == ORIGIN_HEAD`.
+2. Begin Phase 10 — Holdings/Watchlist/Search: audit add/edit/remove/cost-basis, watchlist, search, watch↔holding transitions, symbol identity, RLS, tests, deploy. Then cross-phase integration scenarios + final report.
 
 ## PRODUCT_DECISIONS_REQUIRED (carried across phases)
 - Phase 2: what should `MARKET_WIDE` actually mean/contain, given Discovery Bridge structurally can't feed it. Three options documented in the Phase 2 report; none chosen.

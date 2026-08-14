@@ -3,6 +3,8 @@ import type { DeployableCapitalContext } from "@/features/deployable-capital/typ
 import type { RiskAlignment } from "@/features/personal-relevance/types";
 import type { SetupQualityBand } from "@/features/decision-guidance/types";
 import type { IntelligenceSignal } from "@/features/intelligence-engine/types";
+import type { DecisionUserProfile } from "@/features/investment-profile/types";
+import { derivePolicyThresholds } from "@/features/human-action-engine/policy-thresholds";
 import type { SizingInput } from "@/features/position-sizing/types";
 
 /**
@@ -28,6 +30,8 @@ export function buildSizingInputFromSnapshot(params: {
   riskAlignment: RiskAlignment;
   setupQualityBand: SetupQualityBand | null;
   evaluatorSignals: IntelligenceSignal[];
+  /** Personalization V3 (9.7) — same `DecisionUserProfile` the Human Action policy layer already reads; `null` degrades to the same least-committal defaults `derivePolicyThresholds()` itself uses. */
+  decisionProfile: DecisionUserProfile | null;
 }): SizingInput {
   const { snapshot, deployableCapitalContext, evaluatorSignals } = params;
   const symbol = snapshot.symbol.toUpperCase();
@@ -68,5 +72,7 @@ export function buildSizingInputFromSnapshot(params: {
     urgency: snapshot.urgency,
     isConcentrationActive,
     volatilityBand,
+    concentrationCeilingPercent: derivePolicyThresholds(params.decisionProfile).concentrationCeilingPercent,
+    liquidityConstraint: params.decisionProfile?.liquidityConstraint ?? null,
   };
 }

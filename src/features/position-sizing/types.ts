@@ -3,6 +3,7 @@ import type { RiskAlignment } from "@/features/personal-relevance/types";
 import type { SetupQualityBand } from "@/features/decision-guidance/types";
 import type { DeployableCapitalStatus } from "@/features/deployable-capital/types";
 import type { VolatilityBand } from "@/features/intelligence-engine/evaluators/historical-volatility";
+import type { LiquidityNeed } from "@/features/investment-profile/types";
 
 /**
  * Position Sizing V1 — deterministic, qualitative sizing GUIDANCE, never an
@@ -32,6 +33,17 @@ export type SizingInput = {
   isConcentrationActive: boolean;
   /** Read from the existing `historical-volatility` evaluator signal — `null` when no volatility signal exists for this symbol (never invented). */
   volatilityBand: VolatilityBand | null;
+  /**
+   * Personalization V3 (9.7) — the SAME personalized ceiling
+   * `human-action-engine/policy-thresholds.ts`'s `derivePolicyThresholds()`
+   * already computes from `DecisionUserProfile.concentrationTolerance` for
+   * the core policy layer, reused here rather than a second hardcoded
+   * number, so "already too concentrated" means the same weight% everywhere
+   * in this app.
+   */
+  concentrationCeilingPercent: number;
+  /** Personalization V3 (9.7) — `DecisionUserProfile.liquidityConstraint`, previously collected but never read by any production logic; `null` when unstated (never assumed). */
+  liquidityConstraint: LiquidityNeed | null;
 };
 
 export type SizingGuidance =
