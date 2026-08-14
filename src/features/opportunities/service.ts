@@ -6,6 +6,7 @@ import { isEvidentiaryProvenance } from "@/features/research-engine/types";
 import { queryDiscoveryFeed } from "@/features/discovery-feed/query";
 import type { DiscoveryFeedFilter, DiscoveryFeedQuery } from "@/features/discovery-feed/types";
 import { buildRadarIntelligencePresentation } from "@/features/background-intelligence/radar-intelligence-presentation";
+import type { HumanActionWiringContext } from "@/features/human-action-engine/context-loader";
 import {
   SCOPE_RELEVANCE_CLASSES,
   type OpportunitiesFeedResult,
@@ -119,6 +120,21 @@ function toFilter(scope: OpportunityScope, extra: DiscoveryFeedFilter): Discover
   return { ...extra, relevanceClass: SCOPE_RELEVANCE_CLASSES[scope] };
 }
 
+/** Action-First UX V1 — same wiring pattern as `background-intelligence/service.ts`'s own helper; see that file's doc comment on why `assetExcluded` is conservatively `false` here. */
+function humanActionContextFor(record: RadarSituationRecord, context: HumanActionWiringContext | undefined) {
+  if (!context) return undefined;
+  const symbol = record.primarySymbol;
+  const base = symbol ? context.positionsBySymbol.get(symbol) : undefined;
+  const position = base
+    ? { ...base, portfolioWeightPercent: record.personalRelevance?.portfolioWeightPercent ?? base.portfolioWeightPercent }
+    : null;
+  return {
+    now: new Date().toISOString(),
+    personal: { decisionProfile: context.decisionProfile, hasDeployableCapital: context.hasDeployableCapital, assetExcluded: false },
+    position,
+  };
+}
+
 export type OpportunitiesQuery = {
   scope?: OpportunityScope;
   sort?: OpportunitySort;
@@ -131,6 +147,7 @@ export async function getOpportunitiesFeedForUser(
   userId: string,
   query: OpportunitiesQuery = {},
   repositories?: { radarRepository: RadarRepository },
+  humanActionContext?: HumanActionWiringContext,
 ): Promise<OpportunitiesFeedResult> {
   try {
     const radarRepository = repositories?.radarRepository ?? (await getRadarRepository());
@@ -147,7 +164,7 @@ export async function getOpportunitiesFeedForUser(
           globalScore: featuredRecord.decisionGuidance?.setupQuality.score ?? null,
           personalRank: null,
           personalScore: featuredRecord.decisionGuidance?.actionConfidence.score ?? null,
-          presentation: buildRadarIntelligencePresentation(featuredRecord),
+          presentation: buildRadarIntelligencePresentation(featuredRecord, humanActionContextFor(featuredRecord, humanActionContext)),
           tier: classifyPresentationTier(featuredRecord),
         }
       : null;
@@ -175,7 +192,7 @@ export async function getOpportunitiesFeedForUser(
 
     const items: OpportunityItem[] = page.items.map((entry) => ({
       ...entry,
-      presentation: buildRadarIntelligencePresentation(entry.situation),
+      presentation: buildRadarIntelligencePresentation(entry.situation, humanActionContextFor(entry.situation, humanActionContext)),
       tier: classifyPresentationTier(entry.situation),
     }));
 

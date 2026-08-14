@@ -4,6 +4,7 @@ import { Badge } from "@/components/ui/badge";
 import { cn } from "@/lib/utils";
 import type { OpportunityItem } from "@/features/opportunities/types";
 import type { PersonalRelevancePresentation } from "@/features/background-intelligence/radar-intelligence-presentation";
+import { HUMAN_ACTION_TONE_TEXT_CLASS } from "@/components/dashboard/human-action-tone";
 
 /**
  * Opportunities Quality/UX V1 — a compact "why it's outside your holdings"
@@ -91,6 +92,21 @@ export function OpportunityCard({
         )}
       </div>
 
+      {presentation.humanAction && (
+        <div className="flex flex-col gap-1">
+          <p
+            className={cn(
+              "font-heading leading-tight font-bold",
+              compact ? "text-base" : "text-lg",
+              HUMAN_ACTION_TONE_TEXT_CLASS[presentation.humanAction.tone],
+            )}
+          >
+            {presentation.humanAction.label}
+          </p>
+          <p className="text-foreground/85 text-sm leading-relaxed">{presentation.humanAction.reason}</p>
+        </div>
+      )}
+
       <div className="flex flex-1 flex-col gap-2">
         <p
           className={cn(
@@ -119,48 +135,64 @@ export function OpportunityCard({
         )}
       </div>
 
-      {presentation.decisionGuidance && (
-        <div className="flex flex-col gap-0.5">
-          {!compact && (
-            <span className="text-muted-foreground/70 text-[10px] font-semibold tracking-[0.14em] uppercase">
-              Wavjor suggests
-            </span>
+      {presentation.humanAction ? (
+        <div className="flex flex-col gap-1">
+          {presentation.humanAction.watchNext.length > 0 && (
+            <p className="text-muted-foreground/70 text-xs">
+              Watching:{" "}
+              {compact ? presentation.humanAction.watchNext[0] : presentation.humanAction.watchNext.join(" · ")}
+            </p>
           )}
-          <span className="text-intelligence text-sm font-semibold">
-            {presentation.decisionGuidance.label}
-          </span>
+          <p className="text-muted-foreground text-xs">
+            {presentation.humanAction.confidenceLabel} · {presentation.humanAction.confidencePercent}%
+          </p>
         </div>
-      )}
-
-      {(presentation.setupQuality || presentation.actionConfidence) && (
-        <div className="flex items-center gap-4 text-xs">
-          {presentation.setupQuality && (
+      ) : (
+        <>
+          {presentation.decisionGuidance && (
             <div className="flex flex-col gap-0.5">
-              <span className="text-muted-foreground/70 text-[10px] tracking-wide uppercase">
-                Setup Quality
-              </span>
-              <span className="text-foreground font-semibold">
-                {presentation.setupQuality.score}/100
+              {!compact && (
+                <span className="text-muted-foreground/70 text-[10px] font-semibold tracking-[0.14em] uppercase">
+                  Wavjor suggests
+                </span>
+              )}
+              <span className="text-intelligence text-sm font-semibold">
+                {presentation.decisionGuidance.label}
               </span>
             </div>
           )}
-          {presentation.actionConfidence && (
-            <div className="flex flex-col gap-0.5">
-              <span className="text-muted-foreground/70 text-[10px] tracking-wide uppercase">
-                Action Confidence
-              </span>
-              <span className="text-foreground font-semibold">
-                {presentation.actionConfidence.score}/100
-              </span>
+
+          {(presentation.setupQuality || presentation.actionConfidence) && (
+            <div className="flex items-center gap-4 text-xs">
+              {presentation.setupQuality && (
+                <div className="flex flex-col gap-0.5">
+                  <span className="text-muted-foreground/70 text-[10px] tracking-wide uppercase">
+                    Setup Quality
+                  </span>
+                  <span className="text-foreground font-semibold">
+                    {presentation.setupQuality.score}/100
+                  </span>
+                </div>
+              )}
+              {presentation.actionConfidence && (
+                <div className="flex flex-col gap-0.5">
+                  <span className="text-muted-foreground/70 text-[10px] tracking-wide uppercase">
+                    Action Confidence
+                  </span>
+                  <span className="text-foreground font-semibold">
+                    {presentation.actionConfidence.score}/100
+                  </span>
+                </div>
+              )}
             </div>
           )}
-        </div>
-      )}
 
-      {presentation.watchNext.length > 0 && (
-        <p className="text-muted-foreground/70 text-xs">
-          Watching: {compact ? presentation.watchNext[0] : presentation.watchNext.join(" · ")}
-        </p>
+          {presentation.watchNext.length > 0 && (
+            <p className="text-muted-foreground/70 text-xs">
+              Watching: {compact ? presentation.watchNext[0] : presentation.watchNext.join(" · ")}
+            </p>
+          )}
+        </>
       )}
 
       <div className="mt-1 flex flex-wrap items-center gap-x-4 gap-y-1">

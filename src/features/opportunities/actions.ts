@@ -8,6 +8,20 @@ import {
   type OpportunitiesQuery,
 } from "@/features/opportunities/service";
 import type { OpportunitiesFeedResult } from "@/features/opportunities/types";
+import { loadHumanActionWiringContext, type HumanActionWiringContext } from "@/features/human-action-engine/context-loader";
+
+/** Action-First UX V1 — isolated from `getOpportunitiesFeedForUser`'s own try/catch so a Human Action wiring failure degrades individual cards to technical guidance only, never the whole feed to `UNAVAILABLE` (Phase 38). */
+async function loadHumanActionContextSafely(
+  userId: string,
+  supabase: Parameters<typeof loadHumanActionWiringContext>[1],
+): Promise<HumanActionWiringContext | undefined> {
+  try {
+    return await loadHumanActionWiringContext(userId, supabase);
+  } catch (error) {
+    console.error("[opportunities/actions] Human Action context load failed — falling back to technical guidance only", error);
+    return undefined;
+  }
+}
 
 /**
  * The one entry point into the Opportunities feed. `userId` is always
@@ -35,5 +49,6 @@ export async function getOpportunitiesFeedAction(
   });
   if (!eligible) return { status: "NOT_ELIGIBLE" };
 
-  return getOpportunitiesFeedForUser(user!.id, query);
+  const humanActionContext = await loadHumanActionContextSafely(user!.id, supabase);
+  return getOpportunitiesFeedForUser(user!.id, query, undefined, humanActionContext);
 }
