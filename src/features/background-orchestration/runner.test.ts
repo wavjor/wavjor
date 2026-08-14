@@ -4,10 +4,14 @@ import {
   type OrchestrationStageExecutors,
 } from "@/features/background-orchestration/runner";
 import { createInMemoryOrchestrationRepository } from "@/features/background-orchestration/in-memory-repository";
-import { buildIdempotencyKey } from "@/features/background-orchestration/idempotency";
+import {
+  buildIdempotencyKey,
+  snapshotScopeKey,
+} from "@/features/background-orchestration/idempotency";
 import {
   buildGlobalMarketScanJob,
   buildOutcomeEvaluationJob,
+  buildPeriodicUserEvaluationJob,
 } from "@/features/background-orchestration/scheduler-policy";
 import {
   buildEntry,
@@ -279,6 +283,86 @@ describe("orchestration runner", () => {
       "PERSIST_RESULTS:RAN",
     ]);
     expect(run?.stageResults[1].reasonCode).toBe("skip:shared-change-pre-established");
+  });
+
+  it("a PERIODIC heartbeat tick is a REAL check, not a bootstrap bypass — it runs cheap watch honestly and only skips heavy stages when the change class doesn't warrant them, still SUCCEEDED (Always-On Fix V1)", async () => {
+    const repository = createInMemoryOrchestrationRepository();
+    const job = buildPeriodicUserEvaluationJob({
+      userId: "user-1",
+      symbols: ["AAPL"],
+      evaluatedAt: ORCH_FIXTURE_NOW,
+    });
+    if (!job) throw new Error("test: failed to build periodic job");
+    await repository.enqueueJob(job);
+
+    let pipelineCalls = 0;
+    const { run } = await executeOrchestrationJob({
+      jobId: job.jobId,
+      repository,
+      // No prior snapshot exists in the repository, so cheap watch honestly
+      // classifies this as BASELINE — which, unlike BOOTSTRAP, does NOT
+      // bypass the heavy-stage gate (stage-plan.ts's `heavyWarranted`).
+      executors: executors({
+        runUserPipeline: async () => {
+          pipelineCalls += 1;
+          return { ok: true, stageCounts: {}, reusedUpstreamResult: false };
+        },
+      }),
+      workerId: "w1",
+      now: ORCH_FIXTURE_NOW,
+    });
+
+    expect(pipelineCalls).toBe(0); // heavy pipeline never fabricated/forced to run
+    expect(run?.status).toBe("SUCCEEDED"); // still a genuine success — this IS what advances the heartbeat
+    expect(run?.stageResults.map((entry) => `${entry.stage}:${entry.status}`)).toEqual([
+      "ACQUIRE_CONTEXT:RAN",
+      "CHEAP_WATCH:RAN", // real check — never skipped like a fanout job's pre-established change
+      "INTELLIGENCE_FUSION:SKIPPED",
+      "SIGNAL_EVALUATION:SKIPPED",
+      "RADAR_EVALUATION:SKIPPED",
+      "PERSIST_RESULTS:SKIPPED",
+    ]);
+  });
+
+  it("a PERIODIC tick still runs the heavy pipeline when cheap watch finds a genuinely meaningful change", async () => {
+    const repository = createInMemoryOrchestrationRepository();
+    // Seed a prior snapshot so this run compares against it (not BASELINE).
+    await repository.saveSnapshot({
+      scopeKey: snapshotScopeKey("user", "user-1", ["AAPL"]),
+      entries: [buildEntry({ symbol: "AAPL", price: 100, changePercent: 0 })],
+      capturedAt: "2026-08-10T11:00:00.000Z",
+    });
+    const job = buildPeriodicUserEvaluationJob({
+      userId: "user-1",
+      symbols: ["AAPL"],
+      evaluatedAt: ORCH_FIXTURE_NOW,
+    });
+    if (!job) throw new Error("test: failed to build periodic job");
+    await repository.enqueueJob(job);
+
+    let pipelineCalls = 0;
+    const { run } = await executeOrchestrationJob({
+      jobId: job.jobId,
+      repository,
+      executors: executors({
+        acquireContext: async () => ({
+          ok: true,
+          entries: [buildEntry({ symbol: "AAPL", price: 130, changePercent: 30 })], // large jump vs. 100 baseline
+          activeState: null,
+          providerStageCalled: true,
+          reusedUpstreamResult: false,
+        }),
+        runUserPipeline: async () => {
+          pipelineCalls += 1;
+          return { ok: true, stageCounts: {}, reusedUpstreamResult: false };
+        },
+      }),
+      workerId: "w1",
+      now: ORCH_FIXTURE_NOW,
+    });
+
+    expect(pipelineCalls).toBe(1);
+    expect(run?.status).toBe("SUCCEEDED");
   });
 
   it("performs no network call with pure executors (no provider, no LLM, no Research)", async () => {

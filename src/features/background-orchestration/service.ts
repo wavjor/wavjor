@@ -16,7 +16,11 @@ import {
   resolveGlobalScannerFlagForProduction,
   resolveOutcomeEvaluationSituationsForProduction,
   getOutcomeEvaluationRepositoryForProduction,
+  resolveEligibleUsersForPeriodicEvaluationForProduction,
+  listRecentlySucceededUserIdsForProduction,
 } from "@/features/background-orchestration/persistence";
+import { PERIODIC_USER_EVALUATION_BUCKET_MINUTES } from "@/features/background-orchestration/idempotency";
+import type { EligibleUsersPage } from "@/features/background-orchestration/eligible-users";
 import type { BootstrapSymbolResolution } from "@/features/background-orchestration/user-context";
 import { isValidUserId } from "@/features/personal-intelligence/sessionless";
 import { computePriority } from "@/features/background-orchestration/priority";
@@ -31,6 +35,7 @@ import {
 import {
   buildSharedCheapWatchJob,
   buildUserBootstrapJob,
+  buildPeriodicUserEvaluationJob,
   buildGlobalMarketScanJob,
   buildOutcomeEvaluationJob,
   selectDueJobs,
@@ -334,6 +339,133 @@ export async function scheduleUserBootstrapEvaluation(params: {
     console.error("[background-orchestration/service] bootstrap scheduling failed", error);
     return { jobId: job.jobId, scheduled: false, reason: "repository-unavailable" };
   }
+}
+
+/**
+ * Compact, non-sensitive operational summary — counts only, never userIds
+ * (Phase 21/27: this is the shape a caller may safely log or expose to an
+ * admin surface, never to a per-user client response).
+ */
+export type SchedulePeriodicUserEvaluationResult = {
+  eligibleUsers: number;
+  skippedRecent: number;
+  enqueued: number;
+  failed: number;
+};
+
+/**
+ * Always-On Fix V1 — the durable evaluation heartbeat's scheduling entry
+ * point. THIRD trigger path alongside CHANGE_DRIVEN fanout and BOOTSTRAP,
+ * wired into `trigger.ts` next to the other three `schedule*` calls.
+ *
+ * Chosen cadence: 10 minutes (`PERIODIC_USER_EVALUATION_BUCKET_MINUTES`,
+ * `idempotency.ts`) — inside the product's stated 5-10 minute target range,
+ * chosen over a flat 5 minutes because: (a) the Always-On audit found only
+ * a handful of active production users today, so even 10 minutes is a
+ * material improvement over the current change-only model's observed
+ * up-to-9-hour gaps; (b) `ACQUIRE_CONTEXT` reuses `getQuotes()`'s shared
+ * cache, and the existing Next Data Cache revalidate window is itself
+ * 10-minute-scale (`FMP_REVALIDATE_SECONDS`), so 5-minute polling would
+ * mostly re-read the same cached quotes rather than buying real freshness;
+ * (c) event-triggered evaluation (`SHARED_CHEAP_WATCH` fanout, ~15-minute
+ * cadence) remains the fast path for anything actually urgent — periodic is
+ * the safety-net heartbeat, not the primary detection mechanism.
+ *
+ * Recency skip (Phase 3): before enqueueing, users who ALREADY have a
+ * `SUCCEEDED USER_EVALUATION` (any trigger reason — change-driven,
+ * bootstrap, or a prior periodic tick) within the last half-cadence window
+ * are skipped — a change-driven fanout that just evaluated a user moments
+ * ago makes an immediate periodic tick for that same user pure waste, not
+ * a correctness requirement. Skipping never fabricates a success: it
+ * simply declines to enqueue a REDUNDANT real check, distinct from
+ * `SKIPPED_BECAUSE_RECENT` never being reported as `SUCCESSFUL_EVALUATION`
+ * (this function's own return shape keeps `skippedRecent` and `enqueued`
+ * as separate counts, never conflated).
+ *
+ * Bounded fan-out (Phase 5): one page of eligible users per tick
+ * (`PERIODIC_EVALUATION_BATCH_LIMIT`, `eligible-users.ts`) — never an
+ * unbounded loop. A single eligible user's symbol-resolution or enqueue
+ * failure is caught and counted in `failed`, never blocking the rest of
+ * the batch (same "one user's failure never blocks others" discipline as
+ * `fanOutSharedChange`).
+ */
+export async function schedulePeriodicUserEvaluation(params: {
+  evaluatedAt?: string;
+  repository?: OrchestrationRepository;
+  /** Injectable for tests; defaults to the service-role eligible-user resolution. */
+  resolveEligibleUsers?: (params: {
+    cursor?: string | null;
+    limit?: number;
+  }) => Promise<EligibleUsersPage>;
+  /** Injectable for tests; defaults to the service-role recency check. */
+  resolveRecentlySucceeded?: (userIds: string[], sinceIso: string) => Promise<Set<string>>;
+  /** Injectable for tests; defaults to the service-role symbol resolution (same resolver bootstrap uses). */
+  resolveSymbols?: (userId: string) => Promise<{ ok: boolean; symbols?: string[] }>;
+}): Promise<SchedulePeriodicUserEvaluationResult> {
+  const evaluatedAt = params.evaluatedAt ?? new Date().toISOString();
+  const resolveEligibleUsers =
+    params.resolveEligibleUsers ?? resolveEligibleUsersForPeriodicEvaluationForProduction;
+  const resolveRecentlySucceeded =
+    params.resolveRecentlySucceeded ?? listRecentlySucceededUserIdsForProduction;
+  const resolveSymbols = params.resolveSymbols ?? resolveBootstrapSymbolsForUser;
+
+  let page: EligibleUsersPage;
+  try {
+    page = await resolveEligibleUsers({});
+  } catch (error) {
+    console.error("[background-orchestration/service] periodic eligibility resolution failed", error);
+    return { eligibleUsers: 0, skippedRecent: 0, enqueued: 0, failed: 0 };
+  }
+  if (page.userIds.length === 0) {
+    return { eligibleUsers: 0, skippedRecent: 0, enqueued: 0, failed: 0 };
+  }
+
+  const halfCadenceMs = (PERIODIC_USER_EVALUATION_BUCKET_MINUTES / 2) * 60 * 1000;
+  const sinceIso = new Date(Date.parse(evaluatedAt) - halfCadenceMs).toISOString();
+  let recentlySucceeded: Set<string>;
+  try {
+    recentlySucceeded = await resolveRecentlySucceeded(page.userIds, sinceIso);
+  } catch (error) {
+    console.error("[background-orchestration/service] periodic recency check failed — proceeding without skipping", error);
+    recentlySucceeded = new Set();
+  }
+
+  let enqueued = 0;
+  let failed = 0;
+  try {
+    const repository = params.repository ?? (await getOrchestrationRepository());
+    for (const userId of page.userIds) {
+      if (recentlySucceeded.has(userId)) continue;
+      try {
+        const resolution = await resolveSymbols(userId);
+        if (!resolution.ok) continue; // user-not-found/invalid — same honest skip bootstrap uses, not a failure to count
+        const job = buildPeriodicUserEvaluationJob({
+          userId,
+          symbols: resolution.symbols ?? [],
+          evaluatedAt,
+        });
+        if (!job) continue;
+        const { enqueued: didEnqueue } = await repository.enqueueJob(job);
+        if (didEnqueue) enqueued += 1;
+      } catch (error) {
+        failed += 1;
+        console.error(
+          "[background-orchestration/service] periodic scheduling failed for one user — continuing with the rest of the batch",
+          error,
+        );
+      }
+    }
+  } catch (error) {
+    console.error("[background-orchestration/service] periodic scheduling repository unavailable", error);
+    return { eligibleUsers: page.userIds.length, skippedRecent: recentlySucceeded.size, enqueued, failed };
+  }
+
+  return {
+    eligibleUsers: page.userIds.length,
+    skippedRecent: recentlySucceeded.size,
+    enqueued,
+    failed,
+  };
 }
 
 /**

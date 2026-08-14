@@ -93,6 +93,37 @@ export function buildSharedChangeKey(
   return `chg:${outcome.scopeKey}:${changeFingerprint(outcome)}:b${bucket}`;
 }
 
+/**
+ * Always-On Fix V1 — the periodic USER_EVALUATION heartbeat's own bucket
+ * size, deliberately NOT `JOB_BUCKET_MINUTES.USER_EVALUATION` (60 minutes,
+ * used only by the BOOTSTRAP dedup path above). 10 minutes matches the
+ * chosen production cadence (see `service.ts`'s `schedulePeriodicUserEvaluation`
+ * doc comment for the cost/scale reasoning) — kept as its own named
+ * constant, not folded into `JOB_BUCKET_MINUTES`, because that map is keyed
+ * by job TYPE and both the bootstrap and periodic paths share the
+ * `USER_EVALUATION` type but need different dedup granularity.
+ */
+export const PERIODIC_USER_EVALUATION_BUCKET_MINUTES = 10;
+
+/**
+ * Deterministic identity for a periodic USER_EVALUATION tick — one per
+ * (user, 10-minute bucket), collapsing duplicate cron ticks within the same
+ * window exactly like every other job builder in this module. Distinct
+ * literal shape (`:periodic:b<bucket>`) from both the bootstrap key
+ * (`buildIdempotencyKey`'s symbols-hash + 60-min bucket) and the
+ * change-driven fanout key (`:fp<fingerprint>` suffix) — no collision is
+ * possible between the three USER_EVALUATION identity families. `null` only
+ * when the clock cannot honestly mint an identity (fail closed).
+ */
+export function buildPeriodicUserEvaluationJobId(
+  userId: string,
+  evaluatedAt: string,
+): string | null {
+  const bucket = timeBucket(evaluatedAt, PERIODIC_USER_EVALUATION_BUCKET_MINUTES);
+  if (bucket === null) return null;
+  return `job:USER_EVALUATION:user:${userId}:periodic:b${bucket}`;
+}
+
 export function buildIdempotencyKey(params: {
   jobType: OrchestrationJobType;
   scopeKind: OrchestrationScopeKind;

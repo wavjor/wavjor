@@ -1,5 +1,6 @@
 import {
   buildIdempotencyKey,
+  buildPeriodicUserEvaluationJobId,
   normalizeSymbols,
 } from "@/features/background-orchestration/idempotency";
 import type {
@@ -9,6 +10,23 @@ import type {
 
 /** Below URGENT (90) and MEANINGFUL (60) change-driven work, above routine scans — a new/changed user context should be prepared promptly without outranking live market urgency. */
 export const USER_BOOTSTRAP_PRIORITY = 50;
+
+/**
+ * Always-On Fix V1 — the periodic heartbeat's scheduling priority.
+ * Deliberately the LOWEST of every user-context-aware priority (below
+ * bootstrap's 50, below the shared watch/global scan's 40-50, above only
+ * the daily Outcome Evaluation sweep's 10): a routine "prove you're still
+ * checking" tick must never outrank a real market event, a user's own
+ * mutation, or even the exploratory global scanner for the bounded per-tick
+ * job slot (`MAX_JOBS_PER_ORCHESTRATION_TRIGGER`). Any genuine change still
+ * reaches at least `BASE_PRIORITY.MINOR_CHANGE` (20) once cheap watch
+ * classifies it — periodic's flat 15 sits strictly between `NO_CHANGE`(10)
+ * and `MINOR_CHANGE`(20), so it only wins a tie-break against
+ * `NO_CHANGE`/`OUTCOME_EVALUATION`(10)-priority work, which is exactly the
+ * intent: routine heartbeat ticks fill otherwise-idle capacity, never
+ * displace real work.
+ */
+export const PERIODIC_USER_EVALUATION_PRIORITY = 15;
 
 /**
  * Scheduler policy — pure "what is due, in what order?" decisions. The
@@ -88,6 +106,50 @@ export function buildUserBootstrapJob(params: {
     // watch runs honestly and simply no longer gates the heavy stages.
     sharedChangeKey: null,
     triggerReason: "BOOTSTRAP",
+    dueAt: params.evaluatedAt,
+    status: "PENDING",
+    attemptCount: 0,
+    leaseOwner: null,
+    leaseExpiresAt: null,
+    createdAt: params.evaluatedAt,
+    updatedAt: params.evaluatedAt,
+  };
+}
+
+/**
+ * Always-On Fix V1 — builds a PERIODIC `USER_EVALUATION` job: the durable
+ * evaluation heartbeat. Reuses the exact same `USER_EVALUATION` stage plan
+ * as every other trigger reason — `triggerReason: "PERIODIC"` is NOT
+ * `"BOOTSTRAP"`, so `runner.ts`'s `bootstrap` flag stays `false` and cheap
+ * watch genuinely gates the heavy stages (`planStages`), exactly like the
+ * historical default (`CHANGE_DRIVEN`) semantics. This is deliberate: a
+ * periodic tick must be a REAL check, never a fabricated "all clear" — if
+ * nothing changed, the heavy pipeline is honestly skipped and the job still
+ * completes `SUCCEEDED` (see `runner.ts:388-397`), which is exactly what
+ * advances the heartbeat (`heartbeat.ts`) without moving any
+ * material-change timestamp. `symbols` should be the user's real tracked
+ * symbols (same resolver as bootstrap, `resolveBootstrapSymbolsForUser`) —
+ * empty is valid for a user with nothing tracked yet.
+ */
+export function buildPeriodicUserEvaluationJob(params: {
+  userId: string;
+  symbols: string[];
+  evaluatedAt: string;
+  priority?: number;
+}): OrchestrationJob | null {
+  const jobId = buildPeriodicUserEvaluationJobId(params.userId, params.evaluatedAt);
+  if (!jobId) return null;
+  return {
+    jobId,
+    idempotencyKey: jobId,
+    jobType: "USER_EVALUATION",
+    scopeKind: "user",
+    userId: params.userId,
+    symbols: normalizeSymbols(params.symbols),
+    priority: params.priority ?? PERIODIC_USER_EVALUATION_PRIORITY,
+    reasonCodes: ["schedule:user-periodic-heartbeat"],
+    sharedChangeKey: null,
+    triggerReason: "PERIODIC",
     dueAt: params.evaluatedAt,
     status: "PENDING",
     attemptCount: 0,

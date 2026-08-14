@@ -6,8 +6,10 @@ import {
   scheduleSharedCheapWatchFromTrackedUniverse,
   scheduleGlobalMarketScan,
   scheduleOutcomeEvaluation,
+  schedulePeriodicUserEvaluation,
   type ScheduleSharedCheapWatchFromUniverseResult,
   type ScheduleSharedCheapWatchResult,
+  type SchedulePeriodicUserEvaluationResult,
 } from "@/features/background-orchestration/service";
 import type { OrchestrationRepository } from "@/features/background-orchestration/in-memory-repository";
 import type { OrchestrationStageExecutors } from "@/features/background-orchestration/runner";
@@ -112,6 +114,11 @@ export async function runOrchestrationTrigger(
       evaluatedAt?: string;
       repository?: OrchestrationRepository;
     }) => Promise<ScheduleSharedCheapWatchResult>;
+    /** Injectable for tests; defaults to the real periodic user-evaluation heartbeat scheduling call (Always-On Fix V1). */
+    schedulePeriodicUserEval?: (params: {
+      evaluatedAt?: string;
+      repository?: OrchestrationRepository;
+    }) => Promise<SchedulePeriodicUserEvaluationResult>;
   } = {},
 ): Promise<OrchestrationTriggerSummary> {
   const now = params.now ?? new Date().toISOString();
@@ -154,6 +161,20 @@ export async function runOrchestrationTrigger(
     await scheduleOutcomeEval({ evaluatedAt: now, repository: params.repository });
   } catch (error) {
     console.error("[background-orchestration/trigger] outcome evaluation scheduling failed", error);
+  }
+
+  // Always-On Fix V1 — ensure the periodic user-evaluation heartbeat is
+  // queued for every eligible user not-recently-evaluated. Own 10-minute
+  // idempotency bucket per user (`PERIODIC_USER_EVALUATION_BUCKET_MINUTES`),
+  // structurally independent from the other three paths — a scheduling
+  // failure here likewise never blocks already-due work from running this
+  // tick.
+  try {
+    const schedulePeriodicUserEval =
+      params.schedulePeriodicUserEval ?? schedulePeriodicUserEvaluation;
+    await schedulePeriodicUserEval({ evaluatedAt: now, repository: params.repository });
+  } catch (error) {
+    console.error("[background-orchestration/trigger] periodic user evaluation scheduling failed", error);
   }
 
   const result = await runDueOrchestration({

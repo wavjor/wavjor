@@ -1,8 +1,10 @@
 import { describe, expect, it } from "vitest";
 import {
   buildIdempotencyKey,
+  buildPeriodicUserEvaluationJobId,
   buildSharedChangeKey,
   changeFingerprint,
+  PERIODIC_USER_EVALUATION_BUCKET_MINUTES,
   snapshotScopeKey,
   timeBucket,
 } from "@/features/background-orchestration/idempotency";
@@ -100,5 +102,45 @@ describe("idempotency", () => {
     expect(snapshotScopeKey("user", "user-1", ["AAPL"])).not.toBe(
       snapshotScopeKey("shared", null, ["AAPL"]),
     );
+  });
+});
+
+describe("buildPeriodicUserEvaluationJobId (Always-On Fix V1)", () => {
+  it("is a 10-minute bucket, distinct from the 60-minute bootstrap bucket", () => {
+    expect(PERIODIC_USER_EVALUATION_BUCKET_MINUTES).toBe(10);
+  });
+
+  it("two ticks within the same 10-minute window collapse to the same id", () => {
+    const a = buildPeriodicUserEvaluationJobId("user-1", "2026-08-10T12:00:00.000Z");
+    const b = buildPeriodicUserEvaluationJobId("user-1", "2026-08-10T12:09:59.000Z");
+    expect(a).toBe(b);
+  });
+
+  it("crossing a 10-minute boundary mints a new id", () => {
+    const a = buildPeriodicUserEvaluationJobId("user-1", "2026-08-10T12:00:00.000Z");
+    const b = buildPeriodicUserEvaluationJobId("user-1", ORCH_FIXTURE_NEXT_BUCKET);
+    expect(a).not.toBe(b);
+  });
+
+  it("never collides with a bootstrap or change-driven USER_EVALUATION id for the same user/bucket", () => {
+    const periodic = buildPeriodicUserEvaluationJobId("user-1", ORCH_FIXTURE_NOW);
+    const bootstrap = buildIdempotencyKey({
+      jobType: "USER_EVALUATION",
+      scopeKind: "user",
+      userId: "user-1",
+      symbols: [],
+      evaluatedAt: ORCH_FIXTURE_NOW,
+    });
+    expect(periodic).not.toBe(bootstrap);
+  });
+
+  it("different users in the same bucket never collide", () => {
+    const a = buildPeriodicUserEvaluationJobId("user-1", ORCH_FIXTURE_NOW);
+    const b = buildPeriodicUserEvaluationJobId("user-2", ORCH_FIXTURE_NOW);
+    expect(a).not.toBe(b);
+  });
+
+  it("fails closed on unparseable time — no key, no job", () => {
+    expect(buildPeriodicUserEvaluationJobId("user-1", "not-a-date")).toBeNull();
   });
 });

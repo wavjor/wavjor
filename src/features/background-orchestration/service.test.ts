@@ -26,6 +26,15 @@ vi.mock("@/features/background-orchestration/persistence", () => ({
   getOutcomeEvaluationRepositoryForProduction: vi.fn(async () => {
     throw new Error("real outcome-evaluation persistence must not be reached from tests");
   }),
+  resolveEligibleUsersForPeriodicEvaluationForProduction: vi.fn(async () => {
+    throw new Error("real eligible-user resolution must not be reached from tests");
+  }),
+  listRecentlySucceededUserIdsForProduction: vi.fn(async () => {
+    throw new Error("real recency check must not be reached from tests");
+  }),
+  resolveBootstrapSymbolsForUser: vi.fn(async () => {
+    throw new Error("real symbol resolution must not be reached from tests");
+  }),
 }));
 vi.mock("@/lib/market-data", () => ({
   getQuotes: vi.fn(async (symbols: string[]) => {
@@ -60,6 +69,7 @@ import {
   scheduleSharedCheapWatchFromTrackedUniverse,
   scheduleGlobalMarketScan,
   scheduleOutcomeEvaluation,
+  schedulePeriodicUserEvaluation,
 } from "@/features/background-orchestration/service";
 import { createInMemoryOrchestrationRepository } from "@/features/background-orchestration/in-memory-repository";
 import { createInMemoryAffinityProvider } from "@/features/background-orchestration/fanout";
@@ -514,5 +524,106 @@ describe("createProductionExecutors — runOutcomeEvaluation", () => {
     const result = await executors.runOutcomeEvaluation({} as never);
     expect(result.ok).toBe(true);
     if (result.ok) expect(result.counts.persisted).toBe(0);
+  });
+});
+
+describe("schedulePeriodicUserEvaluation (Always-On Fix V1)", () => {
+  it("enqueues a periodic job for every eligible user with no recent success", async () => {
+    const repository = createInMemoryOrchestrationRepository();
+    const result = await schedulePeriodicUserEvaluation({
+      evaluatedAt: ORCH_FIXTURE_NOW,
+      repository,
+      resolveEligibleUsers: async () => ({ userIds: ["user-1", "user-2"], nextCursor: "user-2" }),
+      resolveRecentlySucceeded: async () => new Set(),
+      resolveSymbols: async () => ({ ok: true, symbols: ["AAPL"] }),
+    });
+    expect(result).toEqual({ eligibleUsers: 2, skippedRecent: 0, enqueued: 2, failed: 0 });
+  });
+
+  it("skips users with a very recent successful evaluation — never double-counted as enqueued", async () => {
+    const repository = createInMemoryOrchestrationRepository();
+    const result = await schedulePeriodicUserEvaluation({
+      evaluatedAt: ORCH_FIXTURE_NOW,
+      repository,
+      resolveEligibleUsers: async () => ({
+        userIds: ["user-1", "user-2", "user-3"],
+        nextCursor: "user-3",
+      }),
+      resolveRecentlySucceeded: async () => new Set(["user-2"]),
+      resolveSymbols: async () => ({ ok: true, symbols: [] }),
+    });
+    expect(result).toEqual({ eligibleUsers: 3, skippedRecent: 1, enqueued: 2, failed: 0 });
+  });
+
+  it("no eligible users — returns all-zero without calling recency/symbol resolution at all", async () => {
+    const resolveRecentlySucceeded = vi.fn();
+    const resolveSymbols = vi.fn();
+    const result = await schedulePeriodicUserEvaluation({
+      evaluatedAt: ORCH_FIXTURE_NOW,
+      resolveEligibleUsers: async () => ({ userIds: [], nextCursor: null }),
+      resolveRecentlySucceeded,
+      resolveSymbols,
+    });
+    expect(result).toEqual({ eligibleUsers: 0, skippedRecent: 0, enqueued: 0, failed: 0 });
+    expect(resolveRecentlySucceeded).not.toHaveBeenCalled();
+    expect(resolveSymbols).not.toHaveBeenCalled();
+  });
+
+  it("a user-not-found/invalid symbol resolution is skipped honestly, never counted as a failure", async () => {
+    const repository = createInMemoryOrchestrationRepository();
+    const result = await schedulePeriodicUserEvaluation({
+      evaluatedAt: ORCH_FIXTURE_NOW,
+      repository,
+      resolveEligibleUsers: async () => ({ userIds: ["deleted-user"], nextCursor: "deleted-user" }),
+      resolveRecentlySucceeded: async () => new Set(),
+      resolveSymbols: async () => ({ ok: false }),
+    });
+    expect(result).toEqual({ eligibleUsers: 1, skippedRecent: 0, enqueued: 0, failed: 0 });
+  });
+
+  it("one user's resolution failure never blocks the rest of the batch", async () => {
+    const repository = createInMemoryOrchestrationRepository();
+    const result = await schedulePeriodicUserEvaluation({
+      evaluatedAt: ORCH_FIXTURE_NOW,
+      repository,
+      resolveEligibleUsers: async () => ({
+        userIds: ["user-1", "user-2"],
+        nextCursor: "user-2",
+      }),
+      resolveRecentlySucceeded: async () => new Set(),
+      resolveSymbols: async (userId: string) => {
+        if (userId === "user-1") throw new Error("directory outage for this one user");
+        return { ok: true, symbols: [] };
+      },
+    });
+    expect(result).toEqual({ eligibleUsers: 2, skippedRecent: 0, enqueued: 1, failed: 1 });
+  });
+
+  it("repeated calls in the same 10-minute bucket collapse via idempotency — never a duplicate job for the same user", async () => {
+    const repository = createInMemoryOrchestrationRepository();
+    const params = {
+      evaluatedAt: ORCH_FIXTURE_NOW,
+      repository,
+      resolveEligibleUsers: async () => ({ userIds: ["user-1"], nextCursor: "user-1" }),
+      resolveRecentlySucceeded: async () => new Set<string>(),
+      resolveSymbols: async () => ({ ok: true, symbols: ["AAPL"] }),
+    };
+    const first = await schedulePeriodicUserEvaluation(params);
+    const second = await schedulePeriodicUserEvaluation(params);
+    expect(first.enqueued).toBe(1);
+    expect(second.enqueued).toBe(0); // same idempotency key — upsert with ignoreDuplicates
+  });
+
+  it("a repository failure degrades to an honest zero-enqueued result rather than throwing", async () => {
+    const result = await schedulePeriodicUserEvaluation({
+      evaluatedAt: ORCH_FIXTURE_NOW,
+      resolveEligibleUsers: async () => ({ userIds: ["user-1"], nextCursor: "user-1" }),
+      resolveRecentlySucceeded: async () => new Set(),
+      resolveSymbols: async () => ({ ok: true, symbols: [] }),
+      // No `repository` injected — falls through to the mocked
+      // `getOrchestrationRepository`, which throws in this test file's setup.
+    });
+    expect(result.enqueued).toBe(0);
+    expect(result.eligibleUsers).toBe(1);
   });
 });

@@ -61,10 +61,19 @@ export type OrchestrationJobType =
  *   is BYPASSED. Bootstrap never fabricates a market change: cheap watch
  *   still runs honestly (establishing a baseline snapshot), it just no
  *   longer gates the heavy stages.
+ * - `PERIODIC` (Always-On Fix V1): the durable evaluation heartbeat —
+ *   scheduled on a fixed cadence regardless of whether anything changed,
+ *   so production can truthfully prove "Wavjor checked" even when nothing
+ *   is newsworthy. Deliberately behaves EXACTLY like `CHANGE_DRIVEN` for
+ *   gating purposes (real cheap watch runs, heavy stages only proceed if
+ *   `isHeavyWorkWarranted` — see `stage-plan.ts`): a periodic tick is a
+ *   REAL check, never a fabricated "all clear." Its only purpose is
+ *   observability (`reasonCodes`/`triggerReason` on the run record) — it
+ *   changes WHY a job was scheduled, never HOW it's evaluated.
  * Absent (`undefined`, pre-existing rows/jobs) behaves exactly like
  * `CHANGE_DRIVEN` — the historical gating semantics.
  */
-export type UserEvaluationTriggerReason = "CHANGE_DRIVEN" | "BOOTSTRAP";
+export type UserEvaluationTriggerReason = "CHANGE_DRIVEN" | "BOOTSTRAP" | "PERIODIC";
 
 export type OrchestrationScopeKind = "shared" | "user";
 

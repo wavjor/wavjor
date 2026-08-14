@@ -14,6 +14,7 @@ vi.mock("@/features/background-orchestration/service", () => ({
   scheduleSharedCheapWatchFromTrackedUniverse: vi.fn(),
   scheduleGlobalMarketScan: vi.fn(),
   scheduleOutcomeEvaluation: vi.fn(),
+  schedulePeriodicUserEvaluation: vi.fn(),
 }));
 
 import { serverEnv } from "@/lib/env.server";
@@ -22,6 +23,7 @@ import {
   scheduleSharedCheapWatchFromTrackedUniverse,
   scheduleGlobalMarketScan,
   scheduleOutcomeEvaluation,
+  schedulePeriodicUserEvaluation,
 } from "@/features/background-orchestration/service";
 import {
   extractOrchestrationSecret,
@@ -37,6 +39,7 @@ const mockedRunDueOrchestration = vi.mocked(runDueOrchestration);
 const mockedScheduleSharedWatch = vi.mocked(scheduleSharedCheapWatchFromTrackedUniverse);
 const mockedScheduleGlobalScan = vi.mocked(scheduleGlobalMarketScan);
 const mockedScheduleOutcomeEval = vi.mocked(scheduleOutcomeEvaluation);
+const mockedSchedulePeriodicUserEval = vi.mocked(schedulePeriodicUserEvaluation);
 
 beforeEach(() => {
   serverEnv.ORCHESTRATION_INTERNAL_SECRET = "correct-internal-secret";
@@ -65,6 +68,13 @@ beforeEach(() => {
     jobId: null,
     enqueued: false,
     reason: "invalid-schedule-input",
+  });
+  mockedSchedulePeriodicUserEval.mockReset();
+  mockedSchedulePeriodicUserEval.mockResolvedValue({
+    eligibleUsers: 0,
+    skippedRecent: 0,
+    enqueued: 0,
+    failed: 0,
   });
 });
 
@@ -236,6 +246,37 @@ describe("runOrchestrationTrigger — Shared Cheap Watch activation", () => {
 
   it("an outcome-evaluation scheduling failure never blocks processing of already-due work", async () => {
     mockedScheduleOutcomeEval.mockRejectedValue(new Error("outcome scheduling exploded"));
+    mockedRunDueOrchestration.mockResolvedValue({
+      evaluatedAt: "2026-08-10T12:00:00.000Z",
+      dueJobs: 1,
+      results: [{ claimed: true, run: { status: "SUCCEEDED" } as never }],
+      warnings: [],
+    });
+
+    const summary = await runOrchestrationTrigger();
+
+    expect(summary).toEqual({ processed: 1, succeeded: 1, failed: 0, deferred: 0 });
+    expect(mockedRunDueOrchestration).toHaveBeenCalled();
+  });
+
+  it("also asks for periodic user-evaluation heartbeat scheduling, independently of the other three paths (Always-On Fix V1)", async () => {
+    mockedSchedulePeriodicUserEval.mockResolvedValue({
+      eligibleUsers: 3,
+      skippedRecent: 1,
+      enqueued: 2,
+      failed: 0,
+    });
+
+    await runOrchestrationTrigger({ now: "2026-08-10T12:00:00.000Z" });
+
+    expect(mockedSchedulePeriodicUserEval).toHaveBeenCalledWith({
+      evaluatedAt: "2026-08-10T12:00:00.000Z",
+      repository: undefined,
+    });
+  });
+
+  it("a periodic user-evaluation scheduling failure never blocks processing of already-due work", async () => {
+    mockedSchedulePeriodicUserEval.mockRejectedValue(new Error("periodic scheduling exploded"));
     mockedRunDueOrchestration.mockResolvedValue({
       evaluatedAt: "2026-08-10T12:00:00.000Z",
       dueJobs: 1,

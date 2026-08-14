@@ -21,6 +21,14 @@ import {
   type BootstrapSymbolResolution,
 } from "@/features/background-orchestration/user-context";
 import { resolveSharedWatchUniverse } from "@/features/background-orchestration/shared-watch-universe";
+import {
+  listEligibleUserIdsForPeriodicEvaluation,
+  type EligibleUsersPage,
+} from "@/features/background-orchestration/eligible-users";
+import {
+  getLastSuccessfulUserEvaluationAt,
+  listRecentlySucceededUserIds,
+} from "@/features/background-orchestration/heartbeat";
 import { createSupabaseMarketScannerRepository } from "@/features/market-scanner/repository";
 import type { GlobalCandidateState } from "@/features/market-scanner/types";
 import { loadPersonalRelevanceProfileForUser } from "@/features/personal-relevance/profile-service";
@@ -243,6 +251,31 @@ export async function resolveBootstrapSymbolsForUser(
 export async function resolveSharedWatchUniverseForProduction(): Promise<string[]> {
   const adminClient = createAdminClient();
   return resolveSharedWatchUniverse(adminClient);
+}
+
+/** Always-On Fix V1 — periodic scheduling's bounded, cursor-paginated eligible-user resolution. Service-role, same rationale as every other read in this file (no request-bound RLS client exists in a background worker). */
+export async function resolveEligibleUsersForPeriodicEvaluationForProduction(
+  params: { cursor?: string | null; limit?: number } = {},
+): Promise<EligibleUsersPage> {
+  const adminClient = createAdminClient();
+  return listEligibleUserIdsForPeriodicEvaluation(adminClient, params);
+}
+
+/** Always-On Fix V1 — production wrapper for the periodic scheduler's recency-skip check (Phase 3). Service-role, same rationale as every other read in this file. */
+export async function listRecentlySucceededUserIdsForProduction(
+  userIds: string[],
+  sinceIso: string,
+): Promise<Set<string>> {
+  const adminClient = createAdminClient();
+  return listRecentlySucceededUserIds(userIds, sinceIso, adminClient);
+}
+
+/** Always-On Fix V1 — production wrapper for the per-user evaluation heartbeat read (Dashboard-facing, via `features/always-on-status`). Service-role, same rationale as every other read in this file — the caller is responsible for scoping this to the SESSION user's own id before exposing anything derived from it to the client (Phase 27). */
+export async function getLastSuccessfulUserEvaluationAtForProduction(
+  userId: string,
+): Promise<string | null> {
+  const adminClient = createAdminClient();
+  return getLastSuccessfulUserEvaluationAt(userId, adminClient);
 }
 
 /** The daily `OUTCOME_EVALUATION` job's cross-user situation source — service-role, see `outcome-evaluation-source.ts`. */
