@@ -3,7 +3,7 @@
 _Last updated: 2026-08-14T20:50Z_
 
 ## CURRENT_PHASE
-Phase 7 complete. Starting Phase 8 (Portfolio Intelligence).
+Phase 8 complete. Starting Phase 9 (Personalization V3).
 
 ## STATUS SUMMARY
 
@@ -13,8 +13,9 @@ Phase 7 complete. Starting Phase 8 (Portfolio Intelligence).
 | 2 — Opportunities V2 | **DEPLOYED** | c8186d4 |
 | 5 — Full Portfolio Protection | **DEPLOYED** | 77c74e8 |
 | 6 — Activity + Decision History | **DEPLOYED** | 26c9b72, 6e5fb88 |
-| 7 — Position Sizing V1 | **DEPLOYED** (pending push — see below) | (local, about to push) |
-| 8–10 | Not started | — |
+| 7 — Position Sizing V1 | **DEPLOYED** | c87ea86 |
+| 8 — Portfolio Intelligence | **DEPLOYED** (pending push — see below) | (local, about to push) |
+| 9–10 | Not started | — |
 
 ## PHASE 1 — Risk-fit cleanup
 
@@ -63,9 +64,16 @@ Report: `POSITION_SIZING_V1_REPORT.md`. Summary:
 - Deliberately NOT wired to a new server action: assembling sizing input needs `IntelligenceSignal[]`, and CLAUDE.md's own rule is "only ever one Intelligence Engine/Brain run per request" — a standalone action would need a second run. `context.ts`'s composer is meant for a caller that already has one Intelligence Engine context in hand (future UI wiring, minimal-only, left to the design phase).
 - Tests: +43. Gates: typecheck/lint(0 new errors)/test(3319/3319)/build all passed.
 
+## PHASE 8 — Portfolio Intelligence (about to commit/push)
+
+Report: `PORTFOLIO_INTELLIGENCE_V1_REPORT.md`. Summary:
+- New `src/features/portfolio-intelligence/` — real pairwise correlation engine (`correlation.ts`, reuses fact-builder's already-fetched historical prices, zero new provider calls, 60-observation floor mirroring the volatility evaluator's own default), hidden-overlap detection, asset-class exposure (real), sector exposure honestly `UNKNOWN` (no real metadata exists — not fabricated), a portfolio risk band (never a fake VaR), position contribution (concentration + risk, transparent), and the missing third opportunity-fit dimension (PORTFOLIO_FIT, distinct from existing OBJECTIVE_QUALITY/PERSONAL_RISK_FIT).
+- Confirmed existing `diversificationIndex` was already weight-based (HHI), not count-based — no rebuild needed.
+- Tests: +30. Gates: typecheck/lint(0 new errors)/test(3342/3342)/build all passed.
+
 ## NEXT_TASK
-1. Push Phase 7 commit, verify `LOCAL_HEAD == ORIGIN_HEAD`.
-2. Begin Phase 8 — Portfolio Intelligence: concentration/diversification/correlation engine, hidden overlap, sector exposure, portfolio risk model, position contribution, opportunity-portfolio fit, tests, deploy.
+1. Push Phase 8 commit, verify `LOCAL_HEAD == ORIGIN_HEAD`.
+2. Begin Phase 9 — Personalization V3: profile explainability/normalization, completeness vs confidence, conflict detection, decision readiness, user-vs-asset unknown separation, capital context, tests, deploy.
 
 ## PRODUCT_DECISIONS_REQUIRED (carried across phases)
 - Phase 2: what should `MARKET_WIDE` actually mean/contain, given Discovery Bridge structurally can't feed it. Three options documented in the Phase 2 report; none chosen.
