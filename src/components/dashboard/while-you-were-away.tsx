@@ -60,7 +60,7 @@ function MonitoringProof({ monitoringStatus }: { monitoringStatus: BackgroundMon
     <div className="border-border/40 flex flex-col gap-2 border-t pt-4 text-xs">
       <div className="text-muted-foreground flex flex-wrap items-center gap-x-3 gap-y-1">
         {monitoringStatus.lastCheckedAt && (
-          <span>Last checked {formatRelativeTime(monitoringStatus.lastCheckedAt)}</span>
+          <span>Last meaningful change {formatRelativeTime(monitoringStatus.lastCheckedAt)}</span>
         )}
         {monitoringStatus.monitoredAssetCount > 0 && (
           <span>

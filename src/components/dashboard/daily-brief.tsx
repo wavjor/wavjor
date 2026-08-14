@@ -3,7 +3,7 @@
 import { useState } from "react";
 import Link from "next/link";
 import { ArrowRight } from "lucide-react";
-import { cn, formatRelativeTime } from "@/lib/utils";
+import { cn } from "@/lib/utils";
 import { RadarIntelligenceDrawer } from "@/components/dashboard/radar-intelligence-drawer";
 import type { DailyBrief as DailyBriefData } from "@/components/dashboard/daily-brief-types";
 import type { RadarIntelligencePresentation } from "@/features/background-intelligence/radar-intelligence-presentation";
@@ -48,11 +48,6 @@ export function DailyBrief({ brief, presentations = {}, className }: DailyBriefP
         <p className="text-foreground/85 text-[13px] font-bold tracking-[0.12em] uppercase">
           Today&apos;s Brief
         </p>
-        {brief.generatedAt && (
-          <span className="text-muted-foreground text-[11px] font-medium">
-            Updated {formatRelativeTime(brief.generatedAt)}
-          </span>
-        )}
       </div>
 
       <div className="border-border/50 bg-white/[0.02] flex flex-col gap-4 rounded-2xl border p-5">

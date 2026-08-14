@@ -2,7 +2,7 @@
 
 import { useMemo } from "react";
 import { Badge } from "@/components/ui/badge";
-import { cn, formatCurrency, formatPercent, formatRelativeTime } from "@/lib/utils";
+import { cn, formatCurrency, formatPercent } from "@/lib/utils";
 import { useLivePortfolio } from "@/hooks/use-live-portfolio";
 import {
   deriveRiskExplanation,
@@ -163,11 +163,6 @@ export function PortfolioCommand({
           <span className="text-muted-foreground text-xs">
             {monitoringStatus.monitoredAssetCount} asset
             {monitoringStatus.monitoredAssetCount === 1 ? "" : "s"} monitored
-          </span>
-        )}
-        {monitoringStatus.lastCheckedAt && (
-          <span className="text-muted-foreground text-xs">
-            Last checked {formatRelativeTime(monitoringStatus.lastCheckedAt)}
           </span>
         )}
       </div>

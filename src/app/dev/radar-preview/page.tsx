@@ -7,6 +7,12 @@ import { WavjorRadar } from "@/components/dashboard/wavjor-radar";
 import { buildRadarCandidates } from "@/components/dashboard/wavjor-radar-helpers";
 import { WhileYouWereAway } from "@/components/dashboard/while-you-were-away";
 import { WavjorWatching } from "@/components/dashboard/wavjor-watching";
+import { WavjorActivityIndicator } from "@/components/dashboard/wavjor-activity-indicator";
+import { deriveWavjorActivityStatus } from "@/features/always-on-status/activity-status";
+import {
+  buildMarketStatusCopy,
+  resolveMultiMarketSessionStatus,
+} from "@/features/always-on-status/market-session";
 import { OpportunitiesFeed } from "@/components/opportunities/opportunities-feed";
 import { OpportunityFilters } from "@/components/opportunities/opportunity-filters";
 import { OpportunityScopeTabs } from "@/components/opportunities/opportunity-scope-tabs";
@@ -88,6 +94,28 @@ export default function RadarPreviewPage() {
   if (process.env.NODE_ENV !== "development") {
     notFound();
   }
+
+  // Always-On Fix V1 — fixed fixture clock, never `new Date()`: every
+  // scenario below must render identically on every load, same discipline
+  // as `ORCH_FIXTURE_NOW` in the background-orchestration test fixtures.
+  const ALWAYS_ON_NOW = "2026-08-14T12:00:00.000Z";
+  const ALWAYS_ON_STATUS_SCENARIOS = [
+    { label: "A. ACTIVE", status: deriveWavjorActivityStatus({ lastCheckedAt: "2026-08-14T11:56:00.000Z", now: ALWAYS_ON_NOW }) },
+    { label: "B. DELAYED", status: deriveWavjorActivityStatus({ lastCheckedAt: "2026-08-14T11:33:00.000Z", now: ALWAYS_ON_NOW }) },
+    { label: "C. STALE", status: deriveWavjorActivityStatus({ lastCheckedAt: "2026-08-14T11:00:00.000Z", now: ALWAYS_ON_NOW }) },
+    { label: "D. UNAVAILABLE", status: deriveWavjorActivityStatus({ lastCheckedAt: null, now: ALWAYS_ON_NOW }) },
+  ];
+  const usEquitiesClosedSessions = resolveMultiMarketSessionStatus(new Date("2026-08-14T23:00:00.000Z"));
+  const MARKET_STATUS_SCENARIOS = [
+    {
+      label: "US equities closed",
+      copy: buildMarketStatusCopy({ sessions: usEquitiesClosedSessions, hasTrackedAssets: true, cryptoOnly: false }),
+    },
+    {
+      label: "Crypto trading",
+      copy: buildMarketStatusCopy({ sessions: usEquitiesClosedSessions, hasTrackedAssets: true, cryptoOnly: true }),
+    },
+  ];
 
   const monitoringStatus: BackgroundMonitoringStatus = {
     status: "HEALTHY",
@@ -227,6 +255,37 @@ export default function RadarPreviewPage() {
         </p>
       </div>
 
+      <div className="flex flex-col gap-4">
+        <h1 className="text-foreground text-lg font-bold">
+          Always-On Status — per-scenario (Always-On Fix V1)
+        </h1>
+        <p className="text-muted-foreground max-w-2xl text-sm leading-relaxed">
+          Every case below is a pure function of a fixed fixture timestamp/clock — zero DB reads,
+          zero provider calls, same discipline as every other section on this page.
+        </p>
+        <div className="flex flex-col gap-3">
+          {ALWAYS_ON_STATUS_SCENARIOS.map((scenario) => (
+            <div key={scenario.label} className="flex items-center gap-3">
+              <span className="text-muted-foreground w-28 shrink-0 text-xs font-semibold tracking-[0.1em] uppercase">
+                {scenario.label}
+              </span>
+              <WavjorActivityIndicator status={scenario.status} />
+            </div>
+          ))}
+        </div>
+        <div className="flex flex-col gap-2">
+          <p className="text-muted-foreground text-xs font-semibold tracking-[0.1em] uppercase">
+            Multi-market session copy
+          </p>
+          {MARKET_STATUS_SCENARIOS.map((scenario) => (
+            <div key={scenario.label} className="flex items-center gap-3 text-sm">
+              <span className="text-muted-foreground w-40 shrink-0 text-xs">{scenario.label}</span>
+              <span className="text-foreground/85">{scenario.copy ?? "(omitted — no tracked assets)"}</span>
+            </div>
+          ))}
+        </div>
+      </div>
+
       <div className="flex flex-col gap-10">
         <h1 className="text-foreground text-lg font-bold">Today&apos;s Brief — per-scenario</h1>
         {dailyBriefSections.map(({ scenario, brief, presentations }) => (
@@ -315,11 +374,7 @@ export default function RadarPreviewPage() {
 
       <div className="flex flex-col gap-3">
         <h1 className="text-foreground text-lg font-bold">Wavjor Is Watching</h1>
-        <WavjorWatching
-          backgroundItems={watchingItems}
-          monitoringStatus={monitoringStatus}
-          presentations={watchingPresentations}
-        />
+        <WavjorWatching backgroundItems={watchingItems} presentations={watchingPresentations} />
       </div>
     </div>
   );

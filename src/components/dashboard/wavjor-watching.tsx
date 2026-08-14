@@ -3,17 +3,14 @@
 import Link from "next/link";
 import { ArrowRight } from "lucide-react";
 import { buttonVariants } from "@/components/ui/button";
-import { cn, formatRelativeTime } from "@/lib/utils";
+import { cn } from "@/lib/utils";
 import { useAlertsStore } from "@/stores/alerts-store";
 import {
   buildMonitoringRows,
   MAX_DISPLAYED_MONITORING_ROWS,
   type MonitoringRow,
 } from "@/components/dashboard/wavjor-watching-helpers";
-import type {
-  BackgroundIntelligenceItem,
-  BackgroundMonitoringStatus,
-} from "@/features/background-intelligence/types";
+import type { BackgroundIntelligenceItem } from "@/features/background-intelligence/types";
 import type { RadarIntelligencePresentation } from "@/features/background-intelligence/radar-intelligence-presentation";
 
 function MonitoringRowView({ row, index }: { row: MonitoringRow; index: number }) {
@@ -84,20 +81,19 @@ function MonitoringRowView({ row, index }: { row: MonitoringRow; index: number }
  * communicates that Wavjor is monitoring, never that something is
  * currently wrong, regardless of how many rules exist.
  *
- * `monitoringStatus` is the same object `page.tsx` already fetched once
- * for `PortfolioCommand`/`WhileYouWereAway` — reused here only for "last
- * background check," never the full coverage panel (that detail belongs to
- * While You Were Away alone).
+ * Always-On Fix V1: no longer takes/renders `monitoringStatus` — its old
+ * "last background check" line duplicated the same value three other
+ * sections already showed under different names (see
+ * `wavjor-activity-indicator.tsx`, the single global replacement near the
+ * Dashboard header).
  */
 export function WavjorWatching({
   className,
   backgroundItems = [],
-  monitoringStatus,
   presentations = {},
 }: {
   className?: string;
   backgroundItems?: BackgroundIntelligenceItem[];
-  monitoringStatus: BackgroundMonitoringStatus;
   presentations?: Record<string, RadarIntelligencePresentation>;
 }) {
   const rules = useAlertsStore((state) => state.rules);
@@ -139,15 +135,8 @@ export function WavjorWatching({
             ))}
           </div>
 
-          <div className="flex flex-wrap items-center justify-between gap-3 text-xs">
-            {monitoringStatus.lastCheckedAt ? (
-              <span className="text-muted-foreground">
-                Last background check {formatRelativeTime(monitoringStatus.lastCheckedAt)}
-              </span>
-            ) : (
-              <span />
-            )}
-            {hasMore && (
+          {hasMore && (
+            <div className="flex justify-end text-xs">
               <Link
                 href="/alerts"
                 className="text-intelligence inline-flex shrink-0 items-center gap-1 font-semibold"
@@ -155,8 +144,8 @@ export function WavjorWatching({
                 View all monitoring
                 <ArrowRight className="size-3 shrink-0" aria-hidden="true" />
               </Link>
-            )}
-          </div>
+            </div>
+          )}
         </>
       )}
     </section>

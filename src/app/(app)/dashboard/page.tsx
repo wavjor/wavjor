@@ -1,8 +1,12 @@
 import type { Metadata } from "next";
 import { DEV_PREVIEW_PROFILE } from "@/lib/dev-preview";
 import { resolveSession } from "@/lib/session";
-import { getMarketIndices, isUsMarketSessionOpen } from "@/lib/market-data";
+import { getMarketIndices } from "@/lib/market-data";
 import { buildEnvironmentSignals, strongestEnvironmentSignal } from "@/lib/environment-signals";
+import {
+  getServerMarketStatusForUser,
+  getServerWavjorActivityStatus,
+} from "@/features/always-on-status/service";
 import { DashboardAmbient } from "@/components/dashboard/dashboard-ambient";
 import { DashboardHeader } from "@/components/dashboard/dashboard-header";
 import { PortfolioCommand } from "@/components/dashboard/portfolio-command";
@@ -30,16 +34,27 @@ export const metadata: Metadata = { title: "Dashboard" };
 const REVEAL = "animate-in fade-in slide-in-from-bottom-1 duration-300";
 
 export default async function DashboardPage() {
-  const [displayName, instruments, , , backgroundIntelligence, intelligenceResult, investmentProfileBundle] =
-    await Promise.all([
-      getDisplayName(),
-      getMarketIndices(),
-      runAlertCheckForSession(),
-      runPersonalAlertCheckForSession(),
-      getBackgroundIntelligenceAction(),
-      getWavjorIntelligenceAction(),
-      getServerPersonalInvestmentProfileBundle(),
-    ]);
+  const [
+    displayName,
+    instruments,
+    ,
+    ,
+    backgroundIntelligence,
+    intelligenceResult,
+    investmentProfileBundle,
+    activityStatus,
+    marketStatus,
+  ] = await Promise.all([
+    getDisplayName(),
+    getMarketIndices(),
+    runAlertCheckForSession(),
+    runPersonalAlertCheckForSession(),
+    getBackgroundIntelligenceAction(),
+    getWavjorIntelligenceAction(),
+    getServerPersonalInvestmentProfileBundle(),
+    getServerWavjorActivityStatus(),
+    getServerMarketStatusForUser(),
+  ]);
 
   // The ONE Brain run this Dashboard load performs — "What Matters to You
   // Today" and "Wavjor Radar" both derive from this single
@@ -70,16 +85,28 @@ export default async function DashboardPage() {
   // Dashboard flow — instruments is fetched once, for this alone.
   const environmentSignals = buildEnvironmentSignals(instruments);
   const marketHighlight = strongestEnvironmentSignal(environmentSignals);
-  const marketsOpen = isUsMarketSessionOpen();
   const directionPhrase =
     !marketHighlight || marketHighlight.direction === "neutral"
       ? "holding steady with the market"
       : marketHighlight.direction === "up"
         ? "trending higher with the market"
         : "pulling back with the market";
-  const subtitle = marketsOpen
-    ? `Markets are open — your portfolio is ${directionPhrase} today.`
-    : "Markets are closed. Here's what changed while you were away.";
+  // Always-On Fix V1 — `marketStatus.copy` is the corrected, multi-market-
+  // aware status line (never a bare "Markets are closed" universal claim);
+  // `null` means there's no tracked-asset context to say anything useful
+  // yet, so the subtitle falls back to the portfolio-only sentence. Framing
+  // (trending-today vs. what-changed-while-away) still keys off whether the
+  // venue that copy leads with is currently open, matching the previous
+  // behavior for the common equities case while staying correct for a
+  // crypto-only user (whose relevant venue is always open).
+  const relevantVenueOpen = marketStatus.copy
+    ? (marketStatus.sessions.find((session) => marketStatus.copy?.startsWith(session.label))?.isOpen ?? true)
+    : true;
+  const subtitle = marketStatus.copy
+    ? relevantVenueOpen
+      ? `${marketStatus.copy} — your portfolio is ${directionPhrase} today.`
+      : `${marketStatus.copy}. Here's what changed while you were away.`
+    : `Your portfolio is ${directionPhrase} today.`;
 
   return (
     <div className="relative">
@@ -91,7 +118,7 @@ export default async function DashboardPage() {
             separate sections. */}
         <div className="flex flex-col gap-8">
           <div className={REVEAL}>
-            <DashboardHeader name={displayName} subtitle={subtitle} />
+            <DashboardHeader name={displayName} subtitle={subtitle} activityStatus={activityStatus} />
           </div>
 
           <div style={{ animationDelay: "100ms" }} className={REVEAL}>
@@ -129,7 +156,6 @@ export default async function DashboardPage() {
         <div style={{ animationDelay: "300ms" }} className={REVEAL}>
           <WavjorWatching
             backgroundItems={backgroundIntelligence.wavjorIsWatching}
-            monitoringStatus={backgroundIntelligence.monitoringStatus}
             presentations={backgroundIntelligence.radarPresentations}
           />
         </div>
