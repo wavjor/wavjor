@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildHumanActionPresentation } from "@/features/human-action-engine/presentation";
+import { buildConfidenceDisplay, buildHumanActionPresentation } from "@/features/human-action-engine/presentation";
 import { buildHumanActionDecision } from "@/features/human-action-engine/builder";
 import { buildHumanActionInput, buildThesisContext, buildThesisHealth } from "@/features/human-action-engine/test-fixtures";
 import { HUMAN_ACTIONS } from "@/features/human-action-engine/types";
@@ -78,5 +78,46 @@ describe("buildHumanActionPresentation", () => {
     );
     expect(decision.criticalOverrideApplied).toBe(true);
     expect(buildHumanActionPresentation(decision).isCriticalOverride).toBe(true);
+  });
+});
+
+describe("buildConfidenceDisplay — Production Decision Consistency Fix Phase 10/36", () => {
+  it("B. a critical-override strong action with 0% score shows 'Critical override', never a bare misleading '0%'", () => {
+    const display = buildConfidenceDisplay({
+      confidenceLabel: "Low confidence",
+      confidencePercent: 0,
+      isCriticalOverride: true,
+    });
+    expect(display.text).toBe("Critical override");
+    expect(display.text).not.toContain("0%");
+    expect(display.isCriticalOverride).toBe(true);
+  });
+
+  it("a non-critical-override 0% score shows 'Confidence unavailable', never a bare '0%'", () => {
+    const display = buildConfidenceDisplay({
+      confidenceLabel: "Low confidence",
+      confidencePercent: 0,
+      isCriticalOverride: false,
+    });
+    expect(display.text).toBe("Confidence unavailable");
+    expect(display.text).not.toContain("0%");
+  });
+
+  it("a normal positive score renders the real label and percent, unmodified", () => {
+    const display = buildConfidenceDisplay({
+      confidenceLabel: "Moderate confidence",
+      confidencePercent: 63,
+      isCriticalOverride: false,
+    });
+    expect(display.text).toBe("Moderate confidence · 63%");
+  });
+
+  it("never shows false precision — a critical override with a real positive score still shows the real number", () => {
+    const display = buildConfidenceDisplay({
+      confidenceLabel: "Low confidence",
+      confidencePercent: 36,
+      isCriticalOverride: true,
+    });
+    expect(display.text).toBe("Low confidence · 36%");
   });
 });

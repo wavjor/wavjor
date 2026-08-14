@@ -66,7 +66,11 @@ describe("getOpportunitiesFeedAction — rollout gating (Phase 34/35)", () => {
     // arg are now always passed; `humanActionContext` resolves to `undefined`
     // here since the mocked `{}` Supabase client can't service a real
     // profile/holdings query (caught by `loadHumanActionContextSafely`).
-    expect(mockedGetFeed).toHaveBeenCalledWith("user-1", { scope: "BROADER" }, undefined, undefined);
+    // Production Decision Consistency Fix Phase 25 — a 5th
+    // (`snapshotsBySymbol`) arg is now always passed too; it degrades to an
+    // empty Map here for the same reason (no real request-scoped Supabase
+    // client for `getDecisionTrackingRepository` to use).
+    expect(mockedGetFeed).toHaveBeenCalledWith("user-1", { scope: "BROADER" }, undefined, undefined, new Map());
   });
 
   it("dev-preview is treated as eligible (harmless — no real rollout row exists for it, and it never reaches production)", async () => {

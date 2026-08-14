@@ -76,6 +76,29 @@ describe("composeDashboardToday — qualification (Phase 4/11/12)", () => {
     const today = composeDashboardToday({ snapshots, recentTransitions: transitions });
     expect(today.displayState).toBe("calm");
   });
+
+  it("Production Decision Consistency Fix Phase 27/28 — a superseded transition (Hold->Sell->Hold) never shows a stale 'Changed from' badge", () => {
+    // Only the LATEST transition (Sell -> Hold) is in the lookback window
+    // here — `transition.to` (HOLD) DOES match the current snapshot action
+    // (HOLD), so the badge should read "Changed from Consider selling", not
+    // be suppressed. This is the CORRECT outcome for a real recovery.
+    const snapshots = [snapshot({ symbol: "TSLA", action: "HOLD", owned: true })];
+    const transitions = [transition({ symbol: "TSLA", from: "CONSIDER_SELLING", to: "HOLD", recovery: true })];
+    const today = composeDashboardToday({ snapshots, recentTransitions: transitions });
+    expect(today.items[0].changedFromLabel).toBe("Changed from Consider selling");
+  });
+
+  it("Production Decision Consistency Fix Phase 27/28 — a transition whose `to` no longer matches the current action is never shown as 'Changed from'", () => {
+    // Simulates a stale/out-of-sync transition record: the lookback window
+    // found a Hold -> Consider selling transition, but the CURRENT snapshot
+    // action is already something else (Consider reducing) — the transition
+    // no longer explains the current state and must be suppressed, not
+    // shown as a misleading "Changed from Hold" next to a different action.
+    const snapshots = [snapshot({ symbol: "TSLA", action: "CONSIDER_REDUCING", owned: true })];
+    const transitions = [transition({ symbol: "TSLA", from: "HOLD", to: "CONSIDER_SELLING" })];
+    const today = composeDashboardToday({ snapshots, recentTransitions: transitions });
+    expect(today.items[0].changedFromLabel).toBeNull();
+  });
 });
 
 describe("composeDashboardToday — priority ordering (Phase 8/9)", () => {

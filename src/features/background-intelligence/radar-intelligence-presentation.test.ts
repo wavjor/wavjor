@@ -11,6 +11,7 @@ import {
   buildCauseSnapshot,
 } from "@/features/thesis-lifecycle/test-fixtures";
 import type { CauseDriver } from "@/features/cause-attribution/types";
+import { buildDecisionSnapshotFixture } from "@/features/decision-tracking/test-fixtures";
 
 function driver(overrides: Partial<CauseDriver> = {}): CauseDriver {
   return {
@@ -384,6 +385,100 @@ describe("radar-intelligence-presentation — humanAction/thesisHealth (Action-F
   });
 });
 
+describe("radar-intelligence-presentation — canonical Human Action resolver (Production Decision Consistency Fix Phase 4/5)", () => {
+  const BASE_CONTEXT = {
+    now: "2026-08-14T12:00:00.000Z",
+    personal: { decisionProfile: null, hasDeployableCapital: null, assetExcluded: false },
+    position: null,
+  };
+
+  it("a fresh persisted DecisionSnapshot is preferred over recomputing from the record — this IS the fix for the same symbol showing different actions on different surfaces", () => {
+    const record = buildRadarSituationRecordFixture({
+      primarySymbol: "ONDS",
+      lastObservedAt: "2026-08-14T18:05:00.000Z",
+      // The record's own thesis/setup context is deliberately STRONG here —
+      // if the presentation recomputed from this record it would NOT reach
+      // CONSIDER_SELLING. Only the snapshot should determine the action.
+      thesis: buildThesisSnapshot({ state: "CONFIRMED" }),
+    });
+    const latestSnapshot = buildDecisionSnapshotFixture({
+      symbol: "ONDS",
+      action: "CONSIDER_SELLING",
+      thesisHealthState: "WEAK",
+      thesisHealthTrend: "STABLE",
+      observedAt: "2026-08-14T18:05:00.000Z",
+      owned: true,
+    });
+
+    const presentation = buildRadarIntelligencePresentation(record, { ...BASE_CONTEXT, latestSnapshot });
+
+    expect(presentation.humanAction?.action).toBe("CONSIDER_SELLING");
+    expect(presentation.humanActionSource).toBe("SNAPSHOT");
+    // Thesis health label must ALSO come from the snapshot — action and
+    // thesis-health context must share the same evaluation lineage (Phase 6),
+    // never "Strong/Stable" label paired with a Sell that was actually WEAK.
+    expect(presentation.thesisHealth?.label).toBe("Weak · Stable");
+  });
+
+  it("no snapshot for this symbol -> falls back to a live recompute, tagged FALLBACK_COMPUTED", () => {
+    const record = buildRadarSituationRecordFixture({
+      primarySymbol: "NVDA",
+      thesis: buildThesisSnapshot({ state: "CONFIRMED" }),
+    });
+    const presentation = buildRadarIntelligencePresentation(record, { ...BASE_CONTEXT, latestSnapshot: null });
+    expect(presentation.humanActionSource).toBe("FALLBACK_COMPUTED");
+    expect(presentation.humanAction).not.toBeNull();
+  });
+
+  it("a STALE snapshot (older than the record's own last observation) is never trusted — falls back to recompute instead", () => {
+    const record = buildRadarSituationRecordFixture({
+      primarySymbol: "AAPL",
+      lastObservedAt: "2026-08-14T18:05:00.000Z",
+      thesis: buildThesisSnapshot({ state: "CONFIRMED" }),
+    });
+    const staleSnapshot = buildDecisionSnapshotFixture({
+      symbol: "AAPL",
+      action: "CONSIDER_SELLING",
+      observedAt: "2026-08-10T00:00:00.000Z", // well before the record's own lastObservedAt
+    });
+
+    const presentation = buildRadarIntelligencePresentation(record, { ...BASE_CONTEXT, latestSnapshot: staleSnapshot });
+
+    expect(presentation.humanActionSource).toBe("FALLBACK_COMPUTED");
+  });
+
+  it("a snapshot's confidence/reason/urgency/watchNext all flow through verbatim — no field silently swapped for a recomputed one", () => {
+    const record = buildRadarSituationRecordFixture({
+      primarySymbol: "TSLA",
+      lastObservedAt: "2026-08-14T18:05:00.000Z",
+    });
+    const latestSnapshot = buildDecisionSnapshotFixture({
+      symbol: "TSLA",
+      action: "CONSIDER_SELLING",
+      humanActionConfidence: "LOW",
+      humanActionConfidenceScore: 36,
+      urgency: "HIGH",
+      reason: "Nothing has changed meaningfully since the last check, so this stays the same for now.",
+      watchNext: ["Whether thesis health stabilizes or keeps deteriorating"],
+      observedAt: "2026-08-14T18:05:00.000Z",
+    });
+
+    const presentation = buildRadarIntelligencePresentation(record, { ...BASE_CONTEXT, latestSnapshot });
+
+    expect(presentation.humanAction?.confidencePercent).toBe(36);
+    expect(presentation.humanAction?.urgency).toBe("HIGH");
+    expect(presentation.humanAction?.reason).toBe(latestSnapshot.reason);
+    expect(presentation.humanAction?.watchNext).toEqual(latestSnapshot.watchNext);
+  });
+
+  it("humanActionSource is null when no context is supplied at all (exact pre-existing behavior)", () => {
+    const record = buildRadarSituationRecordFixture({ primarySymbol: "AAPL" });
+    const presentation = buildRadarIntelligencePresentation(record);
+    expect(presentation.humanActionSource).toBeNull();
+    expect(presentation.humanAction).toBeNull();
+  });
+});
+
 describe("radar-intelligence-presentation — recentTransition (Position Protection & Decision Tracking V1)", () => {
   it("24. null when no recentTransitionContext is supplied — exact pre-existing behavior", () => {
     const record = buildRadarSituationRecordFixture({ primarySymbol: "AAPL" });
@@ -393,14 +488,14 @@ describe("radar-intelligence-presentation — recentTransition (Position Protect
   it("25. null when the symbol has no entry in recentTransitionsBySymbol", () => {
     const record = buildRadarSituationRecordFixture({ primarySymbol: "AAPL" });
     const presentation = buildRadarIntelligencePresentation(record, undefined, {
-      recentTransitionsBySymbol: new Map([["NVDA", { headline: "Decision changed", subheadline: "Hold → Consider reducing", explanation: "x", occurredAt: "2026-08-14T12:00:00.000Z", severity: "HIGH" }]]),
+      recentTransitionsBySymbol: new Map([["NVDA", { headline: "Decision changed", subheadline: "Hold → Consider reducing", explanation: "x", occurredAt: "2026-08-14T12:00:00.000Z", severity: "HIGH" as const, toAction: "CONSIDER_REDUCING" as const }]]),
     });
     expect(presentation.recentTransition).toBeNull();
   });
 
   it("26. populated by symbol lookup when present, never computed from the record itself", () => {
     const record = buildRadarSituationRecordFixture({ primarySymbol: "AAPL" });
-    const transition = { headline: "Decision changed", subheadline: "Hold → Consider reducing", explanation: "x", occurredAt: "2026-08-14T12:00:00.000Z", severity: "HIGH" as const };
+    const transition = { headline: "Decision changed", subheadline: "Hold → Consider reducing", explanation: "x", occurredAt: "2026-08-14T12:00:00.000Z", severity: "HIGH" as const, toAction: "CONSIDER_REDUCING" as const };
     const presentation = buildRadarIntelligencePresentation(record, undefined, {
       recentTransitionsBySymbol: new Map([["AAPL", transition]]),
     });
@@ -410,9 +505,66 @@ describe("radar-intelligence-presentation — recentTransition (Position Protect
   it("27. null for a record with no primarySymbol, regardless of context", () => {
     const record = buildRadarSituationRecordFixture({ primarySymbol: null });
     const presentation = buildRadarIntelligencePresentation(record, undefined, {
-      recentTransitionsBySymbol: new Map([["AAPL", { headline: "x", subheadline: "y", explanation: "z", occurredAt: "2026-08-14T12:00:00.000Z", severity: "LOW" }]]),
+      recentTransitionsBySymbol: new Map([["AAPL", { headline: "x", subheadline: "y", explanation: "z", occurredAt: "2026-08-14T12:00:00.000Z", severity: "LOW" as const, toAction: "HOLD" as const }]]),
     });
     expect(presentation.recentTransition).toBeNull();
+  });
+
+  it("Production Decision Consistency Fix Phase 27/28 — a SUPERSEDED transition (toAction no longer matches the canonical current action) is suppressed when humanAction context IS supplied", () => {
+    const record = buildRadarSituationRecordFixture({ primarySymbol: "TSLA", lastObservedAt: "2026-08-14T18:05:00.000Z" });
+    const latestSnapshot = buildDecisionSnapshotFixture({
+      symbol: "TSLA",
+      action: "HOLD", // current canonical action
+      observedAt: "2026-08-14T18:05:00.000Z",
+    });
+    const staleTransition = {
+      headline: "Decision changed",
+      subheadline: "Hold → Consider selling",
+      explanation: "x",
+      occurredAt: "2026-08-14T10:00:00.000Z",
+      severity: "CRITICAL" as const,
+      toAction: "CONSIDER_SELLING" as const, // superseded — current action is now HOLD
+    };
+    const presentation = buildRadarIntelligencePresentation(
+      record,
+      {
+        now: "2026-08-14T18:05:00.000Z",
+        personal: { decisionProfile: null, hasDeployableCapital: null, assetExcluded: false },
+        position: null,
+        latestSnapshot,
+      },
+      { recentTransitionsBySymbol: new Map([["TSLA", staleTransition]]) },
+    );
+    expect(presentation.humanAction?.action).toBe("HOLD");
+    expect(presentation.recentTransition).toBeNull();
+  });
+
+  it("a transition whose toAction MATCHES the canonical current action is shown", () => {
+    const record = buildRadarSituationRecordFixture({ primarySymbol: "TSLA", lastObservedAt: "2026-08-14T18:05:00.000Z" });
+    const latestSnapshot = buildDecisionSnapshotFixture({
+      symbol: "TSLA",
+      action: "CONSIDER_SELLING",
+      observedAt: "2026-08-14T18:05:00.000Z",
+    });
+    const currentTransition = {
+      headline: "Decision changed",
+      subheadline: "Hold → Consider selling",
+      explanation: "x",
+      occurredAt: "2026-08-14T18:00:00.000Z",
+      severity: "CRITICAL" as const,
+      toAction: "CONSIDER_SELLING" as const,
+    };
+    const presentation = buildRadarIntelligencePresentation(
+      record,
+      {
+        now: "2026-08-14T18:05:00.000Z",
+        personal: { decisionProfile: null, hasDeployableCapital: null, assetExcluded: false },
+        position: null,
+        latestSnapshot,
+      },
+      { recentTransitionsBySymbol: new Map([["TSLA", currentTransition]]) },
+    );
+    expect(presentation.recentTransition).toEqual(currentTransition);
   });
 });
 

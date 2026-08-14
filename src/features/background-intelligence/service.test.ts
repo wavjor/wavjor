@@ -16,6 +16,9 @@ import {
 } from "@/features/background-intelligence/test-fixtures";
 import type { SignalRepository } from "@/features/signal-engine/in-memory-repository";
 import type { RadarRepository } from "@/features/radar-engine/in-memory-repository";
+import { buildDecisionSnapshotFixture } from "@/features/decision-tracking/test-fixtures";
+import type { HumanActionWiringContext } from "@/features/human-action-engine/context-loader";
+import type { PositionContext } from "@/features/human-action-engine/types";
 
 const USER_A = "11111111-1111-4111-8111-111111111111";
 const USER_B = "22222222-2222-4222-8222-222222222222";
@@ -767,5 +770,59 @@ describe("acknowledgement end-to-end (via getBackgroundIntelligenceForUser + res
       radarRepository,
     });
     expect(afterChange.whileYouWereAway).toHaveLength(1);
+  });
+});
+
+describe("getBackgroundIntelligenceForUser — canonical Human Action resolver (Production Decision Consistency Fix Phase 4/18)", () => {
+  function position(overrides: Partial<PositionContext> = {}): PositionContext {
+    return {
+      quantity: 10,
+      averageCost: 100,
+      costBasisEstimated: false,
+      currentPrice: 106,
+      positionValue: 1060,
+      portfolioWeightPercent: 34.8,
+      unrealizedPLPercent: 2.3,
+      unrealizedPLAbsolute: 24,
+      holdingAgeDays: 90,
+      ...overrides,
+    };
+  }
+
+  function humanActionContext(overrides: Partial<HumanActionWiringContext> = {}): HumanActionWiringContext {
+    return {
+      decisionProfile: null,
+      positionsBySymbol: new Map(),
+      hasDeployableCapital: null,
+      deployableCapitalContext: null,
+      ...overrides,
+    };
+  }
+
+  it("Fixture C — the Radar card / While You Were Away presentation for an owned CONSIDER_SELLING position matches the persisted snapshot, not a fresh strong-looking recompute", async () => {
+    const ondsRecord = buildRadarSituationRecordFixture({
+      radarSituationId: "radar:asset_move:asset:ONDS:movement:5D",
+      primarySymbol: "ONDS",
+      relevance: { tier: "OWNED", personalImpact: 90, reasons: ["fixture"] },
+      lastObservedAt: "2026-08-14T18:05:00.000Z",
+    });
+    const { radarRepository } = await seedRepos({ situations: [ondsRecord] });
+    const context = humanActionContext({ positionsBySymbol: new Map([["ONDS", position()]]) });
+    const snapshotsBySymbol = new Map([
+      ["ONDS", buildDecisionSnapshotFixture({ symbol: "ONDS", action: "CONSIDER_SELLING", owned: true, observedAt: "2026-08-14T18:05:00.000Z" })],
+    ]);
+
+    const result = await getBackgroundIntelligenceForUser(
+      USER_A,
+      null,
+      { radarRepository, signalRepository: createInMemorySignalRepository() },
+      context,
+      new Map(),
+      snapshotsBySymbol,
+    );
+
+    const presentation = Object.values(result.radarPresentations).find((p) => p.symbol === "ONDS");
+    expect(presentation?.humanAction?.action).toBe("CONSIDER_SELLING");
+    expect(presentation?.humanActionSource).toBe("SNAPSHOT");
   });
 });

@@ -8,6 +8,9 @@ import {
 } from "@/features/discovery-feed/test-fixtures";
 import { classifyPresentationTier, getOpportunitiesFeedForUser } from "@/features/opportunities/service";
 import type { RadarSituationRecord } from "@/features/radar-engine/types";
+import { buildDecisionSnapshotFixture } from "@/features/decision-tracking/test-fixtures";
+import type { HumanActionWiringContext } from "@/features/human-action-engine/context-loader";
+import type { PositionContext } from "@/features/human-action-engine/types";
 
 const USER_A = "11111111-1111-4111-8111-111111111111";
 const USER_B = "22222222-2222-4222-8222-222222222222";
@@ -602,5 +605,72 @@ describe("getOpportunitiesFeedForUser — Featured dedup (Opportunities Quality/
       "radar:asset:MID",
       "radar:asset:LOW",
     ]);
+  });
+});
+
+describe("getOpportunitiesFeedForUser — canonical Human Action resolver (Production Decision Consistency Fix Phase 9/17)", () => {
+  function position(overrides: Partial<PositionContext> = {}): PositionContext {
+    return {
+      quantity: 10,
+      averageCost: 100,
+      costBasisEstimated: false,
+      currentPrice: 106,
+      positionValue: 1060,
+      portfolioWeightPercent: 34.8,
+      unrealizedPLPercent: 2.3,
+      unrealizedPLAbsolute: 24,
+      holdingAgeDays: 90,
+      ...overrides,
+    };
+  }
+
+  function humanActionContext(overrides: Partial<HumanActionWiringContext> = {}): HumanActionWiringContext {
+    return {
+      decisionProfile: null,
+      positionsBySymbol: new Map(),
+      hasDeployableCapital: null,
+      deployableCapitalContext: null,
+      ...overrides,
+    };
+  }
+
+  it("Fixture C — an owned position with a persisted CONSIDER_SELLING snapshot shows CONSIDER_SELLING here, never WAIT (the exact production bug: Dashboard Sell / Opportunities Wait)", async () => {
+    const ondsRecord = record({
+      radarSituationId: "radar:asset:ONDS",
+      primarySymbol: "ONDS",
+      // Deliberately a STRONG-looking record — if this were recomputed
+      // fresh (no hysteresis) it would NOT reach CONSIDER_SELLING. Only the
+      // snapshot should determine the rendered action.
+      decisionGuidance: buildDecisionGuidanceAssessment({ setupQualityScore: 97, actionConfidenceScore: 83 }),
+      personalRelevance: buildPersonalRelevanceAssessmentForRecord({ isHeld: true, portfolioWeightPercent: 34.8 }),
+    });
+    const radarRepository = await seed([ondsRecord]);
+    const snapshotsBySymbol = new Map([
+      ["ONDS", buildDecisionSnapshotFixture({ symbol: "ONDS", action: "CONSIDER_SELLING", owned: true, observedAt: ondsRecord.lastObservedAt })],
+    ]);
+    const context = humanActionContext({ positionsBySymbol: new Map([["ONDS", position()]]) });
+
+    const result = await getOpportunitiesFeedForUser(USER_A, {}, { radarRepository }, context, snapshotsBySymbol);
+    if (result.status !== "OK") throw new Error("unreachable");
+
+    const item = result.items.find((i) => i.situation.primarySymbol === "ONDS") ?? result.featured;
+    expect(item?.presentation.humanAction?.action).toBe("CONSIDER_SELLING");
+    expect(item?.presentation.humanAction?.action).not.toBe("WAIT");
+  });
+
+  it("no snapshot for the symbol -> falls back to a live recompute (still never a structurally-impossible WAIT for an owned position)", async () => {
+    const heldRecord = record({
+      radarSituationId: "radar:asset:HELD",
+      primarySymbol: "HELD",
+      personalRelevance: buildPersonalRelevanceAssessmentForRecord({ isHeld: true, portfolioWeightPercent: 5 }),
+    });
+    const radarRepository = await seed([heldRecord]);
+    const context = humanActionContext({ positionsBySymbol: new Map([["HELD", position({ portfolioWeightPercent: 5 })]]) });
+
+    const result = await getOpportunitiesFeedForUser(USER_A, {}, { radarRepository }, context, new Map());
+    if (result.status !== "OK") throw new Error("unreachable");
+
+    const item = result.items.find((i) => i.situation.primarySymbol === "HELD") ?? result.featured;
+    expect(item?.presentation.humanAction?.action).not.toBe("WAIT");
   });
 });

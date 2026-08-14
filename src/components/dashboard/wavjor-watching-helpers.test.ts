@@ -384,6 +384,7 @@ describe("buildMonitoringRows", () => {
           freshnessLabel: "Fresh",
           assetHref: "/assets/NVDA",
           humanAction: null,
+          humanActionSource: null,
           thesisHealth: null,
           recentTransition: null,
         },
