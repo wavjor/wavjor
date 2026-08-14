@@ -41,6 +41,10 @@ import {
   ACTION_FIRST_PRESENTATIONS,
   ACTION_FIRST_WAIT_RECORDS,
   buildHumanActionPreviewDecisions,
+  CROSS_SURFACE_ONDS_OPPORTUNITY_ITEM,
+  CROSS_SURFACE_ONDS_PRESENTATION,
+  CROSS_SURFACE_ONDS_RECORDS,
+  CROSS_SURFACE_ONDS_TODAY,
   DAILY_BRIEF_SCENARIOS,
   EVIDENCE_ENGINE_SCENARIOS,
   LEGACY_DUPLICATE_SIGNAL_ITEM,
@@ -54,6 +58,7 @@ import {
   type OpportunitiesScenario,
   type PreviewScenario,
 } from "@/app/dev/radar-preview/fixtures";
+import { TodaySection } from "@/components/dashboard/today-section";
 import { HUMAN_ACTION_LABEL } from "@/features/human-action-engine/types";
 import { DrawerPreview } from "@/app/dev/radar-preview/drawer-preview";
 import { collectEvidence } from "@/features/evidence-engine/collector";
@@ -636,6 +641,51 @@ export default function RadarPreviewPage() {
             candidates={candidatesFor([ACTION_FIRST_DASHBOARD_RECORDS[0]], { [ACTION_FIRST_DASHBOARD_RECORDS[0].radarSituationId]: ACTION_FIRST_PRESENTATIONS.unknownCostBasis }).candidates}
             presentations={{ [ACTION_FIRST_DASHBOARD_RECORDS[0].radarSituationId]: ACTION_FIRST_PRESENTATIONS.unknownCostBasis }}
           />
+        </div>
+
+        <div className="flex flex-col gap-3">
+          <p className="text-muted-foreground text-xs font-semibold tracking-[0.14em] uppercase">
+            I. Production Decision Consistency Fix — ONDS, the exact reported bug: owned, strong-looking record
+            (Setup 97 · Action Confidence 83 · thesis Confirmed) but a persisted CONSIDER_SELLING snapshot
+            (Weak · Stable, 36% confidence). Every surface below must agree on &quot;Consider selling&quot; —
+            never Wait, never Strong/Stable.
+          </p>
+          <div className="flex flex-col gap-2">
+            <p className="text-muted-foreground/70 text-[10px] font-semibold tracking-[0.14em] uppercase">
+              I-a. Dashboard Today
+            </p>
+            <TodaySection today={CROSS_SURFACE_ONDS_TODAY} presentations={{ [CROSS_SURFACE_ONDS_RECORDS[0].radarSituationId]: CROSS_SURFACE_ONDS_PRESENTATION }} />
+          </div>
+          <div className="flex flex-col gap-2">
+            <p className="text-muted-foreground/70 text-[10px] font-semibold tracking-[0.14em] uppercase">
+              I-b. Wavjor Radar card
+            </p>
+            <WavjorRadar
+              candidates={candidatesFor(CROSS_SURFACE_ONDS_RECORDS, { [CROSS_SURFACE_ONDS_RECORDS[0].radarSituationId]: CROSS_SURFACE_ONDS_PRESENTATION }).candidates}
+              presentations={{ [CROSS_SURFACE_ONDS_RECORDS[0].radarSituationId]: CROSS_SURFACE_ONDS_PRESENTATION }}
+            />
+          </div>
+          <div className="flex flex-col gap-2">
+            <p className="text-muted-foreground/70 text-[10px] font-semibold tracking-[0.14em] uppercase">
+              I-c. Opportunity card
+            </p>
+            <OpportunitiesFeed
+              items={[CROSS_SURFACE_ONDS_OPPORTUNITY_ITEM]}
+              featured={null}
+              hasMore={false}
+              nextPageUrl="/opportunities"
+              totalMatching={1}
+              hasActiveFilters={false}
+              isFiltered={false}
+              clearFiltersUrl="/opportunities"
+            />
+          </div>
+          <div className="flex flex-col gap-2">
+            <p className="text-muted-foreground/70 text-[10px] font-semibold tracking-[0.14em] uppercase">
+              I-d. Intelligence Drawer
+            </p>
+            <DrawerPreview presentation={CROSS_SURFACE_ONDS_PRESENTATION} />
+          </div>
         </div>
       </div>
 

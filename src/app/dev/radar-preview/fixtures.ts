@@ -26,6 +26,8 @@ import { computeThesisHealth, toThesisHealthSnapshot } from "@/features/evidence
 import type { EvidenceBundle, EvidenceItem } from "@/features/evidence-engine/types";
 import type { ThesisHealthComparisonInput } from "@/features/evidence-engine/health-types";
 import type { ThesisHorizon } from "@/features/thesis-lifecycle/types";
+import { composeDashboardToday } from "@/components/dashboard/today-composer";
+import type { DecisionSnapshot } from "@/features/decision-tracking/types";
 
 /**
  * Radar Presentation Visual Verification Harness — dev-only fixture data.
@@ -1544,6 +1546,92 @@ const ACTION_NO_DATA_RECORD = baseRecord({
     action: "NO_ACTION",
   }),
   personalRelevance: personalRelevance({ relevanceClass: "MARKET_WIDE" }),
+});
+
+// ---------------------------------------------------------------------------
+// Production Decision Consistency Fix Phase 43 — the exact reported bug,
+// reproduced and demonstrated fixed: ONDS, owned, a STRONG-looking record
+// (setup 97, action confidence 83, thesis lifecycle CONFIRMED) paired with
+// a persisted CONSIDER_SELLING `DecisionSnapshot` (Weak/Stable thesis
+// health, confidence 36%). Every surface below renders the SAME canonical
+// action — never Dashboard "Consider selling" next to Opportunities "Wait".
+// ---------------------------------------------------------------------------
+
+const CROSS_SURFACE_ONDS_RECORD = baseRecord({
+  primarySymbol: "ONDS",
+  thesis: thesisSnapshot({ state: "CONFIRMED", horizon: "SWING" }),
+  cause: causeSnapshot({
+    classification: "LIKELY_DRIVER",
+    primaryDriver: driver({ driverType: "MOMENTUM", supportScore: 88 }),
+  }),
+  decisionGuidance: decisionGuidance({
+    setupQuality: { score: 97, band: "EXCEPTIONAL", hardGateApplied: false, reasonCodes: ["fixture"] },
+    actionConfidence: { score: 83, band: "HIGH", reasonCodes: ["fixture"] },
+    action: "REVIEW_RISK",
+  }),
+  personalRelevance: personalRelevance({
+    relevanceClass: "DIRECTLY_AFFECTS_YOU",
+    isHeld: true,
+    portfolioWeightPercent: 34.8,
+    riskAlignment: "ALIGNED",
+  }),
+});
+
+const CROSS_SURFACE_ONDS_SNAPSHOT: DecisionSnapshot = {
+  version: 5,
+  userId: "dev-preview-user",
+  symbol: "ONDS",
+  action: "CONSIDER_SELLING",
+  humanActionConfidence: "LOW",
+  humanActionConfidenceScore: 36,
+  urgency: "HIGH",
+  thesisHealthState: "WEAK",
+  thesisHealthTrend: "STABLE",
+  thesisHealthScore: 42,
+  reason: "Nothing has changed meaningfully since the last check, so this stays the same for now.",
+  watchNext: ["Whether thesis health stabilizes or keeps deteriorating"],
+  supportingReasons: [],
+  cautionReasons: [],
+  criticalOverrideApplied: false,
+  evidenceAgreementBand: "MIXED",
+  evidenceAgreementScore: 55,
+  evidenceCoverageFamilyCount: 3,
+  contradictionSeverity: "MODERATE",
+  owned: true,
+  hasDeployableCapital: true,
+  positionPlPercent: 2.3,
+  positionWeightPercent: 34.8,
+  costBasisKnown: true,
+  profileFingerprint: null,
+  observedAt: FIXTURE_TIME,
+  actionChangedAt: FIXTURE_TIME,
+  thesisChangedAt: FIXTURE_TIME,
+  positionContextChangedAt: FIXTURE_TIME,
+  primaryReasonCode: "PROFIT_PROTECTION",
+};
+
+export const CROSS_SURFACE_ONDS_PRESENTATION = buildRadarIntelligencePresentation(CROSS_SURFACE_ONDS_RECORD, {
+  ...actionFirstHumanActionContext({ position: { ...OWNED_DETERIORATING_POSITION, portfolioWeightPercent: 34.8, unrealizedPLPercent: 2.3 } }),
+  latestSnapshot: CROSS_SURFACE_ONDS_SNAPSHOT,
+});
+
+export const CROSS_SURFACE_ONDS_RECORDS = [CROSS_SURFACE_ONDS_RECORD];
+export const CROSS_SURFACE_ONDS_RADAR_PRESENTATIONS = {
+  [CROSS_SURFACE_ONDS_RECORD.radarSituationId]: CROSS_SURFACE_ONDS_PRESENTATION,
+};
+export const CROSS_SURFACE_ONDS_OPPORTUNITY_ITEM = {
+  situation: CROSS_SURFACE_ONDS_RECORD,
+  globalRank: null,
+  globalScore: 97,
+  personalRank: null,
+  personalScore: 83,
+  presentation: CROSS_SURFACE_ONDS_PRESENTATION,
+  tier: "PRIMARY" as const,
+};
+export const CROSS_SURFACE_ONDS_TODAY = composeDashboardToday({
+  snapshots: [CROSS_SURFACE_ONDS_SNAPSHOT],
+  recentTransitions: [],
+  presentations: CROSS_SURFACE_ONDS_RADAR_PRESENTATIONS,
 });
 
 export const ACTION_FIRST_PRESENTATIONS = {
