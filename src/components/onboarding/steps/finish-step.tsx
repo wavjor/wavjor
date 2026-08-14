@@ -65,6 +65,7 @@ export function FinishStep({
     >
       <div className="flex flex-col gap-3">
         <SummaryRow done label="Profile configured" />
+        <SummaryRow done label="Investment profile completed" />
         <SummaryRow
           done={interests.length > 0}
           label={

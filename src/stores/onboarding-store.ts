@@ -1,7 +1,13 @@
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
 
-export const ONBOARDING_TOTAL_STEPS = 6;
+// Personal Investment Profile V2 — grew from 6 to 12 steps: Welcome,
+// Personal Preferences, Goal, Risk, Horizon & Activity, Capital, Loss &
+// Profit Protection, Markets, Holdings, Watchlist, Review, Finish (see
+// `onboarding-wizard.tsx` for the exact mapping). Each new screen asks 1-4
+// quick-tap questions — kept to fewer, well-grouped screens per Phase 19
+// rather than one screen per individual field.
+export const ONBOARDING_TOTAL_STEPS = 12;
 
 /**
  * Persists only the wizard's current step (localStorage, same pattern as

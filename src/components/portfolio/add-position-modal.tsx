@@ -84,8 +84,10 @@ export function AddPositionModal() {
   const [resolvedAsset, setResolvedAsset] = useState<ResolvedAsset | null>(null);
   const [shares, setShares] = useState("");
   const [buyPrice, setBuyPrice] = useState("");
+  const [costBasisUnknown, setCostBasisUnknown] = useState(false);
   const [date, setDate] = useState(today());
   const [isFetchingPrice, setIsFetchingPrice] = useState(false);
+  const [livePrice, setLivePrice] = useState<number | null>(null);
 
   // Resets/pre-fills the form whenever the dialog opens — intentionally
   // only depends on `isOpen`, not `editingHolding`/`presetSymbol`, so it
@@ -121,6 +123,8 @@ export function AddPositionModal() {
       setShares("");
       setBuyPrice("");
     }
+    setCostBasisUnknown(false);
+    setLivePrice(null);
     setDate(today());
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isOpen]);
@@ -132,15 +136,22 @@ export function AddPositionModal() {
       assetType: CATEGORY_TO_ASSET_TYPE[asset.category],
     });
     setBuyPrice("");
+    setLivePrice(null);
     setIsFetchingPrice(true);
     fetchLivePrice(asset.symbol).then((price) => {
       setIsFetchingPrice(false);
-      if (price !== null) setBuyPrice(String(price));
+      if (price !== null) {
+        setLivePrice(price);
+        setBuyPrice(String(price));
+      }
     });
   }
 
   const sharesValue = Number(shares);
-  const buyPriceValue = Number(buyPrice);
+  // "I don't know my average cost" (Personal Investment Profile V2 Phase
+  // 16): reuse the live quote this modal already fetches on asset select as
+  // a neutral cost-basis placeholder — never a second market-data call.
+  const buyPriceValue = costBasisUnknown ? (livePrice ?? 0) : Number(buyPrice);
   const isValid = Boolean(resolvedAsset) && sharesValue > 0 && buyPriceValue > 0;
   const [isPending, startTransition] = useTransition();
 
@@ -165,6 +176,7 @@ export function AddPositionModal() {
         currentPrice,
         currency: resolvedAsset.currency,
         mode: isEditMode ? "edit" : "buy",
+        costBasisEstimated: costBasisUnknown,
       });
 
       if ("error" in result) {
@@ -245,12 +257,30 @@ export function AddPositionModal() {
                 inputMode="decimal"
                 step="any"
                 min="0"
-                value={buyPrice}
+                value={costBasisUnknown ? (livePrice ?? "") : buyPrice}
                 onChange={(event) => setBuyPrice(event.target.value)}
+                disabled={costBasisUnknown}
                 placeholder={isFetchingPrice ? "Loading live price..." : "0.00"}
               />
             </div>
           </div>
+
+          {!isEditMode && (
+            <label className="flex cursor-pointer items-start gap-2 text-sm">
+              <input
+                type="checkbox"
+                checked={costBasisUnknown}
+                onChange={(event) => setCostBasisUnknown(event.target.checked)}
+                className="mt-0.5"
+              />
+              <span>
+                <span className="font-medium">I don&apos;t know my average cost</span>
+                <span className="text-muted-foreground block text-xs">
+                  We&apos;ll use the current price as a placeholder — you can correct it anytime.
+                </span>
+              </span>
+            </label>
+          )}
 
           <div className="flex flex-col gap-1.5">
             <Label htmlFor="add-position-date">Transaction date</Label>

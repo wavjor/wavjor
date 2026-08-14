@@ -11,6 +11,8 @@ export const savePositionSchema = z.object({
   currency: z.enum(["USD", "TRY"]),
   /** "buy" merges with an existing holding for the same symbol (weighted-average cost); "edit" overwrites the row outright (the user is correcting a mistake, not adding shares). */
   mode: z.enum(["buy", "edit"]),
+  /** Personal Investment Profile V2 Phase 16 — true when `purchasePrice` is a neutral (live-quote) placeholder because the user said they don't know their real average cost, never a real cost basis. */
+  costBasisEstimated: z.boolean().optional().default(false),
 });
 export type SavePositionInput = z.infer<typeof savePositionSchema>;
 

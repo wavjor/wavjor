@@ -103,11 +103,12 @@ export async function savePosition(
 
   let quantity = parsed.data.quantity;
   let purchasePrice = parsed.data.purchasePrice;
+  let costBasisEstimated = parsed.data.costBasisEstimated;
 
   if (parsed.data.mode === "buy") {
     const { data: existingHolding } = await supabase
       .from("portfolio_holdings")
-      .select("quantity, purchase_price")
+      .select("quantity, purchase_price, cost_basis_estimated")
       .eq("portfolio_id", parsed.data.portfolioId)
       .eq("symbol", parsed.data.symbol)
       .maybeSingle();
@@ -122,6 +123,8 @@ export async function savePosition(
           ? (existingQuantity * existingCost + parsed.data.quantity * parsed.data.purchasePrice) /
             mergedQuantity
           : parsed.data.purchasePrice;
+      // If any contributing lot's cost was estimated, the blended average is only as good as its weakest link.
+      costBasisEstimated = Boolean(existingHolding.cost_basis_estimated) || parsed.data.costBasisEstimated;
     }
   }
 
@@ -135,6 +138,7 @@ export async function savePosition(
       purchase_price: purchasePrice,
       current_price: parsed.data.currentPrice,
       currency: parsed.data.currency,
+      cost_basis_estimated: costBasisEstimated,
     },
     { onConflict: "portfolio_id,symbol" },
   );
@@ -152,10 +156,10 @@ export async function savePosition(
   return { success: true, quantity, purchasePrice };
 }
 
-/** Onboarding's "Portfolio Setup" step — creates the user's first portfolio with a chosen name, or renames it if one already exists (e.g. the user went back and resubmitted this step). Always targets the user's oldest portfolio, never creates a second one — use `createPortfolio` for that. */
+/** Onboarding's "Portfolio Setup" step — creates the user's first portfolio with a chosen name, or renames it if one already exists (e.g. the user went back and resubmitted this step). Always targets the user's oldest portfolio, never creates a second one — use `createPortfolio` for that. Returns the resolved `portfolioId` (additive — this is the only caller) so the step can immediately open the real Add Position modal against it, per Personal Investment Profile V2 Phase 16. */
 export async function setupPortfolio(
   input: unknown,
-): Promise<{ error: string } | { success: true }> {
+): Promise<{ error: string } | { success: true; portfolioId: string | null }> {
   const parsed = setupPortfolioSchema.safeParse(input);
   if (!parsed.success) {
     return { error: parsed.error.issues[0]?.message ?? "Invalid input." };
@@ -163,7 +167,7 @@ export async function setupPortfolio(
 
   const { user, isPreview, supabase } = await resolveSession();
   if (!user) {
-    return isPreview ? { success: true } : { error: "Not authenticated." };
+    return isPreview ? { success: true, portfolioId: null } : { error: "Not authenticated." };
   }
 
   const { data: existing } = await supabase
@@ -174,6 +178,8 @@ export async function setupPortfolio(
     .limit(1)
     .maybeSingle();
 
+  let portfolioId: string | null;
+
   if (existing) {
     const { error } = await supabase
       .from("portfolios")
@@ -182,8 +188,9 @@ export async function setupPortfolio(
     if (error) {
       return { error: error.message };
     }
+    portfolioId = existing.id;
   } else {
-    const portfolioId = await getOrCreatePortfolioId(supabase, user.id, parsed.data.name);
+    portfolioId = await getOrCreatePortfolioId(supabase, user.id, parsed.data.name);
     if (!portfolioId) {
       return { error: "Couldn't create your portfolio." };
     }
@@ -191,7 +198,7 @@ export async function setupPortfolio(
 
   revalidatePath("/portfolio");
   revalidatePath("/dashboard");
-  return { success: true };
+  return { success: true, portfolioId };
 }
 
 /** The Portfolio page's explicit "New portfolio" action — always inserts a new row, unlike `setupPortfolio`/`getOrCreatePortfolioId` which resolve to the user's existing (oldest) one. This is how a user ends up with more than one portfolio. */
@@ -262,6 +269,8 @@ export async function getPortfolioHoldings(portfolioId: string): Promise<
         currentPrice: number;
         currency: "USD" | "TRY";
         assetType: "equity" | "crypto" | "commodity" | "cash";
+        /** Personal Investment Profile V2 Phase 16/43 — true when `purchasePrice` is a neutral placeholder, not a real cost basis. Future P/L-aware guidance must treat this holding's unrealized P/L as unreliable. */
+        costBasisEstimated: boolean;
       }[];
     }
 > {
@@ -303,6 +312,7 @@ export async function getPortfolioHoldings(portfolioId: string): Promise<
       currentPrice: Number(row.current_price),
       currency: row.currency,
       assetType: row.asset_type,
+      costBasisEstimated: Boolean(row.cost_basis_estimated),
     })),
   };
 }
