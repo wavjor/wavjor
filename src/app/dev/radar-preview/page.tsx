@@ -34,6 +34,12 @@ import { queryDiscoveryFeed } from "@/features/discovery-feed/query";
 import { classifyPresentationTier } from "@/features/opportunities/service";
 import type { OpportunityItem } from "@/features/opportunities/types";
 import {
+  ACTION_FIRST_DASHBOARD_RECORDS,
+  ACTION_FIRST_DRAWER_PRESENTATIONS,
+  ACTION_FIRST_NO_ACTION_RECORDS,
+  ACTION_FIRST_OPPORTUNITIES_RECORDS,
+  ACTION_FIRST_PRESENTATIONS,
+  ACTION_FIRST_WAIT_RECORDS,
   buildHumanActionPreviewDecisions,
   DAILY_BRIEF_SCENARIOS,
   EVIDENCE_ENGINE_SCENARIOS,
@@ -49,6 +55,7 @@ import {
   type PreviewScenario,
 } from "@/app/dev/radar-preview/fixtures";
 import { HUMAN_ACTION_LABEL } from "@/features/human-action-engine/types";
+import { DrawerPreview } from "@/app/dev/radar-preview/drawer-preview";
 import { collectEvidence } from "@/features/evidence-engine/collector";
 import { buildEvidencePresentation } from "@/features/evidence-engine/presentation";
 import { computeThesisHealth } from "@/features/evidence-engine/thesis-health";
@@ -298,6 +305,37 @@ export default function RadarPreviewPage() {
   // human-action-engine/test-fixtures.ts). Zero provider calls.
   const humanActionSections = buildHumanActionPreviewDecisions();
 
+  // Action-First UX V1 Phase 51 — INTEGRATED examples through the REAL
+  // production components. `ACTION_FIRST_PRESENTATIONS` already carries the
+  // real `humanAction`/`thesisHealth` fields computed via the production
+  // bridge; this just re-derives the id->presentation map + RadarCandidate[]
+  // the real `WavjorRadar`/`OpportunitiesFeed` components expect, the exact
+  // same shape every other section on this page already builds.
+  function candidatesFor(records: RadarSituationRecord[], byId: Record<string, RadarIntelligencePresentation>) {
+    const items = records.map((record) => ({ ...radarToBackgroundItem(record), isNewSinceLastVisit: true }));
+    const candidates = buildRadarCandidates({ backgroundRadarItems: items, context: null, excludeFindingIds: new Set() });
+    return { candidates, presentations: byId };
+  }
+
+  const actionFirstDashboardPresentations: Record<string, RadarIntelligencePresentation> = {
+    [ACTION_FIRST_DASHBOARD_RECORDS[0].radarSituationId]: ACTION_FIRST_PRESENTATIONS.ownedHealthy,
+    [ACTION_FIRST_DASHBOARD_RECORDS[1].radarSituationId]: ACTION_FIRST_PRESENTATIONS.unownedStrong,
+  };
+  const actionFirstDashboard = candidatesFor(ACTION_FIRST_DASHBOARD_RECORDS, actionFirstDashboardPresentations);
+
+  const actionFirstWaitPresentations: Record<string, RadarIntelligencePresentation> = {
+    [ACTION_FIRST_WAIT_RECORDS[0].radarSituationId]: ACTION_FIRST_PRESENTATIONS.unownedWeak,
+  };
+  const actionFirstWait = candidatesFor(ACTION_FIRST_WAIT_RECORDS, actionFirstWaitPresentations);
+
+  const actionFirstNoAction = candidatesFor(ACTION_FIRST_NO_ACTION_RECORDS, {});
+
+  const actionFirstOpportunityItems: OpportunityItem[] = [
+    { situation: ACTION_FIRST_OPPORTUNITIES_RECORDS[0], globalRank: 1, globalScore: 91, personalRank: 1, personalScore: 84, presentation: ACTION_FIRST_PRESENTATIONS.unownedStrong, tier: "PRIMARY" },
+    { situation: ACTION_FIRST_OPPORTUNITIES_RECORDS[1], globalRank: 2, globalScore: 40, personalRank: 2, personalScore: 44, presentation: ACTION_FIRST_PRESENTATIONS.unownedWeak, tier: "EARLY_SIGNAL" },
+    { situation: ACTION_FIRST_OPPORTUNITIES_RECORDS[2], globalRank: 3, globalScore: 78, personalRank: 3, personalScore: 60, presentation: ACTION_FIRST_PRESENTATIONS.riskMismatch, tier: "PRIMARY" },
+  ];
+
   return (
     <div className="mx-auto flex w-full max-w-[1180px] flex-col gap-16 px-6 py-10">
       <div className="border-gold/30 bg-gold/5 flex flex-col gap-1 rounded-xl border p-4">
@@ -510,6 +548,88 @@ export default function RadarPreviewPage() {
             )}
           </div>
         ))}
+      </div>
+
+      <div className="flex flex-col gap-10">
+        <h1 className="text-foreground text-lg font-bold">
+          Action-First UX V1 — integrated, real components
+        </h1>
+        <p className="text-muted-foreground max-w-2xl text-sm leading-relaxed">
+          Every scenario below renders the REAL <code>WavjorRadar</code>/<code>OpportunitiesFeed</code>/
+          <code>RadarIntelligenceDrawer</code> components with real <code>humanAction</code> presentations —
+          no alternate preview-only design system.
+        </p>
+
+        <div className="flex flex-col gap-3">
+          <p className="text-muted-foreground text-xs font-semibold tracking-[0.14em] uppercase">
+            A. Dashboard — owned position + strong new opportunity
+          </p>
+          <WavjorRadar candidates={actionFirstDashboard.candidates} presentations={actionFirstDashboard.presentations} />
+        </div>
+
+        <div className="flex flex-col gap-3">
+          <p className="text-muted-foreground text-xs font-semibold tracking-[0.14em] uppercase">
+            B. Dashboard — no action needed (real empty state)
+          </p>
+          <WavjorRadar candidates={actionFirstNoAction.candidates} presentations={actionFirstNoAction.presentations} />
+        </div>
+
+        <div className="flex flex-col gap-3">
+          <p className="text-muted-foreground text-xs font-semibold tracking-[0.14em] uppercase">
+            C. Opportunities — Consider buying / Wait / Stay away
+          </p>
+          <OpportunitiesFeed
+            items={actionFirstOpportunityItems}
+            featured={null}
+            hasMore={false}
+            nextPageUrl="/opportunities"
+            totalMatching={actionFirstOpportunityItems.length}
+            hasActiveFilters={false}
+            isFiltered={false}
+            clearFiltersUrl="/opportunities"
+          />
+        </div>
+
+        <div className="flex flex-col gap-3">
+          <p className="text-muted-foreground text-xs font-semibold tracking-[0.14em] uppercase">
+            D. Radar — Wait, low evidence (shown here without Phase 8 Dashboard suppression applied — a real Dashboard render would suppress this exact card; it still surfaces in Opportunities → Early Signals, shown above in C)
+          </p>
+          <WavjorRadar candidates={actionFirstWait.candidates} presentations={actionFirstWait.presentations} />
+        </div>
+
+        <div className="flex flex-col gap-3">
+          <p className="text-muted-foreground text-xs font-semibold tracking-[0.14em] uppercase">
+            E. Drawer — Consider reducing
+          </p>
+          <DrawerPreview presentation={ACTION_FIRST_DRAWER_PRESENTATIONS.reducing} />
+        </div>
+
+        <div className="flex flex-col gap-3">
+          <p className="text-muted-foreground text-xs font-semibold tracking-[0.14em] uppercase">
+            F. Drawer — Consider selling (critical override)
+          </p>
+          <DrawerPreview presentation={ACTION_FIRST_DRAWER_PRESENTATIONS.selling} />
+        </div>
+
+        <div className="flex flex-col gap-3">
+          <p className="text-muted-foreground text-xs font-semibold tracking-[0.14em] uppercase">
+            G. Incomplete profile — strong setup still resolves to Wait
+          </p>
+          <WavjorRadar
+            candidates={candidatesFor([ACTION_FIRST_DASHBOARD_RECORDS[1]], { [ACTION_FIRST_DASHBOARD_RECORDS[1].radarSituationId]: ACTION_FIRST_PRESENTATIONS.incompleteProfile }).candidates}
+            presentations={{ [ACTION_FIRST_DASHBOARD_RECORDS[1].radarSituationId]: ACTION_FIRST_PRESENTATIONS.incompleteProfile }}
+          />
+        </div>
+
+        <div className="flex flex-col gap-3">
+          <p className="text-muted-foreground text-xs font-semibold tracking-[0.14em] uppercase">
+            H. Unknown cost basis — caution reason renders regardless of the final action
+          </p>
+          <WavjorRadar
+            candidates={candidatesFor([ACTION_FIRST_DASHBOARD_RECORDS[0]], { [ACTION_FIRST_DASHBOARD_RECORDS[0].radarSituationId]: ACTION_FIRST_PRESENTATIONS.unknownCostBasis }).candidates}
+            presentations={{ [ACTION_FIRST_DASHBOARD_RECORDS[0].radarSituationId]: ACTION_FIRST_PRESENTATIONS.unknownCostBasis }}
+          />
+        </div>
       </div>
 
       <div className="flex flex-col gap-10">

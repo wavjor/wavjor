@@ -5,6 +5,8 @@ import type { PersonalRelevanceAssessment } from "@/features/personal-relevance/
 import type { DecisionGuidanceAssessment, SetupQualityAssessment } from "@/features/decision-guidance/types";
 import type { DecisionUserProfile } from "@/features/investment-profile/types";
 import { buildHumanActionDecision } from "@/features/human-action-engine/builder";
+import { buildHumanActionPresentation } from "@/features/human-action-engine/presentation";
+import { buildRadarIntelligencePresentation } from "@/features/background-intelligence/radar-intelligence-presentation";
 import type {
   HumanActionInput,
   HumanActionPersonalContext,
@@ -1332,3 +1334,215 @@ export function buildHumanActionPreviewDecisions() {
     decision: buildHumanActionDecision(scenario.input),
   }));
 }
+
+// ---------------------------------------------------------------------------
+// Action-First UX V1 Phase 51 — INTEGRATED examples through the REAL
+// production components (`WavjorRadar`, `OpportunitiesFeed`,
+// `RadarIntelligenceDrawer`), never a bespoke preview-only design system.
+// Real `RadarSituationRecord`s (this file's own `baseRecord()`/`driver()`/
+// `causeSnapshot()`/`decisionGuidance()`/`personalRelevance()` helpers) piped
+// through the real `buildRadarIntelligencePresentation(record, context)` +
+// `buildHumanActionDecision()` pipeline — every action below was verified
+// against real computed output before being finalized here.
+// ---------------------------------------------------------------------------
+
+const ACTION_UNOWNED_STRONG_RECORD = baseRecord({
+  primarySymbol: "NVDA",
+  thesis: thesisSnapshot({ state: "CONFIRMED", horizon: "SWING" }),
+  cause: causeSnapshot({
+    classification: "CONFIRMED_CATALYST",
+    primaryDriver: driver({ driverType: "EARNINGS", isCatalystLike: true, supportScore: 88 }),
+    supportingDrivers: [
+      driver({ driverType: "MOMENTUM", evidenceRefId: "ev-nvda-mom", supportScore: 85 }),
+      driver({ driverType: "VOLUME", evidenceRefId: "ev-nvda-vol", supportScore: 80 }),
+      driver({ driverType: "RELATIVE_STRENGTH", evidenceRefId: "ev-nvda-rs", supportScore: 80 }),
+    ],
+  }),
+  decisionGuidance: decisionGuidance({
+    setupQuality: { score: 91, band: "EXCEPTIONAL", hardGateApplied: false, reasonCodes: ["fixture"] },
+    actionConfidence: { score: 84, band: "HIGH", reasonCodes: ["fixture"] },
+    action: "INVESTIGATE",
+  }),
+  personalRelevance: personalRelevance({ relevanceClass: "DIRECTLY_AFFECTS_YOU", riskAlignment: "ALIGNED" }),
+});
+
+const ACTION_OWNED_DETERIORATING_RECORD = baseRecord({
+  primarySymbol: "TSLA",
+  thesis: thesisSnapshot({ state: "WEAKENING", previousState: "CONFIRMED", horizon: "SWING" }),
+  cause: causeSnapshot({
+    classification: "LIKELY_DRIVER",
+    primaryDriver: driver({ driverType: "MOMENTUM", supportScore: 60 }),
+    contradictingEvidence: [
+      { evidenceRefId: "ev-tsla-rs-c", driverType: "RELATIVE_STRENGTH", direction: "NEGATIVE", reasonCode: "contradicting:relative-strength-turned" },
+    ],
+  }),
+  decisionGuidance: decisionGuidance({
+    setupQuality: { score: 55, band: "WATCHING", hardGateApplied: false, reasonCodes: ["fixture"] },
+    actionConfidence: { score: 45, band: "MODERATE", reasonCodes: ["fixture"] },
+    action: "REVIEW_POSITION",
+  }),
+  personalRelevance: personalRelevance({ relevanceClass: "DIRECTLY_AFFECTS_YOU", isHeld: true, portfolioWeightPercent: 10, riskAlignment: "ALIGNED" }),
+});
+
+const ACTION_UNOWNED_WEAK_RECORD = baseRecord({
+  primarySymbol: "ARX",
+  thesis: thesisSnapshot({ state: "EARLY_SETUP", horizon: "SWING" }),
+  cause: causeSnapshot({
+    classification: "CAUSE_UNKNOWN",
+    primaryDriver: driver({ driverType: "MOMENTUM", supportScore: 35, rawMetricValue: 3.1 }),
+  }),
+  decisionGuidance: decisionGuidance({
+    setupQuality: { score: 40, band: "EARLY_SETUP", hardGateApplied: false, reasonCodes: ["fixture"] },
+    actionConfidence: { score: 44, band: "MODERATE", reasonCodes: ["fixture"] },
+    action: "WAIT_FOR_CONFIRMATION",
+  }),
+  personalRelevance: personalRelevance({ relevanceClass: "BROADER_OPPORTUNITY" }),
+});
+
+const ACTION_RISK_MISMATCH_RECORD = baseRecord({
+  primarySymbol: "DOGE",
+  thesis: thesisSnapshot({ state: "CONFIRMED", horizon: "SWING" }),
+  cause: causeSnapshot({
+    classification: "LIKELY_DRIVER",
+    primaryDriver: driver({ driverType: "MOMENTUM", supportScore: 75 }),
+    supportingDrivers: [driver({ driverType: "VOLUME", evidenceRefId: "ev-doge-vol", supportScore: 70 })],
+  }),
+  decisionGuidance: decisionGuidance({
+    setupQuality: { score: 78, band: "HIGH_QUALITY", hardGateApplied: false, reasonCodes: ["fixture"] },
+    actionConfidence: { score: 60, band: "MODERATE", reasonCodes: ["fixture"] },
+    action: "REVIEW_RISK",
+  }),
+  personalRelevance: personalRelevance({ relevanceClass: "BROADER_OPPORTUNITY", riskAlignment: "NOT_ALIGNED_WITH_YOUR_RISK_PROFILE" }),
+});
+
+function actionFirstHumanActionContext(overrides: {
+  decisionProfile?: DecisionUserProfile | null;
+  position?: PositionContext | null;
+}) {
+  return {
+    now: FIXTURE_TIME,
+    personal: { decisionProfile: overrides.decisionProfile ?? decisionProfile(), hasDeployableCapital: true, assetExcluded: false },
+    position: overrides.position ?? null,
+  };
+}
+
+const OWNED_DETERIORATING_POSITION: PositionContext = {
+  quantity: 40,
+  averageCost: 210,
+  costBasisEstimated: false,
+  currentPrice: 223.4,
+  positionValue: 8936,
+  portfolioWeightPercent: 10,
+  unrealizedPLPercent: 6.4,
+  unrealizedPLAbsolute: 536,
+  holdingAgeDays: 90,
+};
+
+const OWNED_UNKNOWN_COST_BASIS_POSITION: PositionContext = {
+  quantity: 40,
+  averageCost: null,
+  costBasisEstimated: true,
+  currentPrice: 223.4,
+  positionValue: 8936,
+  portfolioWeightPercent: 10,
+  unrealizedPLPercent: null,
+  unrealizedPLAbsolute: null,
+  holdingAgeDays: null,
+};
+
+const ACTION_NO_DATA_RECORD = baseRecord({
+  primarySymbol: "MSFT",
+  thesis: null,
+  cause: null,
+  decisionGuidance: decisionGuidance({
+    setupQuality: { score: 0, band: "IGNORE", hardGateApplied: true, reasonCodes: ["fixture"] },
+    actionConfidence: { score: 0, band: "LOW", reasonCodes: ["fixture"] },
+    action: "NO_ACTION",
+  }),
+  personalRelevance: personalRelevance({ relevanceClass: "MARKET_WIDE" }),
+});
+
+export const ACTION_FIRST_PRESENTATIONS = {
+  unownedStrong: buildRadarIntelligencePresentation(ACTION_UNOWNED_STRONG_RECORD, actionFirstHumanActionContext({})),
+  /**
+   * KNOWN LIMITATION (see the final report's REMAINING_GAPS): the record ->
+   * Human Action bridge (`from-radar-situation.ts`) has no persisted prior
+   * `ThesisHealthComparisonInput` to compare against yet, so `trend` always
+   * computes `STABLE` through this path today — a real `DETERIORATING`
+   * read (needed for `CONSIDER_REDUCING`) isn't reachable via the
+   * production bridge until a future phase persists a snapshot. This
+   * record still demonstrates a real, honest `HOLD` for an owned position
+   * with real P/L — `reducingViaDirectDecision`/`sellingViaDirectDecision`
+   * below demonstrate the reduce/sell UI using the SAME real
+   * `buildHumanActionDecision()` engine with an explicit (test-proven)
+   * deteriorating `ThesisHealth`, exactly as V2.2's own dev preview already
+   * does for `ThesisHealth` itself.
+   */
+  ownedHealthy: buildRadarIntelligencePresentation(
+    ACTION_OWNED_DETERIORATING_RECORD,
+    actionFirstHumanActionContext({ position: OWNED_DETERIORATING_POSITION }),
+  ),
+  unownedWeak: buildRadarIntelligencePresentation(ACTION_UNOWNED_WEAK_RECORD, actionFirstHumanActionContext({})),
+  riskMismatch: buildRadarIntelligencePresentation(ACTION_RISK_MISMATCH_RECORD, actionFirstHumanActionContext({})),
+  noData: buildRadarIntelligencePresentation(ACTION_NO_DATA_RECORD, actionFirstHumanActionContext({})),
+  incompleteProfile: buildRadarIntelligencePresentation(
+    ACTION_UNOWNED_STRONG_RECORD,
+    actionFirstHumanActionContext({ decisionProfile: decisionProfile({ decisionReady: false, profileConfidence: "LOW" }) }),
+  ),
+  /** Phase 35 safety net: still a routine Hold (trend can't read Deteriorating via the bridge yet — see above), but the cost-basis-unknown caution reason renders regardless of the final action, proving the safety net fires independent of which action it ends up attached to. */
+  unknownCostBasis: buildRadarIntelligencePresentation(
+    ACTION_OWNED_DETERIORATING_RECORD,
+    actionFirstHumanActionContext({ position: OWNED_UNKNOWN_COST_BASIS_POSITION }),
+  ),
+};
+
+/**
+ * Phase 51 E/F — Consider Reducing / Consider Selling through the Drawer,
+ * using the SAME already-verified direct `HumanActionInput` fixtures from
+ * `CONSIDER_REDUCING_SCENARIO`/`CONSIDER_SELLING_SCENARIO` above (real
+ * `buildHumanActionDecision()`, not a second implementation) — bypasses
+ * only the record->bridge step per the documented trend limitation, never
+ * the engine itself. Wrapped into just enough of a
+ * `RadarIntelligencePresentation` shape for the real `RadarIntelligenceDrawer`
+ * component to render — every other field is honest placeholder context
+ * (`cause: null`, etc.), never fabricated evidence.
+ */
+function presentationFromDirectDecision(
+  scenario: HumanActionScenario,
+  whatHappened: string,
+): ReturnType<typeof buildRadarIntelligencePresentation> {
+  const decision = buildHumanActionDecision(scenario.input);
+  const base = buildRadarIntelligencePresentation(
+    baseRecord({ primarySymbol: decision.assetSymbol }),
+  );
+  return {
+    ...base,
+    whatHappened,
+    humanAction: buildHumanActionPresentation(decision),
+    thesisHealth: { label: `${decision.thesisContext.health.state} · ${decision.thesisContext.health.trend}`.replace(/_/g, " ") },
+  };
+}
+
+export const ACTION_FIRST_DRAWER_PRESENTATIONS = {
+  reducing: presentationFromDirectDecision(
+    CONSIDER_REDUCING_SCENARIO,
+    "TSLA's thesis health has deteriorated materially while your position remains profitable.",
+  ),
+  selling: presentationFromDirectDecision(
+    CONSIDER_SELLING_SCENARIO,
+    "A critical contradiction now invalidates NVDA's thesis.",
+  ),
+};
+
+/** Dashboard scenario A: an owned position (Hold) alongside a strong new opportunity (Consider buying), rendered through the real `buildRadarCandidates()`/`WavjorRadar` pipeline. */
+export const ACTION_FIRST_DASHBOARD_RECORDS = [ACTION_OWNED_DETERIORATING_RECORD, ACTION_UNOWNED_STRONG_RECORD];
+/** Dashboard scenario B: nothing material — the real WavjorRadar empty state. */
+export const ACTION_FIRST_NO_ACTION_RECORDS: RadarSituationRecord[] = [];
+/** Dashboard scenario D: a single low-evidence WAIT card. */
+export const ACTION_FIRST_WAIT_RECORDS = [ACTION_UNOWNED_WEAK_RECORD];
+/** Opportunities scenario C: Consider buying / Wait / Stay away side by side. */
+export const ACTION_FIRST_OPPORTUNITIES_RECORDS = [
+  ACTION_UNOWNED_STRONG_RECORD,
+  ACTION_UNOWNED_WEAK_RECORD,
+  ACTION_RISK_MISMATCH_RECORD,
+];
