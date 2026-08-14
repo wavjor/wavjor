@@ -381,3 +381,35 @@ describe("radar-intelligence-presentation — humanAction/thesisHealth (Action-F
     expect(withContext.cause).toEqual(without.cause);
   });
 });
+
+describe("radar-intelligence-presentation — recentTransition (Position Protection & Decision Tracking V1)", () => {
+  it("24. null when no recentTransitionContext is supplied — exact pre-existing behavior", () => {
+    const record = buildRadarSituationRecordFixture({ primarySymbol: "AAPL" });
+    expect(buildRadarIntelligencePresentation(record).recentTransition).toBeNull();
+  });
+
+  it("25. null when the symbol has no entry in recentTransitionsBySymbol", () => {
+    const record = buildRadarSituationRecordFixture({ primarySymbol: "AAPL" });
+    const presentation = buildRadarIntelligencePresentation(record, undefined, {
+      recentTransitionsBySymbol: new Map([["NVDA", { headline: "Decision changed", subheadline: "Hold → Consider reducing", explanation: "x", occurredAt: "2026-08-14T12:00:00.000Z", severity: "HIGH" }]]),
+    });
+    expect(presentation.recentTransition).toBeNull();
+  });
+
+  it("26. populated by symbol lookup when present, never computed from the record itself", () => {
+    const record = buildRadarSituationRecordFixture({ primarySymbol: "AAPL" });
+    const transition = { headline: "Decision changed", subheadline: "Hold → Consider reducing", explanation: "x", occurredAt: "2026-08-14T12:00:00.000Z", severity: "HIGH" as const };
+    const presentation = buildRadarIntelligencePresentation(record, undefined, {
+      recentTransitionsBySymbol: new Map([["AAPL", transition]]),
+    });
+    expect(presentation.recentTransition).toEqual(transition);
+  });
+
+  it("27. null for a record with no primarySymbol, regardless of context", () => {
+    const record = buildRadarSituationRecordFixture({ primarySymbol: null });
+    const presentation = buildRadarIntelligencePresentation(record, undefined, {
+      recentTransitionsBySymbol: new Map([["AAPL", { headline: "x", subheadline: "y", explanation: "z", occurredAt: "2026-08-14T12:00:00.000Z", severity: "LOW" }]]),
+    });
+    expect(presentation.recentTransition).toBeNull();
+  });
+});

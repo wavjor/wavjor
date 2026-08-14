@@ -385,6 +385,7 @@ describe("buildMonitoringRows", () => {
           assetHref: "/assets/NVDA",
           humanAction: null,
           thesisHealth: null,
+          recentTransition: null,
         },
       },
     });

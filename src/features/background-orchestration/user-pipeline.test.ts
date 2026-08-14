@@ -679,6 +679,53 @@ describe("user pipeline — per-user discovery rollout gate (Final Production Wi
   });
 });
 
+describe("user pipeline — Position Protection & Decision Tracking V1 integration (Phase 35/36)", () => {
+  it("without injected deps, decision tracking is skipped entirely — zero behavior change", async () => {
+    const harness = makeHarness();
+    const { run } = await execute(buildChangeDrivenJob(), harness);
+    expect(run?.status).toBe("SUCCEEDED");
+    const persist = run?.stageResults.find((entry) => entry.stage === "PERSIST_RESULTS");
+    expect(persist?.counts.decisionSnapshotsEvaluated).toBeUndefined();
+  });
+
+  it("with both deps injected, decision tracking runs after Radar and its counts land on PERSIST_RESULTS", async () => {
+    let contextLoadedFor: string | null = null;
+    let trackingCalledWithSymbolCount: number | null = null;
+    const harness = makeHarness({
+      loadHumanActionContext: async (userId) => {
+        contextLoadedFor = userId;
+        return { decisionProfile: null, positionsBySymbol: new Map(), hasDeployableCapital: true };
+      },
+      runDecisionTracking: async (params) => {
+        trackingCalledWithSymbolCount = params.records.length;
+        return { evaluatedSymbols: ["AAPL"], snapshots: [], materialTransitions: [], persisted: true, warnings: [] };
+      },
+    });
+
+    const { run } = await execute(buildChangeDrivenJob(), harness);
+    expect(run?.status).toBe("SUCCEEDED");
+    expect(contextLoadedFor).toBe(USER);
+    expect(trackingCalledWithSymbolCount).not.toBeNull();
+    const persist = run?.stageResults.find((entry) => entry.stage === "PERSIST_RESULTS");
+    expect(persist?.counts.decisionSnapshotsEvaluated).toBe(1);
+    expect(persist?.counts.decisionTrackingPersisted).toBe(1);
+  });
+
+  it("a decision-tracking failure is best-effort — never fails the already-successful pipeline run", async () => {
+    const harness = makeHarness({
+      loadHumanActionContext: async () => {
+        throw new Error("profile table unavailable");
+      },
+      runDecisionTracking: async () => {
+        throw new Error("must not be reached");
+      },
+    });
+    const { run } = await execute(buildChangeDrivenJob(), harness);
+    expect(run?.status).toBe("SUCCEEDED");
+    expect(await harness.radarRepo.listSituations(USER)).not.toHaveLength(0);
+  });
+});
+
 describe("user pipeline — failure semantics", () => {
   it("Signal persistence failure prevents success and maps to bounded retry", async () => {
     const base = makeHarness();

@@ -127,3 +127,56 @@ describe("buildHumanActionDecisionFromRadarSituation — zero I/O, real Evidence
     ).not.toThrow();
   });
 });
+
+describe("buildHumanActionDecisionFromRadarSituation — Position Protection & Decision Tracking V1's previousThesisHealth", () => {
+  it("produces trend STABLE/materiality null when previousThesisHealth is omitted (today's exact prior behavior)", () => {
+    const record = buildRadarSituationRecordFixture({
+      thesis: buildThesisSnapshot({ state: "CONFIRMED" }),
+      cause: buildCauseSnapshot({
+        classification: "CONFIRMED_CATALYST",
+        primaryDriver: driverFixture({ driverType: "EARNINGS", isCatalystLike: true }),
+      }),
+    });
+    const decision = buildHumanActionDecisionFromRadarSituation({
+      record,
+      now: NOW,
+      personal: { decisionProfile: buildDecisionProfile(), hasDeployableCapital: true, assetExcluded: false },
+      position: null,
+    });
+    expect(decision.thesisContext.health.trend).toBe("STABLE");
+    expect(decision.thesisContext.health.materiality).toBeNull();
+  });
+
+  it("threads a real previousThesisHealth into computeThesisHealth, producing a genuine (non-fabricated) trend", () => {
+    const record = buildRadarSituationRecordFixture({
+      thesis: buildThesisSnapshot({ state: "CONFIRMED" }),
+      cause: buildCauseSnapshot({
+        classification: "CONFIRMED_CATALYST",
+        primaryDriver: driverFixture({ driverType: "EARNINGS", isCatalystLike: true }),
+      }),
+    });
+    const decision = buildHumanActionDecisionFromRadarSituation({
+      record,
+      now: NOW,
+      personal: { decisionProfile: buildDecisionProfile(), hasDeployableCapital: true, assetExcluded: false },
+      position: null,
+      previousThesisHealth: {
+        snapshot: {
+          score: 0,
+          state: "WEAK",
+          agreementScore: 0,
+          coverageCount: 0,
+          contradictionSeverity: "NONE",
+          observedAt: "2026-08-14T11:00:00.000Z",
+          evidenceBundleVersion: 0,
+        },
+        familyStates: [],
+      },
+    });
+    expect(decision.thesisContext.health.previousScore).toBe(0);
+    expect(decision.thesisContext.health.materiality).not.toBeNull();
+    // A real record with confirmed thesis + catalyst cause scores well above
+    // 0 — the delta from a 0 baseline is always positive, never fabricated.
+    expect(decision.thesisContext.health.trend).toBe("IMPROVING");
+  });
+});
