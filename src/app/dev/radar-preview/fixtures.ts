@@ -9,6 +9,12 @@ import type {
   BackgroundMonitoringStatus,
 } from "@/features/background-intelligence/types";
 import { UNAVAILABLE_MONITORING_STATUS } from "@/features/background-intelligence/types";
+import { computeEvidenceCoverage } from "@/features/evidence-engine/coverage";
+import { computeFamilyStates } from "@/features/evidence-engine/family-state";
+import { computeThesisHealth, toThesisHealthSnapshot } from "@/features/evidence-engine/thesis-health";
+import type { EvidenceBundle, EvidenceItem } from "@/features/evidence-engine/types";
+import type { ThesisHealthComparisonInput } from "@/features/evidence-engine/health-types";
+import type { ThesisHorizon } from "@/features/thesis-lifecycle/types";
 
 /**
  * Radar Presentation Visual Verification Harness — dev-only fixture data.
@@ -883,4 +889,165 @@ export const EVIDENCE_ENGINE_SCENARIOS: EvidenceScenario[] = [
   EVIDENCE_MOMENTUM_ONLY_SCENARIO,
   EVIDENCE_MULTI_FAMILY_SCENARIO,
   EVIDENCE_MIXED_CONTRADICTORY_SCENARIO,
+];
+
+// ---------------------------------------------------------------------------
+// Evidence Engine V2.2 — Agreement / Contradiction Severity / Thesis Health.
+// `CauseContradiction` carries no magnitude (a real V2.1 pipeline limit,
+// documented in its own adapter), so a handful of these scenarios (4/6) need
+// family-level control the CauseSnapshot path can't express. Hand-built
+// `EvidenceItem`/`EvidenceBundle` values, same discipline as this file's own
+// `driver()`/`causeSnapshot()` — real type contracts, hardcoded literals,
+// never `evidence-engine/test-fixtures.ts`. Every number below was verified
+// against the real `computeThesisHealth()` output, not hand-guessed.
+// ---------------------------------------------------------------------------
+
+function evidenceItem(overrides: Partial<EvidenceItem>): EvidenceItem {
+  return {
+    id: `evidence:preview:${overrides.family}:${Math.random().toString(36).slice(2)}`,
+    family: "PRICE_MOMENTUM",
+    kind: "preview",
+    scope: "ASSET",
+    assetSymbol: "PREVIEW",
+    direction: "SUPPORTIVE",
+    strength: { score: 70, band: "STRONG" },
+    reliability: "HIGH",
+    freshness: "FRESH",
+    observedAt: FIXTURE_TIME,
+    source: { type: "MARKET_DATA", name: "preview fixture", refId: null, url: null },
+    provenance: "LIVE",
+    isSimulated: false,
+    title: "Preview evidence",
+    summary: "Preview evidence.",
+    rawMetric: null,
+    normalizedValue: null,
+    timeframe: null,
+    expiresAt: null,
+    metadata: {},
+    ...overrides,
+  };
+}
+
+function evidenceBundle(items: EvidenceItem[]): EvidenceBundle {
+  return {
+    assetSymbol: "PREVIEW",
+    asOf: FIXTURE_TIME,
+    items,
+    coverage: computeEvidenceCoverage(items),
+    provenanceSummary: { liveCount: items.length, simulatedCount: 0, totalCount: items.length },
+    version: 1,
+  };
+}
+
+export type ThesisHealthScenario = {
+  key: string;
+  label: string;
+  horizon: ThesisHorizon;
+  currentItems: EvidenceItem[];
+  previous: ThesisHealthComparisonInput | null;
+};
+
+function healthComparisonInput(items: EvidenceItem[], horizon: ThesisHorizon): ThesisHealthComparisonInput {
+  const bundle = evidenceBundle(items);
+  const health = computeThesisHealth(bundle, horizon, null);
+  return { snapshot: toThesisHealthSnapshot(health, bundle), familyStates: computeFamilyStates(items) };
+}
+
+const S1_PREV: EvidenceItem[] = [
+  evidenceItem({ family: "PRICE_MOMENTUM", direction: "SUPPORTIVE", strength: { score: 60, band: "STRONG" } }),
+];
+export const HEALTH_IMPROVING_SCENARIO: ThesisHealthScenario = {
+  key: "1",
+  label: "Improving — new families confirm the move",
+  horizon: "SWING",
+  currentItems: [
+    evidenceItem({ family: "PRICE_MOMENTUM", direction: "SUPPORTIVE", strength: { score: 60, band: "STRONG" } }),
+    evidenceItem({ family: "VOLUME_LIQUIDITY", direction: "SUPPORTIVE", strength: { score: 80, band: "VERY_STRONG" } }),
+    evidenceItem({ family: "RELATIVE_STRENGTH", direction: "SUPPORTIVE", strength: { score: 80, band: "VERY_STRONG" } }),
+    evidenceItem({ family: "NEWS_CATALYST", direction: "SUPPORTIVE", strength: { score: 80, band: "VERY_STRONG" } }),
+  ],
+  previous: healthComparisonInput(S1_PREV, "SWING"),
+};
+
+const S2_T0: EvidenceItem[] = [
+  evidenceItem({ family: "PRICE_MOMENTUM", direction: "SUPPORTIVE", strength: { score: 85, band: "VERY_STRONG" } }),
+  evidenceItem({ family: "VOLUME_LIQUIDITY", direction: "SUPPORTIVE", strength: { score: 80, band: "VERY_STRONG" } }),
+  evidenceItem({ family: "RELATIVE_STRENGTH", direction: "SUPPORTIVE", strength: { score: 80, band: "VERY_STRONG" } }),
+  evidenceItem({ family: "SECTOR_PEER", direction: "SUPPORTIVE", strength: { score: 70, band: "STRONG" } }),
+  evidenceItem({ family: "NEWS_CATALYST", direction: "SUPPORTIVE", strength: { score: 75, band: "STRONG" } }),
+];
+export const HEALTH_STRONG_WEAKENING_SCENARIO: ThesisHealthScenario = {
+  key: "2",
+  label: "Strong, but weakening — volume confirmation is fading",
+  horizon: "SWING",
+  currentItems: [
+    evidenceItem({ family: "PRICE_MOMENTUM", direction: "SUPPORTIVE", strength: { score: 85, band: "VERY_STRONG" } }),
+    evidenceItem({ family: "RELATIVE_STRENGTH", direction: "SUPPORTIVE", strength: { score: 80, band: "VERY_STRONG" } }),
+    evidenceItem({ family: "SECTOR_PEER", direction: "SUPPORTIVE", strength: { score: 70, band: "STRONG" } }),
+    evidenceItem({ family: "NEWS_CATALYST", direction: "SUPPORTIVE", strength: { score: 75, band: "STRONG" } }),
+    evidenceItem({ family: "VOLUME_LIQUIDITY", direction: "SUPPORTIVE", strength: { score: 55, band: "MODERATE" } }),
+    evidenceItem({ family: "VOLUME_LIQUIDITY", direction: "CONTRADICTORY", strength: { score: 50, band: "MODERATE" } }),
+  ],
+  previous: healthComparisonInput(S2_T0, "SWING"),
+};
+
+const S3_PREV: EvidenceItem[] = [
+  evidenceItem({ family: "PRICE_MOMENTUM", direction: "SUPPORTIVE", strength: { score: 60, band: "STRONG" } }),
+  evidenceItem({ family: "SECTOR_PEER", direction: "SUPPORTIVE", strength: { score: 55, band: "MODERATE" } }),
+];
+export const HEALTH_FRAGILE_WEAKENING_SCENARIO: ThesisHealthScenario = {
+  key: "3",
+  label: "Fragile and weakening — momentum fading, sector turned negative",
+  horizon: "SWING",
+  currentItems: [
+    evidenceItem({ family: "PRICE_MOMENTUM", direction: "SUPPORTIVE", strength: { score: 45, band: "MODERATE" } }),
+    evidenceItem({ family: "SECTOR_PEER", direction: "CONTRADICTORY", strength: { score: 35, band: "MODERATE" } }),
+  ],
+  previous: healthComparisonInput(S3_PREV, "SWING"),
+};
+
+export const HEALTH_INVALIDATING_SCENARIO: ThesisHealthScenario = {
+  key: "4",
+  label: "Invalidating — momentum, volume, and relative strength all reversed",
+  horizon: "SWING",
+  currentItems: [
+    evidenceItem({ family: "PRICE_MOMENTUM", direction: "CONTRADICTORY", strength: { score: 90, band: "VERY_STRONG" } }),
+    evidenceItem({ family: "VOLUME_LIQUIDITY", direction: "CONTRADICTORY", strength: { score: 85, band: "VERY_STRONG" } }),
+    evidenceItem({ family: "RELATIVE_STRENGTH", direction: "CONTRADICTORY", strength: { score: 80, band: "VERY_STRONG" } }),
+  ],
+  previous: null,
+};
+
+export const HEALTH_LOW_COVERAGE_ALIGNED_SCENARIO: ThesisHealthScenario = {
+  key: "5",
+  label: "Low coverage, but what we have agrees",
+  horizon: "LONG_TERM",
+  currentItems: [
+    evidenceItem({ family: "FUNDAMENTAL", direction: "SUPPORTIVE", strength: { score: 80, band: "VERY_STRONG" }, assetSymbol: "PREVIEW" }),
+  ],
+  previous: null,
+};
+
+export const HEALTH_HIGH_COVERAGE_MIXED_SCENARIO: ThesisHealthScenario = {
+  key: "6",
+  label: "High coverage, but families disagree",
+  horizon: "UNKNOWN",
+  currentItems: [
+    evidenceItem({ family: "PRICE_MOMENTUM", direction: "SUPPORTIVE", strength: { score: 80, band: "VERY_STRONG" } }),
+    evidenceItem({ family: "VOLUME_LIQUIDITY", direction: "SUPPORTIVE", strength: { score: 75, band: "STRONG" } }),
+    evidenceItem({ family: "SECTOR_PEER", direction: "SUPPORTIVE", strength: { score: 70, band: "STRONG" } }),
+    evidenceItem({ family: "RELATIVE_STRENGTH", direction: "CONTRADICTORY", strength: { score: 70, band: "STRONG" } }),
+    evidenceItem({ family: "MACRO", direction: "CONTRADICTORY", strength: { score: 60, band: "STRONG" } }),
+    evidenceItem({ family: "MARKET_REGIME", direction: "CONTRADICTORY", strength: { score: 60, band: "STRONG" } }),
+  ],
+  previous: null,
+};
+
+export const THESIS_HEALTH_SCENARIOS: ThesisHealthScenario[] = [
+  HEALTH_IMPROVING_SCENARIO,
+  HEALTH_STRONG_WEAKENING_SCENARIO,
+  HEALTH_FRAGILE_WEAKENING_SCENARIO,
+  HEALTH_INVALIDATING_SCENARIO,
+  HEALTH_LOW_COVERAGE_ALIGNED_SCENARIO,
+  HEALTH_HIGH_COVERAGE_MIXED_SCENARIO,
 ];

@@ -39,6 +39,7 @@ import {
   LEGACY_DUPLICATE_SIGNAL_ITEM,
   OPPORTUNITIES_SCENARIOS,
   RADAR_CARD_SCENARIOS,
+  THESIS_HEALTH_SCENARIOS,
   WAVJOR_IS_WATCHING_SCENARIOS,
   WHAT_MATTERS_SCENARIOS,
   WHILE_YOU_WERE_AWAY_SCENARIOS,
@@ -48,6 +49,11 @@ import {
 } from "@/app/dev/radar-preview/fixtures";
 import { collectEvidence } from "@/features/evidence-engine/collector";
 import { buildEvidencePresentation } from "@/features/evidence-engine/presentation";
+import { computeThesisHealth } from "@/features/evidence-engine/thesis-health";
+import { computeFamilyStates } from "@/features/evidence-engine/family-state";
+import { computeEvidenceCoverage } from "@/features/evidence-engine/coverage";
+import { buildHealthPresentation } from "@/features/evidence-engine/health-presentation";
+import type { EvidenceBundle } from "@/features/evidence-engine/types";
 
 export const metadata: Metadata = { title: "Radar Preview (dev only)" };
 
@@ -262,6 +268,29 @@ export default function RadarPreviewPage() {
     return { scenario, bundle, presentation: buildEvidencePresentation(bundle) };
   });
 
+  // Evidence Engine V2.2 Phase 47 — the real `computeThesisHealth()` /
+  // `buildHealthPresentation()` pipeline over hand-built fixtures (never
+  // `evidence-engine/test-fixtures.ts`; see `fixtures.ts`'s own doc comment).
+  // Every number was verified against real computed output before being
+  // hardcoded into `fixtures.ts` — zero provider calls, zero LLM calls.
+  const thesisHealthSections = THESIS_HEALTH_SCENARIOS.map((scenario) => {
+    const bundle: EvidenceBundle = {
+      assetSymbol: "PREVIEW",
+      asOf: ALWAYS_ON_NOW,
+      items: scenario.currentItems,
+      coverage: computeEvidenceCoverage(scenario.currentItems),
+      provenanceSummary: {
+        liveCount: scenario.currentItems.length,
+        simulatedCount: 0,
+        totalCount: scenario.currentItems.length,
+      },
+      version: 1,
+    };
+    const health = computeThesisHealth(bundle, scenario.horizon, scenario.previous);
+    const familyStates = computeFamilyStates(scenario.currentItems);
+    return { scenario, health, presentation: buildHealthPresentation(health, familyStates) };
+  });
+
   return (
     <div className="mx-auto flex w-full max-w-[1180px] flex-col gap-16 px-6 py-10">
       <div className="border-gold/30 bg-gold/5 flex flex-col gap-1 rounded-xl border p-4">
@@ -344,6 +373,68 @@ export default function RadarPreviewPage() {
                   </ul>
                 </div>
               ),
+            )}
+          </div>
+        ))}
+      </div>
+
+      <div className="flex flex-col gap-10">
+        <h1 className="text-foreground text-lg font-bold">Evidence Engine V2.2 — Thesis Health per-scenario</h1>
+        <p className="text-muted-foreground max-w-2xl text-sm leading-relaxed">
+          The real <code>computeThesisHealth()</code> / <code>buildHealthPresentation()</code> pipeline — SHADOW MODE
+          only, nothing in production reads this. Agreement, contradiction severity, and trend, all deterministic.
+        </p>
+        {thesisHealthSections.map(({ scenario, health, presentation }) => (
+          <div key={scenario.key} className="border-border/60 flex flex-col gap-2 rounded-xl border p-4">
+            <p className="text-muted-foreground text-xs font-semibold tracking-[0.14em] uppercase">
+              Scenario {scenario.key} — {scenario.label}
+            </p>
+            <p className="text-foreground text-base font-bold">{presentation.headline}</p>
+            <p className="text-foreground/70 text-xs">
+              Agreement: {health.agreement.band} · Coverage: {health.coverage.independentFamilyCount} families ·
+              Contradiction: {health.contradiction.severity} · Invalidation risk: {presentation.invalidationRisk}
+            </p>
+            {presentation.supporting.length > 0 && (
+              <div className="flex flex-col gap-1">
+                <p className="text-muted-foreground text-[11px] font-bold tracking-[0.1em] uppercase">Supporting</p>
+                <ul className="flex flex-col gap-1">
+                  {presentation.supporting.map((line, index) => (
+                    <li key={`${line.family}-${index}`} className="text-foreground/85 text-sm">✓ {line.text}</li>
+                  ))}
+                </ul>
+              </div>
+            )}
+            {presentation.weakening.length > 0 && (
+              <div className="flex flex-col gap-1">
+                <p className="text-muted-foreground text-[11px] font-bold tracking-[0.1em] uppercase">Weakening</p>
+                <ul className="flex flex-col gap-1">
+                  {presentation.weakening.map((line, index) => (
+                    <li key={`${line.family}-${index}`} className="text-foreground/85 text-sm">↓ {line.text}</li>
+                  ))}
+                </ul>
+              </div>
+            )}
+            {presentation.criticalContradictions.length > 0 && (
+              <div className="flex flex-col gap-1">
+                <p className="text-muted-foreground text-[11px] font-bold tracking-[0.1em] uppercase">
+                  Critical contradictions
+                </p>
+                <ul className="flex flex-col gap-1">
+                  {presentation.criticalContradictions.map((line, index) => (
+                    <li key={`${line.family}-${index}`} className="text-sm text-red-400">⚠ {line.text}</li>
+                  ))}
+                </ul>
+              </div>
+            )}
+            {presentation.reasons.length > 0 && (
+              <div className="flex flex-col gap-1">
+                <p className="text-muted-foreground text-[11px] font-bold tracking-[0.1em] uppercase">Why it changed</p>
+                <ul className="flex flex-col gap-1">
+                  {presentation.reasons.map((reason, index) => (
+                    <li key={index} className="text-foreground/85 text-sm">{reason}</li>
+                  ))}
+                </ul>
+              </div>
             )}
           </div>
         ))}
