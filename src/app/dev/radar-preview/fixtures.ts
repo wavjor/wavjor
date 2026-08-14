@@ -1,5 +1,6 @@
 import type { RadarSituationRecord } from "@/features/radar-engine/types";
 import type { CauseDriver, CauseSnapshot } from "@/features/cause-attribution/types";
+import { buildDeployableCapitalContext } from "@/features/deployable-capital/builder";
 import type { ThesisSnapshot } from "@/features/thesis-lifecycle/types";
 import type { PersonalRelevanceAssessment } from "@/features/personal-relevance/types";
 import type { DecisionGuidanceAssessment, SetupQualityAssessment } from "@/features/decision-guidance/types";
@@ -1085,6 +1086,10 @@ function decisionProfile(overrides: Partial<DecisionUserProfile> = {}): Decision
     profitProtectionStyle: "BALANCED",
     concentrationTolerance: "MODERATE",
     capitalContext: { investableCapitalRange: null, monthlyContributionRange: null },
+    deployableCapitalContext: buildDeployableCapitalContext(
+      { amount: 5000, totalCash: null, reservedCash: null, currency: null, updatedAt: FIXTURE_TIME },
+      FIXTURE_TIME,
+    ),
     liquidityConstraint: null,
     assetPreferences: { preferred: [], excluded: [] },
     profileConfidence: "HIGH",
@@ -1315,6 +1320,79 @@ const COST_BASIS_UNKNOWN_SCENARIO: HumanActionScenario = {
   },
 };
 
+// ---------------------------------------------------------------------------
+// Cash / Deployable Capital V1 Phase 57 — capital-aware Human Action
+// scenarios. Reuses the EXACT same thesis/setup fixtures as
+// `CONSIDER_BUYING_SCENARIO`/`CONSIDER_ADDING_SCENARIO`/
+// `CONSIDER_SELLING_SCENARIO` above (real `buildHumanActionDecision()`,
+// never a second implementation) — only `personalContext`'s capital fields
+// vary, isolating exactly what capital feasibility changes.
+// ---------------------------------------------------------------------------
+
+const BUY_WITH_CAPITAL_SCENARIO: HumanActionScenario = {
+  key: "K",
+  label: "Cash V1 A — Consider buying + $5,000 known deployable capital (no position-sizing output)",
+  input: {
+    ...CONSIDER_BUYING_SCENARIO.input,
+    personalContext: humanActionPersonal({ hasDeployableCapital: true }),
+  },
+};
+
+const BUY_ZERO_CAPITAL_SCENARIO: HumanActionScenario = {
+  key: "L",
+  label: "Cash V1 B — Strong setup + $0 explicit deployable capital -> blocked, not a weak-setup message",
+  input: {
+    ...CONSIDER_BUYING_SCENARIO.input,
+    personalContext: humanActionPersonal({ hasDeployableCapital: false }),
+  },
+};
+
+const BUY_UNKNOWN_CAPITAL_SCENARIO: HumanActionScenario = {
+  key: "M",
+  label: "Cash V1 C — Strong setup + capital unknown -> still Consider Buying, with an honest capital caution",
+  input: {
+    ...CONSIDER_BUYING_SCENARIO.input,
+    personalContext: humanActionPersonal({ hasDeployableCapital: null, deployableCapitalContext: null }),
+  },
+};
+
+const ADD_WITH_CAPITAL_SCENARIO: HumanActionScenario = {
+  key: "N",
+  label: "Cash V1 D — Consider adding + known deployable capital",
+  input: {
+    ...CONSIDER_ADDING_SCENARIO.input,
+    personalContext: humanActionPersonal({
+      personalRelevance: personalRelevance({ isHeld: true, portfolioWeightPercent: 5, riskAlignment: "ALIGNED" }),
+      hasDeployableCapital: true,
+    }),
+  },
+};
+
+const ADD_BLOCKED_BY_ZERO_CAPITAL_SCENARIO: HumanActionScenario = {
+  key: "O",
+  label: "Cash V1 E — Very strong improving thesis but $0 capital -> Hold, not Consider Adding",
+  input: {
+    ...CONSIDER_ADDING_SCENARIO.input,
+    personalContext: humanActionPersonal({
+      personalRelevance: personalRelevance({ isHeld: true, portfolioWeightPercent: 5, riskAlignment: "ALIGNED" }),
+      hasDeployableCapital: false,
+    }),
+  },
+};
+
+const SELL_UNKNOWN_CAPITAL_SCENARIO: HumanActionScenario = {
+  key: "P",
+  label: "Cash V1 F — Consider selling with capital unknown; an exit is never blocked/cautioned by capital status",
+  input: {
+    ...CONSIDER_SELLING_SCENARIO.input,
+    personalContext: humanActionPersonal({
+      personalRelevance: personalRelevance({ isHeld: true, portfolioWeightPercent: 9, riskAlignment: "ALIGNED" }),
+      hasDeployableCapital: null,
+      deployableCapitalContext: null,
+    }),
+  },
+};
+
 export const HUMAN_ACTION_SCENARIOS: HumanActionScenario[] = [
   CONSIDER_BUYING_SCENARIO,
   WAIT_SCENARIO,
@@ -1326,6 +1404,12 @@ export const HUMAN_ACTION_SCENARIOS: HumanActionScenario[] = [
   NO_ACTION_NEEDED_SCENARIO,
   INCOMPLETE_PROFILE_SCENARIO,
   COST_BASIS_UNKNOWN_SCENARIO,
+  BUY_WITH_CAPITAL_SCENARIO,
+  BUY_ZERO_CAPITAL_SCENARIO,
+  BUY_UNKNOWN_CAPITAL_SCENARIO,
+  ADD_WITH_CAPITAL_SCENARIO,
+  ADD_BLOCKED_BY_ZERO_CAPITAL_SCENARIO,
+  SELL_UNKNOWN_CAPITAL_SCENARIO,
 ];
 
 export function buildHumanActionPreviewDecisions() {

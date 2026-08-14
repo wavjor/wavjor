@@ -4,12 +4,14 @@ import { useState, useTransition } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { cn } from "@/lib/utils";
+import { Input } from "@/components/ui/input";
+import { cn, formatCurrency } from "@/lib/utils";
 import { ChoiceGrid } from "@/components/onboarding/choice-grid";
 import {
   completeInvestmentProfileReview,
   saveAssetClassPreferences,
   saveCapitalContext,
+  saveDeployableCapital,
   saveHorizonAndActivity,
   saveInvestmentGoal,
   saveLossAndProfitPreferences,
@@ -61,12 +63,14 @@ const INTEREST_OPTIONS: { value: InvestmentInterest; label: string }[] = [
 ];
 
 function Section({
+  id,
   title,
   description,
   children,
   onSave,
   isPending,
 }: {
+  id?: string;
   title: string;
   description?: string;
   children: React.ReactNode;
@@ -74,7 +78,7 @@ function Section({
   isPending: boolean;
 }) {
   return (
-    <Card>
+    <Card id={id}>
       <CardHeader>
         <CardTitle className="text-base">{title}</CardTitle>
         {description && <CardDescription>{description}</CardDescription>}
@@ -106,6 +110,12 @@ export function InvestmentProfileForm({ defaultProfile }: { defaultProfile: Pers
         defaultHorizon={defaultProfile.investmentHorizon}
         defaultActivityStyle={defaultProfile.activityStyle}
         defaultExperienceLevel={defaultProfile.experienceLevel}
+      />
+      <DeployableCapitalSection
+        defaultAmount={defaultProfile.deployableCapitalAmount}
+        defaultTotalCash={defaultProfile.deployableCapitalTotalCash}
+        defaultReservedCash={defaultProfile.deployableCapitalReservedCash}
+        defaultUpdatedAt={defaultProfile.deployableCapitalUpdatedAt}
       />
       <CapitalSection
         defaultCapitalRange={defaultProfile.investableCapitalRange}
@@ -311,6 +321,124 @@ function HorizonActivitySection({
           options={EXPERIENCE_LEVELS.map((option) => ({ value: option, label: EXPERIENCE_LEVEL_LABEL[option] }))}
         />
       </div>
+    </Section>
+  );
+}
+
+/** Cash / Deployable Capital V1 Phase 8/21 — deliberately separate from `CapitalSection` below (which only ever writes a privacy-preserving band). This is the one place a real numeric figure is entered; "Available now"/"Reserved" are optional context, "Wavjor may consider deployable" is always shown as the derived read-only result. */
+function DeployableCapitalSection({
+  defaultAmount,
+  defaultTotalCash,
+  defaultReservedCash,
+  defaultUpdatedAt,
+}: {
+  defaultAmount: number | null;
+  defaultTotalCash: number | null;
+  defaultReservedCash: number | null;
+  defaultUpdatedAt: string | null;
+}) {
+  const [totalCash, setTotalCash] = useState<string>(defaultTotalCash?.toString() ?? "");
+  const [reservedCash, setReservedCash] = useState<string>(defaultReservedCash?.toString() ?? "");
+  const [amount, setAmount] = useState<string>(defaultAmount?.toString() ?? "");
+  const [updatedAt, setUpdatedAt] = useState<string | null>(defaultUpdatedAt);
+  const [isPending, startTransition] = useTransition();
+
+  function parseAmount(value: string): number | null {
+    if (value.trim() === "") return null;
+    const parsed = Number(value);
+    return Number.isFinite(parsed) && parsed >= 0 ? parsed : null;
+  }
+
+  const parsedAmount = parseAmount(amount);
+  const parsedTotal = parseAmount(totalCash);
+  const parsedReserved = parseAmount(reservedCash);
+  // Mirrors `deployable-capital/builder.ts`'s own priority: an explicit
+  // amount wins; otherwise total-minus-reserved when BOTH are present.
+  const derivedPreview =
+    parsedAmount !== null
+      ? parsedAmount
+      : parsedTotal !== null && parsedReserved !== null
+        ? Math.max(0, parsedTotal - parsedReserved)
+        : null;
+
+  function handleSave() {
+    if (isPending) return;
+    startTransition(async () => {
+      const result = await saveDeployableCapital({
+        amount: parsedAmount,
+        totalCash: parsedTotal,
+        reservedCash: parsedReserved,
+      });
+      if ("error" in result) {
+        toast.error(result.error);
+        return;
+      }
+      setUpdatedAt(new Date().toISOString());
+      toast.success("Available capital updated.");
+    });
+  }
+
+  return (
+    <Section
+      id="deployable-capital"
+      title="Capital available to invest"
+      description="A real, current figure Wavjor treats as available for new positions — separate from the rough range below. Clearing a field back to blank returns it to 'not set,' never zero."
+      onSave={handleSave}
+      isPending={isPending}
+    >
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+        <div className="flex flex-col gap-1.5">
+          <label className="text-sm font-medium" htmlFor="deployable-capital-amount">
+            Wavjor may consider deployable
+          </label>
+          <Input
+            id="deployable-capital-amount"
+            type="number"
+            min={0}
+            inputMode="decimal"
+            placeholder="e.g. 5000"
+            value={amount}
+            onChange={(e) => setAmount(e.target.value)}
+          />
+        </div>
+        <div className="flex flex-col gap-1.5">
+          <label className="text-sm font-medium" htmlFor="deployable-capital-total">
+            Available now (optional)
+          </label>
+          <Input
+            id="deployable-capital-total"
+            type="number"
+            min={0}
+            inputMode="decimal"
+            placeholder="e.g. 10000"
+            value={totalCash}
+            onChange={(e) => setTotalCash(e.target.value)}
+          />
+        </div>
+        <div className="flex flex-col gap-1.5">
+          <label className="text-sm font-medium" htmlFor="deployable-capital-reserved">
+            Reserved (optional)
+          </label>
+          <Input
+            id="deployable-capital-reserved"
+            type="number"
+            min={0}
+            inputMode="decimal"
+            placeholder="e.g. 2000"
+            value={reservedCash}
+            onChange={(e) => setReservedCash(e.target.value)}
+          />
+        </div>
+      </div>
+      <p className="text-muted-foreground text-sm">
+        Wavjor may consider deployable:{" "}
+        <span className="text-foreground font-semibold">
+          {derivedPreview !== null ? formatCurrency(derivedPreview) : "Not set"}
+        </span>
+      </p>
+      <p className="text-muted-foreground/70 text-xs">
+        Updated: {updatedAt ? new Date(updatedAt).toLocaleDateString() : "Never"}
+      </p>
     </Section>
   );
 }

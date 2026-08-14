@@ -144,7 +144,10 @@ export default async function DashboardPage() {
           </div>
 
           <div style={{ animationDelay: "100ms" }} className={REVEAL}>
-            <PortfolioCommand monitoringStatus={backgroundIntelligence.monitoringStatus} />
+            <PortfolioCommand
+              monitoringStatus={backgroundIntelligence.monitoringStatus}
+              deployableCapitalContext={investmentProfileBundle.decisionUserProfile.deployableCapitalContext}
+            />
           </div>
 
           {!decisionReady && !hasUrgentToday && (

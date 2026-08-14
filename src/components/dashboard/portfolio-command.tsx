@@ -1,6 +1,7 @@
 "use client";
 
 import { useMemo } from "react";
+import Link from "next/link";
 import { Badge } from "@/components/ui/badge";
 import { cn, formatCurrency, formatPercent } from "@/lib/utils";
 import { useLivePortfolio } from "@/hooks/use-live-portfolio";
@@ -10,6 +11,8 @@ import {
   type RiskPresentationTier,
 } from "@/lib/portfolio-metrics";
 import type { BackgroundMonitoringStatus } from "@/features/background-intelligence/types";
+import { buildDeployableCapitalDashboardDisplay } from "@/features/deployable-capital/presentation";
+import type { DeployableCapitalContext } from "@/features/deployable-capital/types";
 
 const RISK_BADGE_LABEL: Record<RiskPresentationTier, string> = {
   LOW: "Low risk",
@@ -57,11 +60,15 @@ const RISK_BADGE_VARIANT: Record<
 export function PortfolioCommand({
   className,
   monitoringStatus,
+  deployableCapitalContext,
 }: {
   className?: string;
   monitoringStatus: BackgroundMonitoringStatus;
+  /** Cash / Deployable Capital V1 — Phase 24: replaces the old `cashBalance`-driven "Cash" stat, which had no real write path and was always $0 for real users (see the feature's final report). `undefined`/`null` renders the same honest "Not set" state as `UNKNOWN`. */
+  deployableCapitalContext?: DeployableCapitalContext | null;
 }) {
-  const { holdings, cashBalance, metrics, dailyChange } = useLivePortfolio();
+  const { holdings, metrics, dailyChange } = useLivePortfolio();
+  const capitalDisplay = buildDeployableCapitalDashboardDisplay(deployableCapitalContext);
 
   const isPositive = metrics.totalPnlValue >= 0;
   const riskTier = riskPresentationTier(metrics.riskRating, metrics.diversificationIndex);
@@ -148,8 +155,25 @@ export function PortfolioCommand({
 
       <div className="flex flex-wrap items-center gap-x-6 gap-y-1.5 text-sm">
         <span className="flex items-baseline gap-1.5">
-          <span className="text-muted-foreground text-xs">Cash</span>
-          <span className="font-semibold tabular-nums">{formatCurrency(cashBalance)}</span>
+          <span className="text-muted-foreground text-xs">Available to invest</span>
+          {capitalDisplay.status === "SET" ? (
+            <span className="font-semibold tabular-nums">
+              {formatCurrency(capitalDisplay.amount!)}
+              {capitalDisplay.caption && (
+                <span className="text-muted-foreground ml-1 text-xs font-normal">({capitalDisplay.caption})</span>
+              )}
+            </span>
+          ) : (
+            <span className="flex items-baseline gap-1.5">
+              <span className="text-muted-foreground font-medium">Not set</span>
+              <Link
+                href="/settings/investment-profile#deployable-capital"
+                className="text-intelligence text-xs font-semibold hover:underline"
+              >
+                Set amount
+              </Link>
+            </span>
+          )}
         </span>
         <span className="flex items-baseline gap-1.5">
           <span className="text-muted-foreground text-xs">Holdings</span>
