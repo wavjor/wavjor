@@ -791,8 +791,31 @@ export function buildRadarIntelligencePresentation(
   // entirely) there's nothing to cross-check against, so the transition is
   // shown as-is (exact pre-existing behavior); when `humanAction` IS
   // available, it must agree with the transition's own `toAction`.
+  //
+  // P0 hotfix — `recentTransitionsBySymbol`'s own lookback is 7 DAYS
+  // (`recent-transitions.ts`), so the `toAction` agreement check above was
+  // not enough on its own: a real transition from days/hours ago that
+  // simply hasn't been superseded by a NEWER action still passed it,
+  // producing "Changed from Hold" next to a CURRENT-tick reason of "Nothing
+  // has changed meaningfully" (`stabilityHeld`'s own fallback copy,
+  // `human-action-engine/builder.ts`) whenever the action held steady for
+  // more than one evaluation cycle — a real production regression (two
+  // true statements about DIFFERENT time windows, presented as one
+  // incoherent card). The canonical `DecisionSnapshot` already carries the
+  // exact signal needed: `actionChangedAt` only equals `observedAt` on the
+  // evaluation where the action genuinely just changed. Gated ONLY for the
+  // canonical `SNAPSHOT`-sourced path (the one every production owned-position
+  // card takes) — the rarer `FALLBACK_COMPUTED` path (no snapshot to check)
+  // keeps its exact pre-existing behavior rather than being silently
+  // suppressed on unrelated missing data.
+  const currentSnapshot = humanActionSource === "SNAPSHOT" ? (humanActionContext?.latestSnapshot ?? null) : null;
+  const actionChangedThisEvaluation = currentSnapshot
+    ? currentSnapshot.actionChangedAt === currentSnapshot.observedAt
+    : true;
   const recentTransition =
-    recentTransitionRaw && (!humanAction || recentTransitionRaw.toAction === humanAction.action)
+    recentTransitionRaw &&
+    actionChangedThisEvaluation &&
+    (!humanAction || recentTransitionRaw.toAction === humanAction.action)
       ? recentTransitionRaw
       : null;
 

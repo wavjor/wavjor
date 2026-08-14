@@ -553,12 +553,17 @@ describe("radar-intelligence-presentation — recentTransition (Position Protect
     expect(presentation.recentTransition).toBeNull();
   });
 
-  it("a transition whose toAction MATCHES the canonical current action is shown", () => {
+  it("a transition whose toAction MATCHES the canonical current action, AND that changed at THIS evaluation, is shown", () => {
     const record = buildRadarSituationRecordFixture({ primarySymbol: "TSLA", lastObservedAt: "2026-08-14T18:05:00.000Z" });
     const latestSnapshot = buildDecisionSnapshotFixture({
       symbol: "TSLA",
       action: "CONSIDER_SELLING",
       observedAt: "2026-08-14T18:05:00.000Z",
+      // P0 hotfix — the action must have changed AT this evaluation for a
+      // "Changed from X" badge to be coherent; a fixture that only sets
+      // `observedAt` (leaving `actionChangedAt` at its unrelated base-fixture
+      // default) doesn't represent a real "just changed" snapshot.
+      actionChangedAt: "2026-08-14T18:05:00.000Z",
     });
     const currentTransition = {
       headline: "Decision changed",
@@ -579,6 +584,86 @@ describe("radar-intelligence-presentation — recentTransition (Position Protect
       { recentTransitionsBySymbol: new Map([["TSLA", currentTransition]]) },
     );
     expect(presentation.recentTransition).toEqual(currentTransition);
+  });
+
+  it("P0 hotfix — a real transition that happened on a PRIOR evaluation (action unchanged since) is suppressed, even though toAction still matches the current action and hasn't been superseded", () => {
+    // Reproduces the exact live production bug: ONDS/TSLA/AAPL showed
+    // "Changed from Hold" (a real Hold->Sell transition from ~45 minutes /
+    // several ticks earlier) simultaneously with "Nothing has changed
+    // meaningfully since the last check" (the CURRENT tick's own stable,
+    // no-op reason) — two true statements about DIFFERENT time windows,
+    // presented as one incoherent card. The `toAction === current action`
+    // check alone (pre-existing) does not catch this: the transition is
+    // still the most recent one and hasn't been superseded by anything
+    // newer, so it passed that check. `recentTransitionsBySymbol`'s own
+    // lookback window is 7 DAYS (`recent-transitions.ts`), so without this
+    // additional check ANY position that transitioned once and then held
+    // steady would show a stale "Changed from X" badge for up to a week.
+    const record = buildRadarSituationRecordFixture({ primarySymbol: "ONDS", lastObservedAt: "2026-08-14T20:50:00.000Z" });
+    const latestSnapshot = buildDecisionSnapshotFixture({
+      symbol: "ONDS",
+      action: "CONSIDER_SELLING",
+      reason: "Nothing has changed meaningfully since the last check, so this stays the same for now.",
+      observedAt: "2026-08-14T20:50:00.000Z",
+      actionChangedAt: "2026-08-14T20:05:00.000Z", // changed 45 minutes ago, NOT this tick
+    });
+    const staleButUnsupersededTransition = {
+      headline: "Decision changed",
+      subheadline: "Hold → Consider selling",
+      explanation: "The thesis broke down.",
+      occurredAt: "2026-08-14T20:05:00.000Z",
+      severity: "CRITICAL" as const,
+      toAction: "CONSIDER_SELLING" as const, // matches current action — never superseded
+    };
+    const presentation = buildRadarIntelligencePresentation(
+      record,
+      {
+        now: "2026-08-14T20:50:00.000Z",
+        personal: { decisionProfile: null, hasDeployableCapital: null, assetExcluded: false },
+        position: null,
+        latestSnapshot,
+      },
+      { recentTransitionsBySymbol: new Map([["ONDS", staleButUnsupersededTransition]]) },
+    );
+    // The forbidden combination the P0 report named: current action shown
+    // with a "nothing changed" reason must NEVER simultaneously carry a
+    // "Changed from X" badge.
+    expect(presentation.humanAction?.reason).toBe(
+      "Nothing has changed meaningfully since the last check, so this stays the same for now.",
+    );
+    expect(presentation.recentTransition).toBeNull();
+  });
+
+  it("the FALLBACK_COMPUTED path (no latestSnapshot) keeps its exact pre-existing behavior — the new freshness gate only applies to the canonical SNAPSHOT-sourced path", () => {
+    const record = buildRadarSituationRecordFixture({ primarySymbol: "AAPL" });
+    const transition = {
+      headline: "Decision changed",
+      subheadline: "Hold → Consider reducing",
+      explanation: "x",
+      occurredAt: "2026-08-10T12:00:00.000Z", // days old
+      severity: "HIGH" as const,
+      toAction: "CONSIDER_REDUCING" as const,
+    };
+    const presentation = buildRadarIntelligencePresentation(
+      record,
+      {
+        now: "2026-08-14T18:05:00.000Z",
+        personal: { decisionProfile: null, hasDeployableCapital: null, assetExcluded: false },
+        position: null,
+        // No latestSnapshot supplied at all -> FALLBACK_COMPUTED path (or
+        // humanAction: null if the fallback computation itself finds
+        // nothing) -> the humanActionSource !== "SNAPSHOT" guard means this
+        // transition is judged only by the pre-existing toAction check.
+      },
+      { recentTransitionsBySymbol: new Map([["AAPL", transition]]) },
+    );
+    // Whatever humanAction resolves to here, the freshness gate must not
+    // have been the reason recentTransition was nulled — only a genuine
+    // toAction mismatch (or humanAction being unavailable) should do that,
+    // exactly like before this hotfix.
+    if (!presentation.humanAction || presentation.humanAction.action === "CONSIDER_REDUCING") {
+      expect(presentation.recentTransition).toEqual(transition);
+    }
   });
 });
 
