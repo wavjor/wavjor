@@ -2,12 +2,13 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { CreditCard, Shield, User, type LucideIcon } from "lucide-react";
+import { Compass, CreditCard, Shield, User, type LucideIcon } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { PageHeader } from "@/components/ui/page-header";
 
 const tabs: Array<{ label: string; href: string; icon: LucideIcon }> = [
   { label: "Profile", href: "/settings/profile", icon: User },
+  { label: "Investment Profile", href: "/settings/investment-profile", icon: Compass },
   { label: "Billing & Plans", href: "/settings/billing", icon: CreditCard },
   { label: "Security & Notifications", href: "/settings/security", icon: Shield },
 ];

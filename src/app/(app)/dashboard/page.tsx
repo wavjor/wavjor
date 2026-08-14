@@ -14,6 +14,7 @@ import { WavjorRadar } from "@/components/dashboard/wavjor-radar";
 import { buildRadarCandidates } from "@/components/dashboard/wavjor-radar-helpers";
 import { WavjorWatching } from "@/components/dashboard/wavjor-watching";
 import { WhileYouWereAway } from "@/components/dashboard/while-you-were-away";
+import { InvestmentProfileCta } from "@/components/dashboard/investment-profile-cta";
 import { AskWavjorFloatingButton } from "@/components/ai/ask-wavjor-floating-button";
 import {
   runAlertCheckForSession,
@@ -21,6 +22,7 @@ import {
 } from "@/features/alerts/trigger-engine";
 import { getBackgroundIntelligenceAction } from "@/features/background-intelligence/actions";
 import { getWavjorIntelligenceAction } from "@/features/intelligence-engine/actions";
+import { getServerPersonalInvestmentProfileBundle } from "@/features/investment-profile/service";
 
 export const metadata: Metadata = { title: "Dashboard" };
 
@@ -28,7 +30,7 @@ export const metadata: Metadata = { title: "Dashboard" };
 const REVEAL = "animate-in fade-in slide-in-from-bottom-1 duration-300";
 
 export default async function DashboardPage() {
-  const [displayName, instruments, , , backgroundIntelligence, intelligenceResult] =
+  const [displayName, instruments, , , backgroundIntelligence, intelligenceResult, investmentProfileBundle] =
     await Promise.all([
       getDisplayName(),
       getMarketIndices(),
@@ -36,6 +38,7 @@ export default async function DashboardPage() {
       runPersonalAlertCheckForSession(),
       getBackgroundIntelligenceAction(),
       getWavjorIntelligenceAction(),
+      getServerPersonalInvestmentProfileBundle(),
     ]);
 
   // The ONE Brain run this Dashboard load performs — "What Matters to You
@@ -93,6 +96,10 @@ export default async function DashboardPage() {
 
           <div style={{ animationDelay: "100ms" }} className={REVEAL}>
             <PortfolioCommand monitoringStatus={backgroundIntelligence.monitoringStatus} />
+          </div>
+
+          <div style={{ animationDelay: "120ms" }} className={REVEAL}>
+            <InvestmentProfileCta decisionReady={investmentProfileBundle.completeness.decisionReadyProfile} />
           </div>
         </div>
 
