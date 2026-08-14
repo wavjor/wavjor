@@ -39,6 +39,12 @@ export function AssetHeader({ detail }: { detail: AssetDetailSummary }) {
   const isPositive = detail.changePercent >= 0;
   const trendClass = isPositive ? "text-gain" : "text-loss";
   const changeValue = (detail.price * detail.changePercent) / 100;
+  // Always-On Fix V1 Phase 15 — the audited bug: this badge used to read
+  // `isUsMarketSessionOpen()` unconditionally, so a crypto asset page
+  // showed "Markets closed" overnight/weekends purely because NYSE was
+  // closed, even though crypto trades continuously. Crypto never uses US
+  // equity-hours logic; every other category keeps the real session check.
+  const isCrypto = detail.category === "crypto";
   const marketsOpen = isUsMarketSessionOpen();
 
   return (
@@ -49,9 +55,13 @@ export function AssetHeader({ detail }: { detail: AssetDetailSummary }) {
           <Badge variant="outline">{detail.symbol}</Badge>
           <Badge variant="outline">{ASSET_CATEGORY_LABEL[detail.category]}</Badge>
           {detail.exchange && <Badge variant="outline">{detail.exchange}</Badge>}
-          <Badge variant={marketsOpen ? "profit" : "outline"}>
-            {marketsOpen ? "Markets open" : "Markets closed"}
-          </Badge>
+          {isCrypto ? (
+            <Badge variant="profit">Trades 24/7</Badge>
+          ) : (
+            <Badge variant={marketsOpen ? "profit" : "outline"}>
+              {marketsOpen ? "Markets open" : "Markets closed"}
+            </Badge>
+          )}
         </div>
         <div className="flex flex-wrap items-baseline gap-2">
           <span className="text-3xl font-bold tabular-nums">
