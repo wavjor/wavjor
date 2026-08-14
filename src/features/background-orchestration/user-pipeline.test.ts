@@ -726,6 +726,88 @@ describe("user pipeline — Position Protection & Decision Tracking V1 integrati
   });
 });
 
+describe("user pipeline — Smart Alerts V2 integration (Phase 36/37/38)", () => {
+  it("without an injected runSmartAlerts, Smart Alerts is skipped entirely — zero behavior change", async () => {
+    const harness = makeHarness({
+      loadHumanActionContext: async () => ({ decisionProfile: null, positionsBySymbol: new Map(), hasDeployableCapital: true }),
+      runDecisionTracking: async () => ({
+        evaluatedSymbols: ["AAPL"],
+        snapshots: [],
+        materialTransitions: [],
+        persisted: true,
+        warnings: [],
+      }),
+    });
+    const { run } = await execute(buildChangeDrivenJob(), harness);
+    expect(run?.status).toBe("SUCCEEDED");
+    const persist = run?.stageResults.find((entry) => entry.stage === "PERSIST_RESULTS");
+    expect(persist?.counts.smartAlertEvaluated).toBeUndefined();
+  });
+
+  it("with runSmartAlerts injected, it runs after decision tracking using that SAME run's transitions/snapshots, and its counts land on PERSIST_RESULTS", async () => {
+    let receivedTransitionCount: number | null = null;
+    let receivedDecisionReady: boolean | null = null;
+    const harness = makeHarness({
+      loadHumanActionContext: async () => ({
+        decisionProfile: { effectiveRiskProfile: "BALANCED", horizon: "SWING", activityStyle: null, lossTolerance: null, profitProtectionStyle: null, concentrationTolerance: null, capitalContext: { investableCapitalRange: null, monthlyContributionRange: null }, liquidityConstraint: null, assetPreferences: { preferred: [], excluded: [] }, profileConfidence: "HIGH", decisionReady: true },
+        positionsBySymbol: new Map(),
+        hasDeployableCapital: true,
+      }),
+      runDecisionTracking: async () => ({
+        evaluatedSymbols: ["AAPL"],
+        snapshots: [],
+        materialTransitions: [{ eventId: "u:AAPL:t:2" } as never],
+        persisted: true,
+        warnings: [],
+      }),
+      runSmartAlerts: async (params) => {
+        receivedTransitionCount = params.transitions.length;
+        receivedDecisionReady = params.decisionReady;
+        return {
+          smartAlertEvaluated: 1,
+          smartAlertCreated: 1,
+          smartAlertSuppressed: 0,
+          bySeverity: { LOW: 0, MEDIUM: 0, HIGH: 1, CRITICAL: 0 },
+          byCategory: { POSITION_RISK: 1, POSITION_RECOVERY: 0, NEW_OPPORTUNITY: 0, OPPORTUNITY_WEAKENED: 0, DECISION_CHANGED: 0, THESIS_WARNING: 0, PROFILE_OR_PORTFOLIO_RISK: 0, SYSTEM_STATUS: 0 },
+          notificationEligibleCount: 1,
+          persisted: true,
+          warnings: [],
+        };
+      },
+    });
+
+    const { run } = await execute(buildChangeDrivenJob(), harness);
+    expect(run?.status).toBe("SUCCEEDED");
+    expect(receivedTransitionCount).toBe(1);
+    expect(receivedDecisionReady).toBe(true);
+    const persist = run?.stageResults.find((entry) => entry.stage === "PERSIST_RESULTS");
+    expect(persist?.counts.smartAlertEvaluated).toBe(1);
+    expect(persist?.counts.smartAlertCreated).toBe(1);
+    expect(persist?.counts.smartAlertPersisted).toBe(1);
+  });
+
+  it("a Smart Alerts failure is best-effort — never fails the already-successful pipeline run, and Decision Tracking's own success is unaffected", async () => {
+    const harness = makeHarness({
+      loadHumanActionContext: async () => ({ decisionProfile: null, positionsBySymbol: new Map(), hasDeployableCapital: true }),
+      runDecisionTracking: async () => ({
+        evaluatedSymbols: ["AAPL"],
+        snapshots: [],
+        materialTransitions: [],
+        persisted: true,
+        warnings: [],
+      }),
+      runSmartAlerts: async () => {
+        throw new Error("notifications table unavailable");
+      },
+    });
+    const { run } = await execute(buildChangeDrivenJob(), harness);
+    expect(run?.status).toBe("SUCCEEDED");
+    const persist = run?.stageResults.find((entry) => entry.stage === "PERSIST_RESULTS");
+    expect(persist?.counts.decisionTrackingPersisted).toBe(1); // decision tracking's own counts still landed
+    expect(await harness.radarRepo.listSituations(USER)).not.toHaveLength(0);
+  });
+});
+
 describe("user pipeline — failure semantics", () => {
   it("Signal persistence failure prevents success and maps to bounded retry", async () => {
     const base = makeHarness();
