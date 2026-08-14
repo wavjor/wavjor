@@ -6,6 +6,7 @@ import { deriveEffectiveRiskProfile } from "@/features/investment-profile/risk";
 import {
   saveAssetClassPreferencesSchema,
   saveCapitalContextSchema,
+  saveDeployableCapitalSchema,
   saveHorizonAndActivitySchema,
   saveInvestmentGoalSchema,
   saveLossAndProfitPreferencesSchema,
@@ -133,6 +134,42 @@ export async function saveCapitalContext(input: unknown): Promise<{ error: strin
       investable_capital_range: parsed.data.investableCapitalRange,
       monthly_contribution_range: parsed.data.monthlyContributionRange,
       liquidity_need: parsed.data.liquidityNeed,
+    },
+    { onConflict: "user_id" },
+  );
+  if (error) return { error: error.message };
+
+  revalidateProfilePaths();
+  return { success: true };
+}
+
+/**
+ * Cash / Deployable Capital V1 — separate from `saveCapitalContext` above
+ * (that one only ever writes privacy-preserving BANDS). This is the one
+ * write path for a real numeric figure, and the one place
+ * `deployable_capital_updated_at` is stamped — always server-side
+ * (`new Date()`), never a client-supplied timestamp, so the staleness
+ * policy in `deployable-capital/builder.ts` can't be gamed or desynced.
+ */
+export async function saveDeployableCapital(input: unknown): Promise<{ error: string } | { success: true }> {
+  const parsed = saveDeployableCapitalSchema.safeParse(input);
+  if (!parsed.success) {
+    return { error: parsed.error.issues[0]?.message ?? "Invalid input." };
+  }
+
+  const { user, isPreview, supabase } = await resolveSession();
+  if (!user) {
+    return isPreview ? { success: true } : { error: "Not authenticated." };
+  }
+
+  const { error } = await supabase.from("user_settings").upsert(
+    {
+      user_id: user.id,
+      deployable_capital_amount: parsed.data.amount,
+      deployable_capital_total_cash: parsed.data.totalCash,
+      deployable_capital_reserved_cash: parsed.data.reservedCash,
+      deployable_capital_currency: "USD",
+      deployable_capital_updated_at: new Date().toISOString(),
     },
     { onConflict: "user_id" },
   );

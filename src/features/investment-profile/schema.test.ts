@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   saveAssetClassPreferencesSchema,
   saveCapitalContextSchema,
+  saveDeployableCapitalSchema,
   saveHorizonAndActivitySchema,
   saveInvestmentGoalSchema,
   saveLossAndProfitPreferencesSchema,
@@ -101,6 +102,33 @@ describe("saveCapitalContextSchema", () => {
       liquidityNeed: null,
     });
     expect(result.success).toBe(false);
+  });
+});
+
+describe("saveDeployableCapitalSchema", () => {
+  it("accepts an explicit amount with no total/reserved", () => {
+    const result = saveDeployableCapitalSchema.safeParse({ amount: 5000, totalCash: null, reservedCash: null });
+    expect(result.success).toBe(true);
+  });
+
+  it("accepts a total/reserved pair with no explicit amount", () => {
+    const result = saveDeployableCapitalSchema.safeParse({ amount: null, totalCash: 10000, reservedCash: 4000 });
+    expect(result.success).toBe(true);
+  });
+
+  it("accepts every field null (clearing back to unknown)", () => {
+    const result = saveDeployableCapitalSchema.safeParse({ amount: null, totalCash: null, reservedCash: null });
+    expect(result.success).toBe(true);
+  });
+
+  it("rejects a negative amount", () => {
+    const result = saveDeployableCapitalSchema.safeParse({ amount: -1, totalCash: null, reservedCash: null });
+    expect(result.success).toBe(false);
+  });
+
+  it("accepts an explicit zero (a real, known zero — distinct from null)", () => {
+    const result = saveDeployableCapitalSchema.safeParse({ amount: 0, totalCash: null, reservedCash: null });
+    expect(result.success).toBe(true);
   });
 });
 

@@ -16,7 +16,7 @@ import { BALANCED_INVESTOR_FIXTURE } from "@/features/investment-profile/test-fi
 describe("Decision Guidance V2 readiness", () => {
   it("a decision-ready profile exposes every field the future engine needs", () => {
     const completeness = computePersonalInvestmentProfileCompleteness(BALANCED_INVESTOR_FIXTURE, 2);
-    const decisionProfile = toDecisionUserProfile(BALANCED_INVESTOR_FIXTURE, completeness);
+    const decisionProfile = toDecisionUserProfile(BALANCED_INVESTOR_FIXTURE, completeness, "2026-08-14T12:00:00.000Z");
 
     // Market-level decision inputs.
     expect(decisionProfile.effectiveRiskProfile).toBeTruthy();
@@ -63,7 +63,7 @@ describe("Decision Guidance V2 readiness", () => {
 
   it("does not output any BUY/SELL/ADD/REDUCE instruction — this module is input infrastructure only", () => {
     const completeness = computePersonalInvestmentProfileCompleteness(BALANCED_INVESTOR_FIXTURE, 1);
-    const decisionProfile = toDecisionUserProfile(BALANCED_INVESTOR_FIXTURE, completeness);
+    const decisionProfile = toDecisionUserProfile(BALANCED_INVESTOR_FIXTURE, completeness, "2026-08-14T12:00:00.000Z");
     const serialized = JSON.stringify(decisionProfile);
     for (const forbiddenAction of ["BUY", "SELL", "STRONG_BUY", "STRONG_SELL"]) {
       expect(serialized).not.toContain(forbiddenAction);

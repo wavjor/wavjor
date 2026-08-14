@@ -52,6 +52,21 @@ export const saveCapitalContextSchema = z.object({
 });
 export type SaveCapitalContextInput = z.infer<typeof saveCapitalContextSchema>;
 
+/**
+ * Cash / Deployable Capital V1 (Phase 6/21) — the simplest safe model: an
+ * explicit deployable amount, with optional total/reserved context only
+ * used to DERIVE a figure when `amount` itself is left blank. `amount`,
+ * `totalCash`, and `reservedCash` are independently nullable/skippable —
+ * clearing a previously-set figure back to "unknown" is a valid, honest
+ * action, never blocked.
+ */
+export const saveDeployableCapitalSchema = z.object({
+  amount: z.number().min(0).nullable(),
+  totalCash: z.number().min(0).nullable(),
+  reservedCash: z.number().min(0).nullable(),
+});
+export type SaveDeployableCapitalInput = z.infer<typeof saveDeployableCapitalSchema>;
+
 export const saveLossAndProfitPreferencesSchema = z.object({
   positionLossTolerance: z.enum(POSITION_LOSS_TOLERANCE_BANDS).nullable(),
   profitProtectionPreference: z.enum(PROFIT_PROTECTION_PREFERENCES).nullable(),

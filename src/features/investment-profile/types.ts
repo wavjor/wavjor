@@ -1,5 +1,6 @@
 import type { RiskProfile, InvestmentHorizonPreference } from "@/features/personal-relevance/types";
 import type { InvestmentInterest } from "@/types/database.types";
+import type { DeployableCapitalContext } from "@/features/deployable-capital/types";
 
 /**
  * Personal Investment Profile V2 — the decision-oriented foundation for the
@@ -113,6 +114,21 @@ export type PersonalInvestmentProfile = {
   investableCapitalRange: CapitalRange | null;
   monthlyContributionRange: ContributionRange | null;
 
+  /**
+   * Cash / Deployable Capital V1 — raw user-entered fields, distinct from
+   * `investableCapitalRange` above (a band, never an exact figure — see
+   * `capitalContext`'s own doc comment on `DecisionUserProfile`).
+   * `deployableCapitalAmount` is the explicit "treat this as available"
+   * figure; `deployableCapitalTotalCash`/`deployableCapitalReservedCash` are
+   * only used to DERIVE it when `deployableCapitalAmount` itself is absent
+   * (`deployable-capital/builder.ts`'s `buildDeployableCapitalContext`).
+   */
+  deployableCapitalAmount: number | null;
+  deployableCapitalTotalCash: number | null;
+  deployableCapitalReservedCash: number | null;
+  deployableCapitalCurrency: string | null;
+  deployableCapitalUpdatedAt: string | null;
+
   positionLossTolerance: PositionLossToleranceBand | null;
   profitProtectionPreference: ProfitProtectionPreference | null;
 
@@ -160,6 +176,8 @@ export type DecisionUserProfile = {
     investableCapitalRange: CapitalRange | null;
     monthlyContributionRange: ContributionRange | null;
   };
+  /** Cash / Deployable Capital V1 — the real, numeric, trustworthy-or-honestly-unknown answer to "how much can I actually deploy right now." Never derived from `capitalContext` above (Phase 3/23). */
+  deployableCapitalContext: DeployableCapitalContext;
   liquidityConstraint: LiquidityNeed | null;
   assetPreferences: {
     preferred: InvestmentInterest[];

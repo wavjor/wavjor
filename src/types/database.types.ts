@@ -350,6 +350,12 @@ export type Database = {
           experience_level: ExperienceLevelDb | null;
           investable_capital_range: CapitalRangeDb | null;
           monthly_contribution_range: ContributionRangeDb | null;
+          // Hand-added ahead of codegen — Cash / Deployable Capital V1.
+          deployable_capital_amount: number | null;
+          deployable_capital_total_cash: number | null;
+          deployable_capital_reserved_cash: number | null;
+          deployable_capital_currency: string | null;
+          deployable_capital_updated_at: string | null;
           position_loss_tolerance: PositionLossToleranceDb | null;
           profit_protection_preference: ProfitProtectionPreferenceDb | null;
           concentration_comfort: ConcentrationComfortDb | null;
@@ -381,6 +387,11 @@ export type Database = {
           experience_level?: ExperienceLevelDb | null;
           investable_capital_range?: CapitalRangeDb | null;
           monthly_contribution_range?: ContributionRangeDb | null;
+          deployable_capital_amount?: number | null;
+          deployable_capital_total_cash?: number | null;
+          deployable_capital_reserved_cash?: number | null;
+          deployable_capital_currency?: string | null;
+          deployable_capital_updated_at?: string | null;
           position_loss_tolerance?: PositionLossToleranceDb | null;
           profit_protection_preference?: ProfitProtectionPreferenceDb | null;
           concentration_comfort?: ConcentrationComfortDb | null;
@@ -412,6 +423,11 @@ export type Database = {
           experience_level?: ExperienceLevelDb | null;
           investable_capital_range?: CapitalRangeDb | null;
           monthly_contribution_range?: ContributionRangeDb | null;
+          deployable_capital_amount?: number | null;
+          deployable_capital_total_cash?: number | null;
+          deployable_capital_reserved_cash?: number | null;
+          deployable_capital_currency?: string | null;
+          deployable_capital_updated_at?: string | null;
           position_loss_tolerance?: PositionLossToleranceDb | null;
           profit_protection_preference?: ProfitProtectionPreferenceDb | null;
           concentration_comfort?: ConcentrationComfortDb | null;

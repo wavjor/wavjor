@@ -19,6 +19,11 @@ const FULL_ROW = {
   experience_level: "INTERMEDIATE",
   investable_capital_range: "10K_25K",
   monthly_contribution_range: "SMALL",
+  deployable_capital_amount: null,
+  deployable_capital_total_cash: null,
+  deployable_capital_reserved_cash: null,
+  deployable_capital_currency: null,
+  deployable_capital_updated_at: null,
   position_loss_tolerance: "TOL_10",
   profit_protection_preference: "BALANCED",
   concentration_comfort: "MODERATE",
@@ -104,6 +109,26 @@ describe("investment-profile/service — loadPersonalInvestmentProfileForUser", 
     const profile = await loadPersonalInvestmentProfileForUser("user-1", client);
     expect(profile.effectiveRiskProfile).toBe("CONSERVATIVE");
     expect(profile.riskProfileConflict).toBe(true);
+  });
+
+  it("Cash / Deployable Capital V1 — raw deployable capital columns map through untouched", async () => {
+    const client = stubProfileClient({
+      data: {
+        ...FULL_ROW,
+        deployable_capital_amount: 5000,
+        deployable_capital_updated_at: "2026-08-14T00:00:00.000Z",
+      },
+      error: null,
+    });
+    const profile = await loadPersonalInvestmentProfileForUser("user-1", client);
+    expect(profile.deployableCapitalAmount).toBe(5000);
+    expect(profile.deployableCapitalUpdatedAt).toBe("2026-08-14T00:00:00.000Z");
+  });
+
+  it("Cash / Deployable Capital V1 — no row at all -> deployable capital fields are honestly null, not 0", async () => {
+    const client = stubProfileClient({ data: null, error: null });
+    const profile = await loadPersonalInvestmentProfileForUser("user-1", client);
+    expect(profile.deployableCapitalAmount).toBeNull();
   });
 
   it("a sparsely-filled row never claims HIGH confidence just because risk alone agreed", async () => {

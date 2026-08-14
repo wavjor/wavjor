@@ -8,6 +8,7 @@ import {
   completeInvestmentProfileReview,
   saveAssetClassPreferences,
   saveCapitalContext,
+  saveDeployableCapital,
   saveHorizonAndActivity,
   saveInvestmentGoal,
   saveLossAndProfitPreferences,
@@ -173,6 +174,58 @@ describe("saveHorizonAndActivity / saveCapitalContext / saveLossAndProfitPrefere
       investment_interests: ["stocks", "crypto"],
       excluded_asset_classes: ["forex"],
     });
+  });
+});
+
+describe("saveDeployableCapital", () => {
+  it("writes an explicit amount and always server-stamps updatedAt/currency", async () => {
+    const { client, upsertCalls } = stubSupabase();
+    mockedResolveSession.mockResolvedValue({ user: USER, isPreview: false, supabase: client });
+
+    await saveDeployableCapital({ amount: 5000, totalCash: null, reservedCash: null });
+
+    const payload = upsertCalls[0] as Record<string, unknown>;
+    expect(payload).toMatchObject({
+      user_id: "user-1",
+      deployable_capital_amount: 5000,
+      deployable_capital_currency: "USD",
+    });
+    expect(new Date(payload.deployable_capital_updated_at as string).toString()).not.toBe("Invalid Date");
+  });
+
+  it("rejects a negative amount before ever touching the database", async () => {
+    const { client, upsertCalls } = stubSupabase();
+    mockedResolveSession.mockResolvedValue({ user: USER, isPreview: false, supabase: client });
+
+    const result = await saveDeployableCapital({ amount: -100, totalCash: null, reservedCash: null });
+
+    expect("error" in result).toBe(true);
+    expect(upsertCalls).toHaveLength(0);
+  });
+
+  it("clearing a previously-set figure back to null (unknown) is a valid write, not blocked", async () => {
+    const { client, upsertCalls } = stubSupabase();
+    mockedResolveSession.mockResolvedValue({ user: USER, isPreview: false, supabase: client });
+
+    const result = await saveDeployableCapital({ amount: null, totalCash: null, reservedCash: null });
+
+    expect(result).toEqual({ success: true });
+    expect(upsertCalls[0]).toMatchObject({ deployable_capital_amount: null });
+  });
+
+  it("always writes to the session's own user_id, never a client-supplied one", async () => {
+    const { client, upsertCalls } = stubSupabase();
+    mockedResolveSession.mockResolvedValue({ user: USER, isPreview: false, supabase: client });
+
+    await saveDeployableCapital({ amount: 100, totalCash: null, reservedCash: null, userId: "someone-elses-id" });
+
+    expect(upsertCalls[0]).toMatchObject({ user_id: "user-1" });
+  });
+
+  it("an unauthenticated, non-preview caller is rejected", async () => {
+    mockedResolveSession.mockResolvedValue({ user: null, isPreview: false, supabase: {} as never });
+    const result = await saveDeployableCapital({ amount: 100, totalCash: null, reservedCash: null });
+    expect(result).toEqual({ error: "Not authenticated." });
   });
 });
 

@@ -68,6 +68,11 @@ export const EMPTY_PERSONAL_INVESTMENT_PROFILE: PersonalInvestmentProfile = {
   activityStyle: null,
   investableCapitalRange: null,
   monthlyContributionRange: null,
+  deployableCapitalAmount: null,
+  deployableCapitalTotalCash: null,
+  deployableCapitalReservedCash: null,
+  deployableCapitalCurrency: null,
+  deployableCapitalUpdatedAt: null,
   positionLossTolerance: null,
   profitProtectionPreference: null,
   concentrationComfort: null,
@@ -93,6 +98,11 @@ type ProfileRow = {
   experience_level: string | null;
   investable_capital_range: string | null;
   monthly_contribution_range: string | null;
+  deployable_capital_amount: number | null;
+  deployable_capital_total_cash: number | null;
+  deployable_capital_reserved_cash: number | null;
+  deployable_capital_currency: string | null;
+  deployable_capital_updated_at: string | null;
   position_loss_tolerance: string | null;
   profit_protection_preference: string | null;
   concentration_comfort: string | null;
@@ -157,6 +167,11 @@ export function mapProfileRow(row: ProfileRow): PersonalInvestmentProfile {
     activityStyle,
     investableCapitalRange: asEnum(row.investable_capital_range, CAPITAL_RANGES) as CapitalRange | null,
     monthlyContributionRange: asEnum(row.monthly_contribution_range, CONTRIBUTION_RANGES) as ContributionRange | null,
+    deployableCapitalAmount: row.deployable_capital_amount,
+    deployableCapitalTotalCash: row.deployable_capital_total_cash,
+    deployableCapitalReservedCash: row.deployable_capital_reserved_cash,
+    deployableCapitalCurrency: row.deployable_capital_currency,
+    deployableCapitalUpdatedAt: row.deployable_capital_updated_at,
     positionLossTolerance,
     profitProtectionPreference,
     concentrationComfort: asEnum(row.concentration_comfort, CONCENTRATION_COMFORTS) as ConcentrationComfort | null,
@@ -172,7 +187,7 @@ export function mapProfileRow(row: ProfileRow): PersonalInvestmentProfile {
 }
 
 const PROFILE_COLUMNS =
-  "investment_goal, investment_goal_secondary, stated_risk_label, behavioral_risk_reaction, portfolio_decline_tolerance, risk_profile, investment_horizon, activity_style, experience_level, investable_capital_range, monthly_contribution_range, position_loss_tolerance, profit_protection_preference, concentration_comfort, liquidity_need, investment_interests, excluded_asset_classes, investment_profile_completed_at, investment_profile_version, updated_at";
+  "investment_goal, investment_goal_secondary, stated_risk_label, behavioral_risk_reaction, portfolio_decline_tolerance, risk_profile, investment_horizon, activity_style, experience_level, investable_capital_range, monthly_contribution_range, deployable_capital_amount, deployable_capital_total_cash, deployable_capital_reserved_cash, deployable_capital_currency, deployable_capital_updated_at, position_loss_tolerance, profit_protection_preference, concentration_comfort, liquidity_need, investment_interests, excluded_asset_classes, investment_profile_completed_at, investment_profile_version, updated_at";
 
 /** Sessionless core, same contract as `loadPersonalRelevanceProfileForUser` — never throws, `userId` must already be trusted. */
 export async function loadPersonalInvestmentProfileForUser(
@@ -230,7 +245,12 @@ export async function loadPersonalInvestmentProfileBundleForUser(
     countHoldingsForUser(userId, client),
   ]);
   const completeness = computePersonalInvestmentProfileCompleteness(profile, holdingsCount);
-  return { profile, completeness, decisionUserProfile: toDecisionUserProfile(profile, completeness), holdingsCount };
+  return {
+    profile,
+    completeness,
+    decisionUserProfile: toDecisionUserProfile(profile, completeness, new Date().toISOString()),
+    holdingsCount,
+  };
 }
 
 /** Session-resolving wrapper — dev-preview and unauthenticated callers get the honest empty profile, never fabricated data. */
@@ -243,6 +263,7 @@ export async function getServerPersonalInvestmentProfileBundle(): Promise<Person
       decisionUserProfile: toDecisionUserProfile(
         EMPTY_PERSONAL_INVESTMENT_PROFILE,
         computePersonalInvestmentProfileCompleteness(EMPTY_PERSONAL_INVESTMENT_PROFILE, 0),
+        new Date().toISOString(),
       ),
       holdingsCount: 0,
     };
