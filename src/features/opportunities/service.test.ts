@@ -6,15 +6,24 @@ import {
   buildDecisionGuidanceAssessment,
   buildPersonalRelevanceAssessmentForRecord,
 } from "@/features/discovery-feed/test-fixtures";
-import { getOpportunitiesFeedForUser } from "@/features/opportunities/service";
+import { classifyPresentationTier, getOpportunitiesFeedForUser } from "@/features/opportunities/service";
 import type { RadarSituationRecord } from "@/features/radar-engine/types";
 
 const USER_A = "11111111-1111-4111-8111-111111111111";
 const USER_B = "22222222-2222-4222-8222-222222222222";
 
+/**
+ * Default Setup Quality is deliberately EARLY_SETUP-band (40), not the
+ * fixture builder's own default (60/HIGH_QUALITY) — otherwise every
+ * single-record test below would accidentally auto-qualify for the
+ * Featured slot (Opportunities Quality/UX V1) and get excluded from
+ * `items`, breaking tests that were never about Featured selection.
+ * Tests that DO want a Featured-qualifying record pass their own
+ * `decisionGuidance` override, taking full precedence over this default.
+ */
 function record(overrides: Partial<RadarSituationRecord> = {}): RadarSituationRecord {
   return buildRadarSituationRecordFixture({
-    decisionGuidance: buildDecisionGuidanceAssessment(),
+    decisionGuidance: buildDecisionGuidanceAssessment({ setupQualityScore: 40, actionConfidenceScore: 40 }),
     personalRelevance: buildPersonalRelevanceAssessmentForRecord(),
     ...overrides,
   });
@@ -84,7 +93,13 @@ describe("getOpportunitiesFeedForUser", () => {
 
   it("7/8. Setup Quality and Action Confidence are both visible, and independently", async () => {
     const radarRepository = await seed([
-      record({ decisionGuidance: buildDecisionGuidanceAssessment({ setupQualityScore: 88, actionConfidenceScore: 40 }) }),
+      record({
+        // STALE so this single strong record doesn't get pulled into the
+        // separate Featured slot and excluded from `items` — this test is
+        // about score visibility, not Featured selection.
+        freshness: "STALE",
+        decisionGuidance: buildDecisionGuidanceAssessment({ setupQualityScore: 88, actionConfidenceScore: 40 }),
+      }),
     ]);
     const result = await getOpportunitiesFeedForUser(USER_A, {}, { radarRepository });
     if (result.status !== "OK") throw new Error("unreachable");
@@ -94,7 +109,10 @@ describe("getOpportunitiesFeedForUser", () => {
 
   it("9. Decision Guidance is visible", async () => {
     const radarRepository = await seed([
-      record({ decisionGuidance: { ...buildDecisionGuidanceAssessment(), action: "REVIEW_RISK" } }),
+      record({
+        freshness: "STALE",
+        decisionGuidance: { ...buildDecisionGuidanceAssessment(), action: "REVIEW_RISK" },
+      }),
     ]);
     const result = await getOpportunitiesFeedForUser(USER_A, {}, { radarRepository });
     if (result.status !== "OK") throw new Error("unreachable");
@@ -179,10 +197,15 @@ describe("getOpportunitiesFeedForUser", () => {
     const radarRepository = await seed([
       record({
         radarSituationId: "radar:asset:HIGH_PERSONAL",
+        // STALE (not the FRESH default) so neither record here can
+        // accidentally auto-qualify for the unrelated Featured slot —
+        // these tests are about sort order, not Featured selection.
+        freshness: "STALE",
         decisionGuidance: buildDecisionGuidanceAssessment({ setupQualityScore: 20, actionConfidenceScore: 90 }),
       }),
       record({
         radarSituationId: "radar:asset:LOW_PERSONAL",
+        freshness: "STALE",
         decisionGuidance: buildDecisionGuidanceAssessment({ setupQualityScore: 90, actionConfidenceScore: 10 }),
       }),
     ]);
@@ -195,10 +218,15 @@ describe("getOpportunitiesFeedForUser", () => {
     const radarRepository = await seed([
       record({
         radarSituationId: "radar:asset:HIGH_PERSONAL",
+        // STALE (not the FRESH default) so neither record here can
+        // accidentally auto-qualify for the unrelated Featured slot —
+        // these tests are about sort order, not Featured selection.
+        freshness: "STALE",
         decisionGuidance: buildDecisionGuidanceAssessment({ setupQualityScore: 20, actionConfidenceScore: 90 }),
       }),
       record({
         radarSituationId: "radar:asset:LOW_PERSONAL",
+        freshness: "STALE",
         decisionGuidance: buildDecisionGuidanceAssessment({ setupQualityScore: 90, actionConfidenceScore: 10 }),
       }),
     ]);
@@ -215,10 +243,15 @@ describe("getOpportunitiesFeedForUser", () => {
     const radarRepository = await seed([
       record({
         radarSituationId: "radar:asset:HIGH_PERSONAL",
+        // STALE (not the FRESH default) so neither record here can
+        // accidentally auto-qualify for the unrelated Featured slot —
+        // these tests are about sort order, not Featured selection.
+        freshness: "STALE",
         decisionGuidance: buildDecisionGuidanceAssessment({ setupQualityScore: 20, actionConfidenceScore: 90 }),
       }),
       record({
         radarSituationId: "radar:asset:LOW_PERSONAL",
+        freshness: "STALE",
         decisionGuidance: buildDecisionGuidanceAssessment({ setupQualityScore: 90, actionConfidenceScore: 10 }),
       }),
     ]);
@@ -400,5 +433,174 @@ describe("getOpportunitiesFeedForUser", () => {
     };
     const result = await getOpportunitiesFeedForUser(USER_A, {}, { radarRepository: failingRepository });
     expect(result.status).toBe("UNAVAILABLE");
+  });
+});
+
+describe("classifyPresentationTier — Opportunities Quality/UX V1 (#5, #6)", () => {
+  it("#5 a HIGH_QUALITY or EXCEPTIONAL setup is PRIMARY", () => {
+    expect(
+      classifyPresentationTier(record({ decisionGuidance: buildDecisionGuidanceAssessment({ setupQualityScore: 96 }) })),
+    ).toBe("PRIMARY");
+    expect(
+      classifyPresentationTier(record({ decisionGuidance: buildDecisionGuidanceAssessment({ setupQualityScore: 55 }) })),
+    ).toBe("PRIMARY");
+  });
+
+  it("#6 an EARLY_SETUP or WATCHING band setup is EARLY_SIGNAL", () => {
+    expect(
+      classifyPresentationTier(record({ decisionGuidance: buildDecisionGuidanceAssessment({ setupQualityScore: 40 }) })),
+    ).toBe("EARLY_SIGNAL");
+    expect(
+      classifyPresentationTier(record({ decisionGuidance: buildDecisionGuidanceAssessment({ setupQualityScore: 10 }) })),
+    ).toBe("EARLY_SIGNAL");
+  });
+
+  it("a record with no Decision Guidance layer at all is EARLY_SIGNAL, never dropped", () => {
+    expect(classifyPresentationTier(record({ decisionGuidance: undefined }))).toBe("EARLY_SIGNAL");
+  });
+});
+
+describe("getOpportunitiesFeedForUser — Featured dedup (Opportunities Quality/UX V1)", () => {
+  it("#1 a Featured item never also appears in the regular feed on the default (unfiltered) view", async () => {
+    const strong = record({
+      radarSituationId: "radar:asset:SPCX",
+      primarySymbol: "SPCX",
+      freshness: "FRESH",
+      isSimulated: false,
+      decisionGuidance: buildDecisionGuidanceAssessment({ setupQualityScore: 96, actionConfidenceScore: 93 }),
+    });
+    const other = record({
+      radarSituationId: "radar:asset:TSLA",
+      primarySymbol: "TSLA",
+      decisionGuidance: buildDecisionGuidanceAssessment({ setupQualityScore: 90 }),
+    });
+    const radarRepository = await seed([strong, other]);
+    const result = await getOpportunitiesFeedForUser(USER_A, {}, { radarRepository });
+    if (result.status !== "OK") throw new Error("unreachable");
+    expect(result.featured?.situation.radarSituationId).toBe("radar:asset:SPCX");
+    expect(result.items.map((i) => i.situation.radarSituationId)).not.toContain("radar:asset:SPCX");
+    expect(result.items.map((i) => i.situation.radarSituationId)).toContain("radar:asset:TSLA");
+  });
+
+  it("#2 the Featured item is never reintroduced across pagination pages", async () => {
+    const strong = record({
+      radarSituationId: "radar:asset:SPCX",
+      primarySymbol: "SPCX",
+      freshness: "FRESH",
+      isSimulated: false,
+      decisionGuidance: buildDecisionGuidanceAssessment({ setupQualityScore: 96, actionConfidenceScore: 93 }),
+    });
+    const others = Array.from({ length: 4 }, (_, i) =>
+      record({
+        radarSituationId: `radar:asset:SYM${i}`,
+        primarySymbol: `SYM${i}`,
+        decisionGuidance: buildDecisionGuidanceAssessment({ actionConfidenceScore: 50 + i }),
+      }),
+    );
+    const radarRepository = await seed([strong, ...others]);
+
+    const seen = new Set<string>();
+    let cursor: string | null = null;
+    let pages = 0;
+    do {
+      const page = await getOpportunitiesFeedForUser(USER_A, { limit: 2, cursor }, { radarRepository });
+      if (page.status !== "OK") throw new Error("unreachable");
+      for (const entry of page.items) seen.add(entry.situation.radarSituationId);
+      cursor = page.nextCursor;
+      pages += 1;
+      expect(pages).toBeLessThan(10);
+    } while (cursor);
+
+    expect(seen.has("radar:asset:SPCX")).toBe(false);
+    expect(seen.size).toBe(4);
+  });
+
+  it("#7 the Featured item remains accessible (via the `featured` field) even though excluded from `items` — nothing is silently dropped", async () => {
+    const strong = record({
+      radarSituationId: "radar:asset:SPCX",
+      freshness: "FRESH",
+      isSimulated: false,
+      decisionGuidance: buildDecisionGuidanceAssessment({ setupQualityScore: 96 }),
+    });
+    const other = record({ radarSituationId: "radar:asset:TSLA" });
+    const radarRepository = await seed([strong, other]);
+    const result = await getOpportunitiesFeedForUser(USER_A, {}, { radarRepository });
+    if (result.status !== "OK") throw new Error("unreachable");
+    const accessibleIds = new Set([
+      ...(result.featured ? [result.featured.situation.radarSituationId] : []),
+      ...result.items.map((i) => i.situation.radarSituationId),
+    ]);
+    expect(accessibleIds.has("radar:asset:SPCX")).toBe(true);
+    expect(accessibleIds.has("radar:asset:TSLA")).toBe(true);
+    expect(accessibleIds.size).toBe(2);
+  });
+
+  it("the Featured item is NOT excluded from a filtered/scoped view, since Featured itself won't render there either", async () => {
+    const strong = record({
+      radarSituationId: "radar:asset:SPCX",
+      freshness: "FRESH",
+      isSimulated: false,
+      decisionGuidance: buildDecisionGuidanceAssessment({ setupQualityScore: 96 }),
+      personalRelevance: buildPersonalRelevanceAssessmentForRecord({
+        relevanceClass: "BROADER_OPPORTUNITY",
+      }),
+    });
+    const radarRepository = await seed([strong]);
+    const result = await getOpportunitiesFeedForUser(
+      USER_A,
+      { scope: "BROADER" },
+      { radarRepository },
+    );
+    if (result.status !== "OK") throw new Error("unreachable");
+    expect(result.items.map((i) => i.situation.radarSituationId)).toContain("radar:asset:SPCX");
+  });
+
+  it("#14 dedup uses the stable radarSituationId, not symbol — a distinct situation sharing the Featured item's symbol is NOT excluded", async () => {
+    const strongFeatured = record({
+      radarSituationId: "radar:asset:AAPL:move-1",
+      identityKey: "asset_move:asset:AAPL:movement:5D",
+      primarySymbol: "AAPL",
+      freshness: "FRESH",
+      isSimulated: false,
+      decisionGuidance: buildDecisionGuidanceAssessment({ setupQualityScore: 96 }),
+    });
+    const distinctSameSymbol = record({
+      radarSituationId: "radar:asset:AAPL:move-2",
+      identityKey: "asset_move:asset:AAPL:movement:20D",
+      primarySymbol: "AAPL",
+      decisionGuidance: buildDecisionGuidanceAssessment({ setupQualityScore: 60 }),
+    });
+    const radarRepository = await seed([strongFeatured, distinctSameSymbol]);
+    const result = await getOpportunitiesFeedForUser(USER_A, {}, { radarRepository });
+    if (result.status !== "OK") throw new Error("unreachable");
+    expect(result.featured?.situation.radarSituationId).toBe("radar:asset:AAPL:move-1");
+    expect(result.items.map((i) => i.situation.radarSituationId)).toEqual([
+      "radar:asset:AAPL:move-2",
+    ]);
+  });
+
+  it("#8 tier/dedup presentation logic never changes ranking order — items stay in the exact order queryDiscoveryFeed itself produces", async () => {
+    const strong = record({
+      radarSituationId: "radar:asset:SPCX",
+      freshness: "FRESH",
+      isSimulated: false,
+      decisionGuidance: buildDecisionGuidanceAssessment({ setupQualityScore: 96, actionConfidenceScore: 93 }),
+    });
+    const mid = record({
+      radarSituationId: "radar:asset:MID",
+      decisionGuidance: buildDecisionGuidanceAssessment({ actionConfidenceScore: 70 }),
+    });
+    const low = record({
+      radarSituationId: "radar:asset:LOW",
+      decisionGuidance: buildDecisionGuidanceAssessment({ actionConfidenceScore: 20 }),
+    });
+    const radarRepository = await seed([low, strong, mid]);
+    const result = await getOpportunitiesFeedForUser(USER_A, {}, { radarRepository });
+    if (result.status !== "OK") throw new Error("unreachable");
+    // strong is excluded (it's Featured); remaining two stay in personalRank order (higher first).
+    expect(result.items.map((i) => i.situation.radarSituationId)).toEqual([
+      "radar:asset:MID",
+      "radar:asset:LOW",
+    ]);
   });
 });
