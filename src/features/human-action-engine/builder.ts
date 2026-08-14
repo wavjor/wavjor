@@ -1,7 +1,7 @@
 import { resolveOwnedAction, resolveUnownedAction, type PolicyOutcome } from "@/features/human-action-engine/action-policy";
 import { applyStability } from "@/features/human-action-engine/stability";
 import { reconcileWithTechnicalGuidance } from "@/features/human-action-engine/technical-compat";
-import { computeHumanActionConfidence } from "@/features/human-action-engine/confidence";
+import { computeHumanActionConfidenceResult } from "@/features/human-action-engine/confidence";
 import { computeUrgency } from "@/features/human-action-engine/urgency";
 import {
   buildCautionReasons,
@@ -94,7 +94,12 @@ export function buildHumanActionDecision(input: HumanActionInput): HumanActionDe
   const technicalDowngraded = technicalConflict && finalAction !== stableAction;
   const reasons = reasonsForFinalAction(finalAction, rawOutcome, stabilityHeld, technicalConflict, technicalDowngraded);
 
-  const confidence = computeHumanActionConfidence(finalAction, input.thesisContext, input.personalContext, input.position);
+  const { band: confidence, score: confidenceScore } = computeHumanActionConfidenceResult(
+    finalAction,
+    input.thesisContext,
+    input.personalContext,
+    input.position,
+  );
   const urgency = computeUrgency(finalAction, input.thesisContext, rawOutcome.criticalOverrideApplied);
 
   const cautionReasons = buildCautionReasons(input.thesisContext, input.personalContext, input.position);
@@ -106,6 +111,7 @@ export function buildHumanActionDecision(input: HumanActionInput): HumanActionDe
     action: finalAction,
     actionLabel: HUMAN_ACTION_LABEL[finalAction],
     confidence,
+    confidenceScore,
     urgency,
     reason,
     supportingReasons,

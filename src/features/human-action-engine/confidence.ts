@@ -25,12 +25,23 @@ function bandForScore(score: number): HumanActionConfidenceBand {
   return "HIGH";
 }
 
-export function computeHumanActionConfidence(
+export type HumanActionConfidenceResult = { band: HumanActionConfidenceBand; score: number };
+
+/**
+ * Action-First UX V1 addendum — returns the real underlying 0-100 score
+ * alongside the band. Added so the presentation layer (`presentation.ts`)
+ * can show an honest "Confidence 84%" instead of either exposing the raw
+ * band as a fabricated-looking fixed percentage per band, or inventing a
+ * number the engine never computed. Zero change to the score formula or
+ * band thresholds themselves — purely exposes a value that was already
+ * being computed internally.
+ */
+export function computeHumanActionConfidenceResult(
   action: HumanAction,
   thesis: HumanActionThesisContext,
   personal: HumanActionPersonalContext,
   position: PositionContext | null,
-): HumanActionConfidenceBand {
+): HumanActionConfidenceResult {
   let score = 0;
 
   // Evidence quality: agreement + coverage + technical action confidence.
@@ -70,5 +81,15 @@ export function computeHumanActionConfidence(
   if (action === "WAIT" || action === "NO_ACTION_NEEDED") score -= 10;
 
   const clamped = Math.min(100, Math.max(0, score));
-  return bandForScore(clamped);
+  return { band: bandForScore(clamped), score: clamped };
+}
+
+/** Band-only convenience wrapper — kept for callers that never needed the raw score (existing tests, any future caller that only cares about the band). */
+export function computeHumanActionConfidence(
+  action: HumanAction,
+  thesis: HumanActionThesisContext,
+  personal: HumanActionPersonalContext,
+  position: PositionContext | null,
+): HumanActionConfidenceBand {
+  return computeHumanActionConfidenceResult(action, thesis, personal, position).band;
 }

@@ -1,0 +1,94 @@
+import { collectEvidence } from "@/features/evidence-engine/collector";
+import { computeThesisHealth } from "@/features/evidence-engine/thesis-health";
+import type { RadarSituationRecord } from "@/features/radar-engine/types";
+import type { DecisionUserProfile } from "@/features/investment-profile/types";
+import { buildHumanActionDecision } from "@/features/human-action-engine/builder";
+import type {
+  HumanActionDecision,
+  HumanActionDecisionSnapshot,
+  HumanActionInput,
+  HumanActionPersonalContext,
+  HumanActionThesisContext,
+  PositionContext,
+} from "@/features/human-action-engine/types";
+
+/**
+ * Action-First UX V1 — bridges an already-computed `RadarSituationRecord`
+ * (which already carries `.cause`, `.thesis`, `.personalRelevance`,
+ * `.decisionGuidance` — see the Phase 1 audit) into a `HumanActionInput`,
+ * builds the real `EvidenceBundle`/`ThesisHealth` (Evidence Engine V2.1/
+ * V2.2, still SHADOW as far as the Radar/Thesis Lifecycle pipeline itself
+ * is concerned — nothing here writes back to `record`), and returns the
+ * final `HumanActionDecision`. Zero I/O: every input is data the caller
+ * already has (Phase 6/40/41) — this function performs no fetch of its own.
+ *
+ * `record.thesis`/`record.decisionGuidance` are optional on
+ * `RadarSituationRecord` (older rows may lack them) — this adapter
+ * degrades to honest, conservative fallbacks rather than throwing, so a
+ * presentation caller never needs its own null-handling branch (Phase 38).
+ */
+
+const FALLBACK_SETUP_QUALITY = { score: 0, band: "IGNORE" as const, hardGateApplied: true, reasonCodes: ["human-action:no-decision-guidance-on-record"] };
+
+function buildThesisContext(record: RadarSituationRecord, now: string): HumanActionThesisContext {
+  const bundle = collectEvidence({
+    assetSymbol: record.primarySymbol,
+    now,
+    causeSnapshot: record.cause,
+    causeObservedAt: record.lastObservedAt,
+    personalRelevance: record.personalRelevance ?? null,
+  });
+  const horizon = record.thesis?.horizon ?? "UNKNOWN";
+  const health = computeThesisHealth(bundle, horizon, null); // no persisted prior snapshot yet — see REMAINING_GAPS
+
+  return {
+    health,
+    thesisLifecycleState: record.thesis?.state ?? null,
+    causeClassification: record.cause?.classification ?? null,
+    setupQuality: record.decisionGuidance?.setupQuality ?? FALLBACK_SETUP_QUALITY,
+    technicalActionConfidenceBand: record.decisionGuidance?.actionConfidence.band ?? "LOW",
+  };
+}
+
+export type RadarSituationPersonalContext = {
+  decisionProfile: DecisionUserProfile | null;
+  hasDeployableCapital: boolean | null;
+  assetExcluded: boolean;
+};
+
+export function buildHumanActionInputFromRadarSituation(params: {
+  record: RadarSituationRecord;
+  now: string;
+  personal: RadarSituationPersonalContext;
+  position: PositionContext | null;
+  previous?: HumanActionDecisionSnapshot | null;
+}): HumanActionInput {
+  const { record } = params;
+  const personalContext: HumanActionPersonalContext = {
+    personalRelevance: record.personalRelevance ?? null,
+    decisionProfile: params.personal.decisionProfile,
+    hasDeployableCapital: params.personal.hasDeployableCapital,
+    assetExcluded: params.personal.assetExcluded,
+  };
+
+  return {
+    assetSymbol: record.primarySymbol ?? record.radarSituationId,
+    now: params.now,
+    isHeld: record.personalRelevance?.isHeld ?? false,
+    thesisContext: buildThesisContext(record, params.now),
+    personalContext,
+    position: params.position,
+    technicalGuidance: record.decisionGuidance?.action ?? "NO_ACTION",
+    previous: params.previous ?? null,
+  };
+}
+
+export function buildHumanActionDecisionFromRadarSituation(params: {
+  record: RadarSituationRecord;
+  now: string;
+  personal: RadarSituationPersonalContext;
+  position: PositionContext | null;
+  previous?: HumanActionDecisionSnapshot | null;
+}): HumanActionDecision {
+  return buildHumanActionDecision(buildHumanActionInputFromRadarSituation(params));
+}

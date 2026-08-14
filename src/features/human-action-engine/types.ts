@@ -157,6 +157,8 @@ export type HumanActionDecision = {
   /** Plain-language label — `HUMAN_ACTION_LABEL[action]`, carried on the object so a UI never needs the lookup table itself. */
   actionLabel: string;
   confidence: HumanActionConfidenceBand;
+  /** The real underlying 0-100 score `confidence` was banded from (Action-First UX V1 addendum) — never a fabricated per-band constant. */
+  confidenceScore: number;
   urgency: HumanActionUrgency;
 
   /** The single primary, plain-language reason — never a raw enum, never LLM-generated (Phase 28/58). */

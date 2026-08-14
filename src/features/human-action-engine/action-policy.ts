@@ -14,6 +14,28 @@ import type {
   HumanActionThesisContext,
   PositionContext,
 } from "@/features/human-action-engine/types";
+import type { ThesisHealth } from "@/features/evidence-engine/health-types";
+
+/**
+ * `ThesisHealth.coverage` (V2.1's `EvidenceCoverage`) always includes
+ * `PORTFOLIO_PERSONAL` — and `fromPersonalContext()` unconditionally emits
+ * an ownership item for EVERY asset, held or not — so
+ * `coverage.independentFamilyCount === 0` is true only when
+ * `personalRelevance` was never supplied at all, never a reliable "zero
+ * market evidence" signal on a real production record. `health.agreement`'s
+ * own family lists are already market-truth-scoped (V2.2 excludes
+ * `PORTFOLIO_PERSONAL` from them by construction) — summing them is the
+ * correct "does any real market evidence exist at all" check.
+ */
+function hasNoMarketEvidence(health: ThesisHealth): boolean {
+  const { agreement } = health;
+  return (
+    agreement.supportingFamilies.length === 0 &&
+    agreement.contradictingFamilies.length === 0 &&
+    agreement.mixedFamilies.length === 0 &&
+    agreement.neutralFamilies.length === 0
+  );
+}
 
 /**
  * Decision Guidance V2 Phase 9-16, 25 — the core deterministic action
@@ -93,7 +115,7 @@ export function resolveUnownedAction(
   // to act on" (Phase 16) and "real evidence says stay away" (Phase 11)
   // are different situations even though V2.2 currently reports the same
   // state for the first one.
-  if (health.coverage.independentFamilyCount === 0) {
+  if (hasNoMarketEvidence(health)) {
     return outcome("NO_ACTION_NEEDED", [
       { category: "LOW_EVIDENCE_COVERAGE", text: "There's no real evidence to act on for this asset yet." },
     ]);
@@ -235,7 +257,7 @@ export function resolveOwnedAction(
     ]);
   }
 
-  if (health.coverage.independentFamilyCount === 0) {
+  if (hasNoMarketEvidence(health)) {
     return outcome("NO_ACTION_NEEDED", [
       { category: "LOW_EVIDENCE_COVERAGE", text: "Wavjor checked this recently. Nothing currently requires a change." },
     ]);
