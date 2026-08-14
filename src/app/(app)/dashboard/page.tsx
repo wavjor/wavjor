@@ -10,13 +10,15 @@ import {
 import { DashboardAmbient } from "@/components/dashboard/dashboard-ambient";
 import { DashboardHeader } from "@/components/dashboard/dashboard-header";
 import { PortfolioCommand } from "@/components/dashboard/portfolio-command";
-import { DailyBrief } from "@/components/dashboard/daily-brief";
-import { buildDailyBrief } from "@/components/dashboard/daily-brief-helpers";
-import { IntelligenceSurface } from "@/components/dashboard/intelligence-surface";
-import { buildWhatMattersFindings } from "@/components/dashboard/intelligence-surface-helpers";
-import { WavjorRadar } from "@/components/dashboard/wavjor-radar";
-import { buildRadarCandidates } from "@/components/dashboard/wavjor-radar-helpers";
-import { WavjorWatching } from "@/components/dashboard/wavjor-watching";
+import { TodaySection } from "@/components/dashboard/today-section";
+import {
+  buildDecisionEventTimeline,
+  buildWatchSummary,
+  composeDashboardToday,
+  selectImportantOpportunities,
+} from "@/components/dashboard/today-composer";
+import { ImportantOpportunities } from "@/components/dashboard/important-opportunities";
+import { WavjorStatus } from "@/components/dashboard/wavjor-status";
 import { WhileYouWereAway } from "@/components/dashboard/while-you-were-away";
 import { InvestmentProfileCta } from "@/components/dashboard/investment-profile-cta";
 import { AskWavjorFloatingButton } from "@/components/ai/ask-wavjor-floating-button";
@@ -27,6 +29,7 @@ import {
 import { getBackgroundIntelligenceAction } from "@/features/background-intelligence/actions";
 import { getWavjorIntelligenceAction } from "@/features/intelligence-engine/actions";
 import { getServerPersonalInvestmentProfileBundle } from "@/features/investment-profile/service";
+import { getDashboardDecisionDataAction } from "@/features/decision-tracking/actions";
 
 export const metadata: Metadata = { title: "Dashboard" };
 
@@ -40,45 +43,63 @@ export default async function DashboardPage() {
     ,
     ,
     backgroundIntelligence,
-    intelligenceResult,
+    ,
     investmentProfileBundle,
     activityStatus,
     marketStatus,
+    decisionData,
   ] = await Promise.all([
     getDisplayName(),
     getMarketIndices(),
     runAlertCheckForSession(),
     runPersonalAlertCheckForSession(),
     getBackgroundIntelligenceAction(),
+    // Dashboard Intelligence Consolidation V2 — "Today's Brief"/"What
+    // Matters to You Today" (this call's former rendering consumers) are
+    // gone, but the call itself is deliberately KEPT: `getWavjorIntelligenceAction()`
+    // has a real Memory Engine write side effect
+    // (`recordAndSnapshotFindingMemory`/`recordNextConsiderationObservation`)
+    // independent of its return value — every Dashboard visit is one of the
+    // few real opportunities that write updates Ask Wavjor's memory-aware
+    // context later reads. Dropping the call would silently reduce Memory
+    // Engine observation frequency, an out-of-scope core-engine behavior
+    // change (Phase 47). Its return value is intentionally never bound.
     getWavjorIntelligenceAction(),
     getServerPersonalInvestmentProfileBundle(),
     getServerWavjorActivityStatus(),
     getServerMarketStatusForUser(),
+    getDashboardDecisionDataAction(),
   ]);
 
-  // The ONE Brain run this Dashboard load performs — "What Matters to You
-  // Today" and "Wavjor Radar" both derive from this single
-  // `intelligenceResult`, never a second `getWavjorIntelligenceAction()`
-  // call each.
-  const hasIntelligenceError = "error" in intelligenceResult;
-  const whatMattersFindings = hasIntelligenceError
-    ? []
-    : buildWhatMattersFindings(
-        intelligenceResult.context,
-        intelligenceResult.memory,
-        intelligenceResult.reasoning,
-      );
-  const radarCandidates = buildRadarCandidates({
-    backgroundRadarItems: backgroundIntelligence.radarHighlights,
-    context: hasIntelligenceError ? null : intelligenceResult.context,
-    excludeFindingIds: new Set(whatMattersFindings.map((finding) => finding.id)),
+  // "Today" — Dashboard Intelligence Consolidation V2's ONE consolidated
+  // action-first section, replacing "Today's Brief" + "What Matters to You
+  // Today". Composed purely from already-persisted `DecisionSnapshot`/
+  // `DecisionTransition` rows (`decisionData`) — zero new engine run, zero
+  // recomputation of Human Action policy (Phase 30/31).
+  const today = composeDashboardToday({
+    snapshots: decisionData.snapshots,
+    recentTransitions: decisionData.recentTransitions,
     presentations: backgroundIntelligence.radarPresentations,
   });
-
-  // Today's Brief — the Dashboard's synthesis layer, composed purely from
-  // the same `whatMattersFindings`/`backgroundIntelligence` every section
-  // below it already reads. Zero new fetches, zero new engine runs.
-  const dailyBrief = buildDailyBrief(whatMattersFindings, backgroundIntelligence);
+  const todaySymbols = new Set(today.items.map((item) => item.symbol));
+  const importantOpportunities = selectImportantOpportunities({
+    snapshots: decisionData.snapshots,
+    excludeSymbols: todaySymbols,
+    presentations: backgroundIntelligence.radarPresentations,
+  });
+  const decisionEventRows = buildDecisionEventTimeline({
+    recentTransitions: decisionData.recentTransitions,
+    excludeSymbols: todaySymbols,
+  });
+  const watchSummary = buildWatchSummary({
+    monitoredCount: backgroundIntelligence.monitoringStatus.monitoredAssetCount,
+    today,
+  });
+  // Phase 27 — a critical decision (owned Consider Reducing/Selling) always
+  // outranks the profile-completion nudge visually; the CTA only leads when
+  // nothing urgent is already competing for attention.
+  const hasUrgentToday = today.items.some((item) => item.tone === "negative" || item.tone === "caution");
+  const decisionReady = investmentProfileBundle.completeness.decisionReadyProfile;
 
   // Real environment signals still feed the greeting's subtitle (a real
   // "markets are trending X" sentence) even though the standalone "What
@@ -126,39 +147,45 @@ export default async function DashboardPage() {
             <PortfolioCommand monitoringStatus={backgroundIntelligence.monitoringStatus} />
           </div>
 
-          <div style={{ animationDelay: "120ms" }} className={REVEAL}>
-            <InvestmentProfileCta decisionReady={investmentProfileBundle.completeness.decisionReadyProfile} />
-          </div>
+          {!decisionReady && !hasUrgentToday && (
+            <div style={{ animationDelay: "120ms" }} className={REVEAL}>
+              <InvestmentProfileCta decisionReady={decisionReady} />
+            </div>
+          )}
         </div>
 
         <div style={{ animationDelay: "140ms" }} className={REVEAL}>
-          <DailyBrief brief={dailyBrief} presentations={backgroundIntelligence.radarPresentations} />
+          <TodaySection
+            today={today}
+            presentations={backgroundIntelligence.radarPresentations}
+            monitoredCount={backgroundIntelligence.monitoringStatus.monitoredAssetCount}
+          />
         </div>
 
-        <div style={{ animationDelay: "180ms" }} className={REVEAL}>
-          <IntelligenceSurface findings={whatMattersFindings} hasError={hasIntelligenceError} />
-        </div>
+        {!decisionReady && hasUrgentToday && (
+          <div style={{ animationDelay: "160ms" }} className={REVEAL}>
+            <InvestmentProfileCta decisionReady={decisionReady} />
+          </div>
+        )}
 
         <div style={{ animationDelay: "220ms" }} className={REVEAL}>
           <WhileYouWereAway
             items={backgroundIntelligence.whileYouWereAway}
             monitoringStatus={backgroundIntelligence.monitoringStatus}
             presentations={backgroundIntelligence.radarPresentations}
+            decisionEvents={decisionEventRows}
           />
         </div>
 
         <div style={{ animationDelay: "260ms" }} className={REVEAL}>
-          <WavjorRadar
-            candidates={radarCandidates}
+          <ImportantOpportunities
+            opportunities={importantOpportunities}
             presentations={backgroundIntelligence.radarPresentations}
           />
         </div>
 
         <div style={{ animationDelay: "300ms" }} className={REVEAL}>
-          <WavjorWatching
-            backgroundItems={backgroundIntelligence.wavjorIsWatching}
-            presentations={backgroundIntelligence.radarPresentations}
-          />
+          <WavjorStatus activityStatus={activityStatus} watchSummary={watchSummary} />
         </div>
       </div>
 
