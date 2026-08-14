@@ -21,6 +21,9 @@ export type DashboardTodayItem = {
   changedFromLabel: string | null;
   /** 0-100 — the real underlying confidence score. */
   confidencePercent: number;
+  confidenceLabel: string;
+  /** Mirrors `DecisionSnapshot.criticalOverrideApplied` — lets the card distinguish a legitimate, decisive critical-override low score from a genuinely-unavailable one (Phase 10: never a bare misleading "0%"). */
+  isCriticalOverride: boolean;
   watchNext: string[];
   /** `/assets/<symbol>` — always present, the guaranteed-safe navigation target. */
   href: string;

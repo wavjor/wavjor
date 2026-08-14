@@ -1,6 +1,6 @@
 import { HUMAN_ACTION_LABEL } from "@/features/human-action-engine/types";
 import type { HumanAction } from "@/features/human-action-engine/types";
-import { TONE_BY_ACTION } from "@/features/human-action-engine/presentation";
+import { CONFIDENCE_LABEL, TONE_BY_ACTION } from "@/features/human-action-engine/presentation";
 import type { DecisionSnapshot, DecisionTransition } from "@/features/decision-tracking/types";
 import type { RadarIntelligencePresentation } from "@/features/background-intelligence/radar-intelligence-presentation";
 import type {
@@ -95,9 +95,18 @@ function buildTodayItem(
     actionLabel: HUMAN_ACTION_LABEL[snapshot.action],
     tone: TONE_BY_ACTION[snapshot.action],
     reason: snapshot.reason,
+    // Production Decision Consistency Fix Phase 27/28 — only ever show
+    // "Changed from X" when the transition's own `to` still matches the
+    // CURRENT snapshot's action; a transition superseded by a later action
+    // change (e.g. Hold -> Sell -> Hold) must never be shown as if it were
+    // current.
     changedFromLabel:
-      transition && transition.from ? `Changed from ${HUMAN_ACTION_LABEL[transition.from]}` : null,
+      transition && transition.from && transition.to === snapshot.action
+        ? `Changed from ${HUMAN_ACTION_LABEL[transition.from]}`
+        : null,
     confidencePercent: snapshot.humanActionConfidenceScore,
+    confidenceLabel: CONFIDENCE_LABEL[snapshot.humanActionConfidence],
+    isCriticalOverride: snapshot.criticalOverrideApplied,
     watchNext: snapshot.watchNext,
     href: `/assets/${snapshot.symbol}`,
     presentationId: presentationIdForSymbol(snapshot.symbol, presentations),

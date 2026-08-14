@@ -8,6 +8,7 @@ import { RadarIntelligenceDrawer } from "@/components/dashboard/radar-intelligen
 import { HUMAN_ACTION_TONE_TEXT_CLASS } from "@/components/dashboard/human-action-tone";
 import type { DashboardToday, DashboardTodayItem } from "@/components/dashboard/today-types";
 import type { RadarIntelligencePresentation } from "@/features/background-intelligence/radar-intelligence-presentation";
+import { buildConfidenceDisplay } from "@/features/human-action-engine/presentation";
 
 /**
  * Dashboard Intelligence Consolidation V2 — "Today," the ONE primary
@@ -44,7 +45,13 @@ function TodayCardBody({ item }: { item: DashboardTodayItem }) {
       {item.watchNext.length > 0 && (
         <p className="text-muted-foreground/70 text-xs">Watching: {item.watchNext.join(" · ")}</p>
       )}
-      <p className="text-muted-foreground mt-auto text-xs">Confidence {item.confidencePercent}%</p>
+      <p className="text-muted-foreground mt-auto text-xs">
+        {buildConfidenceDisplay({
+          confidenceLabel: item.confidenceLabel,
+          confidencePercent: item.confidencePercent,
+          isCriticalOverride: item.isCriticalOverride,
+        }).text}
+      </p>
     </>
   );
 }

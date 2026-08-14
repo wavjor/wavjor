@@ -5,6 +5,7 @@ import { cn } from "@/lib/utils";
 import type { OpportunityItem } from "@/features/opportunities/types";
 import type { PersonalRelevancePresentation } from "@/features/background-intelligence/radar-intelligence-presentation";
 import { HUMAN_ACTION_TONE_TEXT_CLASS } from "@/components/dashboard/human-action-tone";
+import { buildConfidenceDisplay } from "@/features/human-action-engine/presentation";
 
 /**
  * Opportunities Quality/UX V1 — a compact "why it's outside your holdings"
@@ -150,7 +151,7 @@ export function OpportunityCard({
             </p>
           )}
           <p className="text-muted-foreground text-xs">
-            {presentation.humanAction.confidenceLabel} · {presentation.humanAction.confidencePercent}%
+            {buildConfidenceDisplay(presentation.humanAction).text}
           </p>
         </div>
       ) : (

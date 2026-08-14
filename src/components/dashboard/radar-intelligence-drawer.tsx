@@ -7,6 +7,7 @@ import { Badge } from "@/components/ui/badge";
 import { cn, formatRelativeTime } from "@/lib/utils";
 import type { RadarIntelligencePresentation } from "@/features/background-intelligence/radar-intelligence-presentation";
 import { HUMAN_ACTION_TONE_TEXT_CLASS } from "@/components/dashboard/human-action-tone";
+import { buildConfidenceDisplay } from "@/features/human-action-engine/presentation";
 
 function Section({ title, children }: { title: string; children: React.ReactNode }) {
   return (
@@ -122,7 +123,7 @@ export function RadarIntelligenceDrawer({
                         </ul>
                       )}
                       <p className="text-muted-foreground text-xs">
-                        {presentation.humanAction.confidenceLabel} · {presentation.humanAction.confidencePercent}%
+                        {buildConfidenceDisplay(presentation.humanAction).text}
                         {" · "}
                         {presentation.humanAction.urgencyLabel}
                       </p>
