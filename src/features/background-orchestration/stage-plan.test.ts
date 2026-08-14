@@ -61,4 +61,47 @@ describe("stage plan", () => {
     );
     expect(plan.find((entry) => entry.stage === "SIGNAL_EVALUATION")?.planned).toBe(true);
   });
+
+  // Full Portfolio Protection V1
+  it("a stale owned position warrants heavy stages even with no price change", () => {
+    const plan = planStages({
+      jobType: "USER_EVALUATION",
+      changeClass: "NO_CHANGE",
+      sharedChangeSettled: false,
+      protectionStale: true,
+    });
+    expect(plan.every((entry) => entry.planned)).toBe(true);
+    expect(plan.find((entry) => entry.stage === "SIGNAL_EVALUATION")?.reasonCode).toBe(
+      "planned:protection-freshness-stale",
+    );
+  });
+
+  it("protectionStale absent/false changes nothing (backward compatible default)", () => {
+    const plan = planStages({
+      jobType: "USER_EVALUATION",
+      changeClass: "NO_CHANGE",
+      sharedChangeSettled: false,
+    });
+    expect(plan.every((entry) => !entry.planned || !GATED_STAGE_NAMES.has(entry.stage))).toBe(true);
+  });
+
+  it("protectionStale never overrides a genuinely meaningful change's own reason code", () => {
+    const plan = planStages({
+      jobType: "USER_EVALUATION",
+      changeClass: "MEANINGFUL_CHANGE",
+      sharedChangeSettled: false,
+      protectionStale: true,
+    });
+    expect(plan.find((entry) => entry.stage === "SIGNAL_EVALUATION")?.reasonCode).toBe(
+      "planned:meaningful-change",
+    );
+  });
 });
+
+const GATED_STAGE_NAMES = new Set([
+  "USER_FANOUT",
+  "INTELLIGENCE_FUSION",
+  "SIGNAL_EVALUATION",
+  "RADAR_EVALUATION",
+  "PERSIST_RESULTS",
+]);

@@ -1,4 +1,4 @@
-import { detectCheapWatchChange } from "@/features/background-orchestration/cheap-watch";
+import { detectCheapWatchChange, isHeavyWorkWarranted } from "@/features/background-orchestration/cheap-watch";
 import { snapshotScopeKey } from "@/features/background-orchestration/idempotency";
 import { decideRetry, nextRetryAt } from "@/features/background-orchestration/retry-policy";
 import {
@@ -51,6 +51,14 @@ export type AcquireContextResult =
 export type FanoutExecutorResult =
   { ok: true; counts: Record<string, number> } | { ok: false; failure: OrchestrationFailure };
 
+/**
+ * Full Portfolio Protection V1 — always `ok: true` (this is a read-only
+ * freshness check, never a source of pipeline failure): a check that
+ * itself fails to run degrades to `stale: false` at the call site, never
+ * blocking or retrying the job over an observability-only signal.
+ */
+export type ProtectionFreshnessExecutorResult = { stale: boolean; reasons: string[] };
+
 export type GlobalMarketScanExecutorResult =
   { ok: true; counts: Record<string, number> } | { ok: false; failure: OrchestrationFailure };
 
@@ -96,6 +104,15 @@ export type OrchestrationStageExecutors = {
     job: OrchestrationJob;
     outcome: CheapWatchOutcome | null;
   }): Promise<UserPipelineResult>;
+  /**
+   * Full Portfolio Protection V1 — optional; absent behaves exactly like
+   * every pre-existing test/caller (`stale: false`, zero behavior change).
+   * Called ONLY for `USER_EVALUATION` jobs whose price-based gate alone
+   * would otherwise skip the heavy stages — never for a job that's already
+   * heavy-warranted (no wasted read), and never for `SHARED_CHEAP_WATCH`
+   * (protection coverage is a per-user, owned-holdings concern).
+   */
+  checkProtectionFreshness?(job: OrchestrationJob): Promise<ProtectionFreshnessExecutorResult>;
   /**
    * `GLOBAL_MARKET_SCAN` — runs the Global Market Scanner
    * (features/market-scanner/service.ts). Deliberately NOT routed through
@@ -352,11 +369,42 @@ export async function executeOrchestrationJob(params: {
     );
   }
 
+  // Full Portfolio Protection V1 — a SECOND, independent reason to warrant
+  // the heavy stack, additive to the price gate: an owned holding whose
+  // last protective decision has gone stale (see `protection-freshness.ts`)
+  // regardless of price movement. Only checked when it could actually
+  // change the outcome (not already heavy-warranted by price/bootstrap/
+  // shared-change, and only for real per-user jobs) — a bounded, cheap,
+  // read-only check, never a second engine run. A missing executor or a
+  // thrown check degrades to `false` — an observability-only signal must
+  // never fail or retry the job.
+  const bootstrap = job.jobType === "USER_EVALUATION" && job.triggerReason === "BOOTSTRAP";
+  let protectionStale = false;
+  if (
+    job.jobType === "USER_EVALUATION" &&
+    !sharedChangeSettled &&
+    !bootstrap &&
+    !isHeavyWorkWarranted(outcome?.overallClass ?? "NO_CHANGE") &&
+    executors.checkProtectionFreshness
+  ) {
+    try {
+      const freshness = await executors.checkProtectionFreshness(job);
+      protectionStale = freshness.stale;
+      reasonCodes.push(...freshness.reasons);
+    } catch (error) {
+      console.error(
+        "[background-orchestration/runner] checkProtectionFreshness threw — treating as fresh, never blocking the job",
+        error,
+      );
+    }
+  }
+
   const plan = planStages({
     jobType: job.jobType,
     changeClass: outcome?.overallClass ?? "NO_CHANGE",
     sharedChangeSettled,
-    bootstrap: job.jobType === "USER_EVALUATION" && job.triggerReason === "BOOTSTRAP",
+    bootstrap,
+    protectionStale,
   });
   const plannedByStage = new Map(plan.map((entry) => [entry.stage, entry]));
 

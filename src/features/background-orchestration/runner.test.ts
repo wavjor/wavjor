@@ -324,6 +324,146 @@ describe("orchestration runner", () => {
     ]);
   });
 
+  // Full Portfolio Protection V1
+  it("a quiet PERIODIC tick still runs the heavy pipeline when protection coverage is stale", async () => {
+    const repository = createInMemoryOrchestrationRepository();
+    const job = buildPeriodicUserEvaluationJob({
+      userId: "user-1",
+      symbols: ["AAPL"],
+      evaluatedAt: ORCH_FIXTURE_NOW,
+    });
+    if (!job) throw new Error("test: failed to build periodic job");
+    await repository.enqueueJob(job);
+
+    let pipelineCalls = 0;
+    let freshnessCalls = 0;
+    const { run } = await executeOrchestrationJob({
+      jobId: job.jobId,
+      repository,
+      executors: executors({
+        runUserPipeline: async () => {
+          pipelineCalls += 1;
+          return { ok: true, stageCounts: {}, reusedUpstreamResult: false };
+        },
+        checkProtectionFreshness: async () => {
+          freshnessCalls += 1;
+          return { stale: true, reasons: ["protection:stale-symbols=AAPL"] };
+        },
+      }),
+      workerId: "w1",
+      now: ORCH_FIXTURE_NOW,
+    });
+
+    expect(freshnessCalls).toBe(1);
+    expect(pipelineCalls).toBe(1); // stale protection coverage warranted the SAME heavy pipeline
+    expect(run?.status).toBe("SUCCEEDED");
+    expect(run?.reasonCodes).toContain("protection:stale-symbols=AAPL");
+    expect(run?.stageResults.map((entry) => `${entry.stage}:${entry.status}`)).toEqual([
+      "ACQUIRE_CONTEXT:RAN",
+      "CHEAP_WATCH:RAN",
+      "INTELLIGENCE_FUSION:RAN",
+      "SIGNAL_EVALUATION:RAN",
+      "RADAR_EVALUATION:RAN",
+      "PERSIST_RESULTS:RAN",
+    ]);
+  });
+
+  it("a quiet PERIODIC tick with fresh protection coverage stays skipped — no fabricated heavy work", async () => {
+    const repository = createInMemoryOrchestrationRepository();
+    const job = buildPeriodicUserEvaluationJob({
+      userId: "user-1",
+      symbols: ["AAPL"],
+      evaluatedAt: ORCH_FIXTURE_NOW,
+    });
+    if (!job) throw new Error("test: failed to build periodic job");
+    await repository.enqueueJob(job);
+
+    let pipelineCalls = 0;
+    const { run } = await executeOrchestrationJob({
+      jobId: job.jobId,
+      repository,
+      executors: executors({
+        runUserPipeline: async () => {
+          pipelineCalls += 1;
+          return { ok: true, stageCounts: {}, reusedUpstreamResult: false };
+        },
+        checkProtectionFreshness: async () => ({ stale: false, reasons: ["protection:all-owned-positions-fresh"] }),
+      }),
+      workerId: "w1",
+      now: ORCH_FIXTURE_NOW,
+    });
+
+    expect(pipelineCalls).toBe(0);
+    expect(run?.status).toBe("SUCCEEDED");
+    expect(run?.stageResults.find((entry) => entry.stage === "SIGNAL_EVALUATION")?.status).toBe(
+      "SKIPPED",
+    );
+  });
+
+  it("a genuinely meaningful price change never wastes a protection-freshness read", async () => {
+    const repository = createInMemoryOrchestrationRepository();
+    await repository.saveSnapshot({
+      scopeKey: snapshotScopeKey("user", "user-1", ["AAPL"]),
+      entries: [buildEntry({ symbol: "AAPL", price: 100, changePercent: 0 })],
+      capturedAt: "2026-08-10T11:00:00.000Z",
+    });
+    const job = buildPeriodicUserEvaluationJob({
+      userId: "user-1",
+      symbols: ["AAPL"],
+      evaluatedAt: ORCH_FIXTURE_NOW,
+    });
+    if (!job) throw new Error("test: failed to build periodic job");
+    await repository.enqueueJob(job);
+
+    let freshnessCalls = 0;
+    const { run } = await executeOrchestrationJob({
+      jobId: job.jobId,
+      repository,
+      executors: executors({
+        acquireContext: async () => ({
+          ok: true,
+          entries: [buildEntry({ symbol: "AAPL", price: 110, changePercent: 10 })], // >= URGENT threshold
+          activeState: null,
+          providerStageCalled: true,
+          reusedUpstreamResult: false,
+        }),
+        checkProtectionFreshness: async () => {
+          freshnessCalls += 1;
+          return { stale: false, reasons: [] };
+        },
+      }),
+      workerId: "w1",
+      now: ORCH_FIXTURE_NOW,
+    });
+
+    expect(freshnessCalls).toBe(0); // already heavy-warranted by price — no wasted read
+    expect(run?.status).toBe("SUCCEEDED");
+  });
+
+  it("a missing checkProtectionFreshness executor degrades to fresh — zero behavior change for callers that don't inject it", async () => {
+    const repository = createInMemoryOrchestrationRepository();
+    const job = buildPeriodicUserEvaluationJob({
+      userId: "user-1",
+      symbols: ["AAPL"],
+      evaluatedAt: ORCH_FIXTURE_NOW,
+    });
+    if (!job) throw new Error("test: failed to build periodic job");
+    await repository.enqueueJob(job);
+
+    const { run } = await executeOrchestrationJob({
+      jobId: job.jobId,
+      repository,
+      executors: executors(), // no checkProtectionFreshness at all
+      workerId: "w1",
+      now: ORCH_FIXTURE_NOW,
+    });
+
+    expect(run?.status).toBe("SUCCEEDED");
+    expect(run?.stageResults.find((entry) => entry.stage === "SIGNAL_EVALUATION")?.status).toBe(
+      "SKIPPED",
+    );
+  });
+
   it("a PERIODIC tick still runs the heavy pipeline when cheap watch finds a genuinely meaningful change", async () => {
     const repository = createInMemoryOrchestrationRepository();
     // Seed a prior snapshot so this run compares against it (not BASELINE).

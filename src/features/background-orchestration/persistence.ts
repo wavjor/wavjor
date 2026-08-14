@@ -51,6 +51,9 @@ import { runDecisionTracking } from "@/features/decision-tracking/service";
 import { createSupabaseDecisionTrackingRepository } from "@/features/decision-tracking/repository";
 import { runSmartAlerts } from "@/features/smart-alerts/service";
 import { createSupabaseSmartAlertRepository } from "@/features/smart-alerts/repository";
+import { evaluateProtectionFreshness } from "@/features/background-orchestration/protection-freshness";
+import type { OrchestrationJob } from "@/features/background-orchestration/types";
+import type { ProtectionFreshnessExecutorResult } from "@/features/background-orchestration/runner";
 
 /**
  * Server-only production wiring — mirrors the signal/radar `persistence.ts`
@@ -261,6 +264,55 @@ export async function getBackgroundUserPipeline(
     }
     return result;
   };
+}
+
+/**
+ * Full Portfolio Protection V1 — production wiring for the protection
+ * freshness check `runner.ts` calls only when a `USER_EVALUATION` job's
+ * price-based gate alone would otherwise skip the heavy stages. ONE bounded
+ * read — this user's own Decision Tracking snapshots
+ * (`listSnapshotsForUser`, already bounded at `MAX_BOUNDED_ROWS`) — filtered
+ * to `owned: true`. Deliberately does NOT re-load holdings/re-price via
+ * `loadPersonalSummaryInputForUser` (that path calls `getQuotes()`, which
+ * `ACQUIRE_CONTEXT` already called this same tick — reusing it here would
+ * be a second, redundant provider call for data this check doesn't need).
+ * A holding that owns no snapshot yet (brand new, never evaluated) is
+ * already covered by the existing BOOTSTRAP trigger every holding-add
+ * action fires — this check only needs to catch previously-evaluated
+ * owned positions that have since gone quiet too long. Never a new store,
+ * never a second evaluation — purely a read-only staleness comparison.
+ * Fails closed to `{ stale: false }`: a read failure here must never
+ * manufacture heavy work that wasn't otherwise warranted, and must never
+ * block/retry the job (see `runner.ts`'s own try/catch around this call).
+ */
+export async function checkProtectionFreshnessForProduction(
+  job: OrchestrationJob,
+  now: string,
+): Promise<ProtectionFreshnessExecutorResult> {
+  if (!job.userId) return { stale: false, reasons: ["protection:no-user-scope"] };
+  try {
+    const adminClient = createAdminClient();
+    const decisionTrackingRepository = createSupabaseDecisionTrackingRepository({
+      client: adminClient,
+      adminClient,
+    });
+    const snapshots = await decisionTrackingRepository.listSnapshotsForUser(job.userId);
+    const ownedSnapshots = snapshots
+      .filter((snapshot) => snapshot.owned)
+      .map((snapshot) => ({ symbol: snapshot.symbol, observedAt: snapshot.observedAt }));
+    if (ownedSnapshots.length === 0) {
+      return { stale: false, reasons: ["protection:no-owned-decision-lineage-yet"] };
+    }
+    const ownedSymbols = ownedSnapshots.map((entry) => entry.symbol);
+    const result = evaluateProtectionFreshness({ ownedSnapshots, ownedSymbols, evaluatedAt: now });
+    return { stale: result.stale, reasons: result.reasons };
+  } catch (error) {
+    console.error(
+      "[background-orchestration/persistence] checkProtectionFreshness failed — treating as fresh, never fabricating heavy work",
+      error,
+    );
+    return { stale: false, reasons: ["protection:check-failed"] };
+  }
 }
 
 /** Bootstrap scheduling's production symbol resolution — service-role, symbols-only (no quotes at schedule time). */

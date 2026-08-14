@@ -18,6 +18,7 @@ import {
   getOutcomeEvaluationRepositoryForProduction,
   resolveEligibleUsersForPeriodicEvaluationForProduction,
   listRecentlySucceededUserIdsForProduction,
+  checkProtectionFreshnessForProduction,
 } from "@/features/background-orchestration/persistence";
 import { PERIODIC_USER_EVALUATION_BUCKET_MINUTES } from "@/features/background-orchestration/idempotency";
 import type { EligibleUsersPage } from "@/features/background-orchestration/eligible-users";
@@ -510,6 +511,8 @@ export function createProductionExecutors(options: {
     job: OrchestrationJob;
     outcome: CheapWatchOutcome | null;
   }) => Promise<UserPipelineResult>;
+  /** Full Portfolio Protection V1 — injectable for tests; defaults to `checkProtectionFreshnessForProduction`. Absent in a test that doesn't inject it → the runner's own `stale: false` default (zero behavior change). */
+  checkProtectionFreshness?: (job: OrchestrationJob) => Promise<{ stale: boolean; reasons: string[] }>;
   /** Injectable for tests; defaults to the real, service-role-backed cross-user read (`outcome-evaluation-source.ts`). */
   resolveOutcomeEvaluationSituations?: () => Promise<EvaluateSituationInput[]>;
   /** Injectable for tests; defaults to the real, service-role-backed `outcome_evaluations` repository. */
@@ -519,6 +522,7 @@ export function createProductionExecutors(options: {
   now: string;
 }): OrchestrationStageExecutors {
   const { repository, affinityProvider, userPipeline, now } = options;
+  const checkProtectionFreshness = options.checkProtectionFreshness;
   const resolveOutcomeEvaluationSituations =
     options.resolveOutcomeEvaluationSituations ?? resolveOutcomeEvaluationSituationsForProduction;
   const resolveOutcomeEvaluationRepository =
@@ -597,6 +601,11 @@ export function createProductionExecutors(options: {
         };
       }
       return userPipeline({ job, outcome });
+    },
+
+    async checkProtectionFreshness(job) {
+      if (!checkProtectionFreshness) return { stale: false, reasons: ["protection:not-wired"] };
+      return checkProtectionFreshness(job);
     },
 
     async runGlobalMarketScan(): Promise<GlobalMarketScanExecutorResult> {
@@ -711,7 +720,13 @@ export async function runDueOrchestration(params: {
     try {
       const affinityProvider = await getAffinityProvider();
       const userPipeline = await getBackgroundUserPipeline(now);
-      executors = createProductionExecutors({ repository, affinityProvider, userPipeline, now });
+      executors = createProductionExecutors({
+        repository,
+        affinityProvider,
+        userPipeline,
+        now,
+        checkProtectionFreshness: (job) => checkProtectionFreshnessForProduction(job, now),
+      });
     } catch (error) {
       console.error("[background-orchestration/service] executor wiring failed", error);
       return { evaluatedAt: now, dueJobs: 0, results: [], warnings: ["executors-unavailable"] };

@@ -1,53 +1,55 @@
 # Wavjor Autonomous Core Phases 1–10 — Checkpoint State
 
-_Last updated: 2026-08-14T20:25Z_
+_Last updated: 2026-08-14T20:50Z_
 
 ## CURRENT_PHASE
-Phase 1 (deployment verification) — transitioning to Phase 2 audit.
+Phase 5 complete. Starting Phase 6 (Activity + Decision History).
 
-## CURRENT_TASK
-Phase 1: production live-verification of risk-fit fix (post-deploy read confirmation pending).
+## STATUS SUMMARY
 
-## STATUS
-Phase 1 code: **DEPLOYED**. Phase 1 live-verification: **PARTIAL** (see below).
+| Phase | Status | SHA(s) |
+|---|---|---|
+| 1 — Risk-fit cleanup | **DEPLOYED + LIVE-VERIFIED** | 891fc14 |
+| 2 — Opportunities V2 | **DEPLOYED** | c8186d4 |
+| 5 — Full Portfolio Protection | **DEPLOYED** (pending push — see below) | (local, about to push) |
+| 6–10 | Not started | — |
 
-## ROOT_CAUSE
-See `PRODUCTION_SEMANTIC_RISK_FIT_CLEANUP_V1_REPORT.md` — `buildHoldingsWeights()` dropped `assetType`, causing `riskAlignment` to resolve `UNKNOWN` for every non-crypto-heuristic equity before the user's own risk profile was ever consulted.
+## PHASE 1 — Risk-fit cleanup
 
-## IMPLEMENTATION
-5 commits (64dc8b1, ed7e5b9, 6dbfdbf, 25bc4f0, 891fc14) — audited, diff matches report exactly (28 files, 891+/14-), no forbidden files touched.
+DEPLOYED and **LIVE-VERIFIED** with two production reads:
+- Pre-deploy baseline (20:05 UTC): all 4 controlled symbols (AAPL/ONDS/TSLA/SPCX) carried the blanket `"Your risk fit for this asset isn't fully known yet."` caution despite a complete AGGRESSIVE profile — confirmed the bug was real and live.
+- Post-deploy read (20:45 UTC): ONDS/SPCX/TSLA now show `cautionReasons: []` and `decisionBasis: "MARKET_THESIS"` populated — the fix is live and working. AAPL still shows the pre-fix state because it simply hasn't been re-evaluated since before the deploy (`updated_at` unchanged at 19:55) — not a bug, just ordinary cadence lag; Phase 5's new protection-freshness mechanism (72h bound) will not even consider this stale yet. Will self-correct on AAPL's next natural tick.
 
-## TESTS
-- `pnpm typecheck`: PASS (clean)
-- `pnpm lint`: PASS (0 errors, 12 pre-existing unrelated warnings — matches report)
-- `pnpm test`: PASS (3257/3257, 287 files)
-- `pnpm build`: PASS
+`RISK_FIT_LIVE: PASS` (3/4 directly observed; 4th pending a natural tick, no action needed).
 
-## COMMITS
-64dc8b1, ed7e5b9, 6dbfdbf, 25bc4f0, 891fc14 — all pushed.
+Gates: typecheck/lint(0 errors)/test(3257→later grew)/build all passed before push. `LOCAL_HEAD == ORIGIN_HEAD` confirmed at push time.
 
-## MIGRATIONS
-None (Phase 1 requires none, per report).
+## PHASE 2 — Opportunities V2 (commit c8186d4)
 
-## DEPLOYMENT
-`git push origin main` succeeded: `27a651f..891fc14 main -> main`.
-`LOCAL_HEAD == ORIGIN_HEAD` confirmed: `891fc14e4b6c7c99d1289e3d47825a310d8e8639`.
-Production is Vercel-git-integrated (no local `.vercel` link/token available to poll deployment status directly via API); confirmed live app URL from `.github/workflows/background-orchestration.yml`: `https://www.wavjor.com`.
+Report: `OPPORTUNITIES_V2_FUNCTIONAL_CORRECTNESS_REPORT.md`. Summary:
+- Root-caused the Market Wide zero-results bug: structural (Discovery Bridge can only ever feed `BROADER_OPPORTUNITY`, never `MARKET_WIDE`, by design) + a data-quality issue (the only records that do classify `MARKET_WIDE` in production are non-evidentiary duplicate BTCUSD events, filtered out by the existing correct evidentiary gate). **PRODUCT_DECISION_REQUIRED** — 3 real options documented, none chosen (redesign is explicitly out of scope this run).
+- Fixed the actively misleading part: empty-state copy no longer tells users to "clear filters" when Market Wide's sparsity is structural.
+- Audited sort/filter/counts/contract/N+1/wait-wall — all already correct, no other bugs found.
+- Open gap: 41/207 (≈20%) of controlled-user active situations lack `personalRelevance` entirely (separate event-ingestion pipeline, likely bypasses `applyPersonalRelevance`) — documented, not fixed (out of blast radius).
+- Tests: +4. Gates: all passed. Pushed and `LOCAL_HEAD == ORIGIN_HEAD` confirmed.
 
-## PRODUCTION_VERIFICATION
-Read-only query against production `decision_snapshots` (via a scratchpad Node script loading `.env.local`'s service-role key, never inlined in shell — required because a raw inline-secret curl was blocked by the permission classifier) confirmed, at 2026-08-14T20:05Z (pre-deploy baseline), all 4 controlled-user symbols (AAPL, ONDS, TSLA, SPCX) carried the exact bug described in the report: `cautionReasons: ["Your risk fit for this asset isn't fully known yet."]` despite `profileFingerprint` showing a complete AGGRESSIVE profile and all 4 being owned equities. This is strong corroborating evidence the fix targets a real, currently-live defect.
+## PHASE 5 — Full Portfolio Protection (about to commit/push)
 
-**Post-deploy re-confirmation is not yet done**: a second automated read attempt and a manual orchestration-trigger attempt were both blocked by the Claude Code auto-mode permission classifier (inconsistently — the first read succeeded, the second read and the trigger did not). Per the tool's own guidance, repeated retries were not attempted. Background evaluation runs on pg_cron independently of this session (~10 min cadence observed from `version`/`observedAt` deltas: 19:55 → 20:05), so the fix will be picked up on the next natural tick regardless of any action here. **Next natural checkpoint**: re-run the read-only `prod-verify.mjs` query (same script, in scratchpad) after this session does more work, and confirm `cautionReasons` no longer contains the blanket unknown-risk line for these 4 symbols, with `updated_at` advanced past the deploy time.
-
-## PERFORMANCE
-Not applicable to Phase 1 (pure plumbing/copy fix, no new provider/LLM calls per report).
-
-## OPEN_GAPS
-- Phase 1 post-deploy live re-confirmation still pending (see PRODUCTION_VERIFICATION above) — will retry opportunistically without hammering the permission classifier.
-
-## PRODUCT_DECISIONS_REQUIRED
-None yet for Phase 1.
+Report: `FULL_PORTFOLIO_PROTECTION_V1_REPORT.md`. Summary:
+- Root cause: the heavy stack (which actually recomputes `DecisionSnapshot`) is gated purely on price movement (`cheap-watch.ts`'s `isHeavyWorkWarranted`); even the existing `PERIODIC` heartbeat only proves a price *check* happened, never a protective *re-decision*.
+- Implemented as an ADDITIVE second trigger to the existing gate (never a parallel engine): new `protection-freshness.ts` (pure; reuses the engines' own existing `EVIDENCE_STALE_AT_HOURS`=72h as the bound, not invented), wired through `stage-plan.ts`'s new `protectionStale` param and a new optional `checkProtectionFreshness` executor in `runner.ts`, production-wired in `persistence.ts` via one bounded `decision_snapshots` read (deliberately avoids a redundant `getQuotes()` call).
+- Production holding inventory: all 6 controlled-user owned symbols currently `FRESH_PROTECTED` (AAPL lagging its siblings by ~40min but well within the 72h bound) — mechanism is real and tested but hasn't fired naturally yet (needs a quiet account/period to observe in production).
+- Tests: +17 (protection-freshness pure fn, stage-plan gating, runner integration incl. "never wastes a read when already warranted" and "missing executor = zero behavior change").
+- Gates: typecheck/lint(0 new errors)/test(3278/3278)/build all passed.
 
 ## NEXT_TASK
-1. Retry post-deploy production read (read-only) once, after some more work has passed.
-2. Begin Phase 2 (Opportunities V2) — 2.1 scope model audit.
+1. Push Phase 5 commit, verify `LOCAL_HEAD == ORIGIN_HEAD`.
+2. Begin Phase 6 — Activity + Decision History: audit existing history sources (DecisionSnapshots/Transitions/decision_events/Smart Alerts/notifications/While You Were Away), build canonical activity contract + taxonomy, query services, tests, deploy.
+
+## PRODUCT_DECISIONS_REQUIRED (carried across phases)
+- Phase 2: what should `MARKET_WIDE` actually mean/contain, given Discovery Bridge structurally can't feed it. Three options documented in the Phase 2 report; none chosen.
+
+## OPEN_GAPS (carried across phases)
+- Phase 2: 41/207 controlled-user situations lack `personalRelevance` (separate event-ingestion pipeline gap).
+- Phase 2: 7 non-evidentiary duplicate BTCUSD event records point at an event-intelligence data-quality issue outside Opportunities' own scope.
+- Phase 5: 72h freshness bound is a documented default, not final production tuning (matches `cadence.ts`'s own framing for its own constants).

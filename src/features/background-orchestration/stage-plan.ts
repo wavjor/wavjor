@@ -80,10 +80,20 @@ export function planStages(params: {
    * never fabricates a change classification.
    */
   bootstrap?: boolean;
+  /**
+   * Full Portfolio Protection V1 — true when at least one OWNED holding's
+   * last protective decision has gone stale beyond
+   * `protection-freshness.ts`'s bound, independent of price movement. Same
+   * "bypass the gate, never fabricate a change classification" discipline
+   * as `bootstrap`: cheap watch still runs honestly; this only warrants the
+   * SAME existing heavy stack a meaningful price move would have.
+   */
+  protectionStale?: boolean;
 }): PlannedStage[] {
   const heavyWarranted =
     params.sharedChangeSettled ||
     params.bootstrap === true ||
+    params.protectionStale === true ||
     isHeavyWorkWarranted(params.changeClass);
   return STAGE_ORDER_BY_JOB_TYPE[params.jobType].map((stage) => {
     if (stage === "CHEAP_WATCH" && params.sharedChangeSettled) {
@@ -101,6 +111,9 @@ export function planStages(params: {
     }
     if (params.sharedChangeSettled || isHeavyWorkWarranted(params.changeClass)) {
       return { stage, planned: true, reasonCode: "planned:meaningful-change" };
+    }
+    if (params.protectionStale === true) {
+      return { stage, planned: true, reasonCode: "planned:protection-freshness-stale" };
     }
     return { stage, planned: true, reasonCode: "planned:bootstrap-user-context" };
   });
