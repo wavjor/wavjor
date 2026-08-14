@@ -3,7 +3,7 @@
 _Last updated: 2026-08-14T20:50Z_
 
 ## CURRENT_PHASE
-Phase 9 complete. Starting Phase 10 (Holdings/Watchlist/Search).
+Phase 10 complete — all 7 assigned phases (1,2,5-10) done. Moving to cross-phase integration scenarios + final report.
 
 ## STATUS SUMMARY
 
@@ -15,8 +15,8 @@ Phase 9 complete. Starting Phase 10 (Holdings/Watchlist/Search).
 | 6 — Activity + Decision History | **DEPLOYED** | 26c9b72, 6e5fb88 |
 | 7 — Position Sizing V1 | **DEPLOYED** | c87ea86 |
 | 8 — Portfolio Intelligence | **DEPLOYED** | 7f11d3f |
-| 9 — Personalization V3 | **DEPLOYED** (pending push — see below) | (local, about to push) |
-| 10 | Not started | — |
+| 9 — Personalization V3 | **DEPLOYED** | 3bcdc25 |
+| 10 — Holdings/Watchlist/Search | **DEPLOYED** (pending push — see below) | (local, about to push) |
 
 ## PHASE 1 — Risk-fit cleanup
 
@@ -81,9 +81,21 @@ Report: `PERSONALIZATION_V3_REPORT.md`. Summary:
 - Tests: +8. Gates: typecheck/lint(0 new errors)/test(3348/3348)/build all passed.
 - Open gap: `assetPreferences` still has no downstream consumer (would extend Opportunities' scope, already closed this run).
 
+## PHASE 10 — Holdings/Watchlist/Search (about to commit/push)
+
+Report: `HOLDINGS_WATCHLIST_SEARCH_V1_REPORT.md`. Summary:
+- Real bug found and fixed: `costBasisEstimated` was hardcoded `false` in `human-action-engine/context-loader.ts`'s `toPositionContext()` — the ONE place production position context is built for Human Action Engine/Position Sizing/Smart Alerts — even though the real DB column and flag existed. P/L-aware policy never actually respected a user's "I don't know my cost basis" flag. Fixed by threading the real value through `buildHolding()`/`personal-intelligence/sessionless.ts`, and nulling unrealized P/L when estimated (matching the file's own pre-existing documented contract).
+- Confirmed by direct migration audit (not just app-level checks): RLS is fully and correctly enforced on both `portfolio_holdings` and `watchlist_items`.
+- Confirmed watch↔holding transitions already work correctly by construction (independent tables, no cascade).
+- New `features/search/context.ts` — a ready `enrichSearchResults()` domain contract (owned/watchlisted/opportunity/Radar flags) for search results; not wired into the live route/UI this session.
+- Documented, not rewritten: bare-ticker symbol identity (no cross-market disambiguation) — matches the roadmap's own "do not perform massive identity rewrite" allowance.
+- Tests: +6. Gates: typecheck/lint(0 new errors)/test(3354/3354)/build all passed.
+
 ## NEXT_TASK
-1. Push Phase 9 commit, verify `LOCAL_HEAD == ORIGIN_HEAD`.
-2. Begin Phase 10 — Holdings/Watchlist/Search: audit add/edit/remove/cost-basis, watchlist, search, watch↔holding transitions, symbol identity, RLS, tests, deploy. Then cross-phase integration scenarios + final report.
+1. Push Phase 10 commit, verify `LOCAL_HEAD == ORIGIN_HEAD`.
+2. Build cross-phase integration test scenarios (the 8 named in the run's own spec).
+3. Write the final `WAVJOR_AUTONOMOUS_CORE_PHASES_1_TO_10_REPORT.md`.
+4. STOP — do not start Design System/redesign/later roadmap phases per the run's own instructions.
 
 ## PRODUCT_DECISIONS_REQUIRED (carried across phases)
 - Phase 2: what should `MARKET_WIDE` actually mean/contain, given Discovery Bridge structurally can't feed it. Three options documented in the Phase 2 report; none chosen.

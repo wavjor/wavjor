@@ -402,6 +402,7 @@ export function computeSimulatedRebalance(
       totalValue: freedValue,
       totalReturn: 0,
       totalReturnPercent: 0,
+      costBasisEstimated: false,
     });
   }
 

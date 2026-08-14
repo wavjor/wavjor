@@ -19,24 +19,24 @@ import type { DeployableCapitalContext } from "@/features/deployable-capital/typ
  * `supabase` from `resolveSession()`) — never per-card, never per-item
  * (Phase 40/55's "no N+1" requirement).
  *
- * `costBasisEstimated` is always `false` here — the shared `PortfolioHolding`
- * type (`lib/mock-portfolio-data.ts`) this reads from doesn't carry that
- * flag (only the newer `portfolio/actions.ts#getPortfolioHoldings()` raw-row
- * path does, added for Personal Investment Profile V2's "unknown average
- * cost" checkbox) — a real limitation, documented in the final report's
- * REMAINING_GAPS rather than silently guessed at.
+ * Holdings/Watchlist/Search V1 (10.3) — `costBasisEstimated` now flows
+ * through from `portfolio_holdings.cost_basis_estimated` via `buildHolding()`
+ * (previously hardcoded `false` here regardless of the real stored value —
+ * a real, self-documented gap fixed this phase). `unrealizedPLPercent`/
+ * `unrealizedPLAbsolute` are nulled out whenever cost basis is estimated,
+ * per this type's own doc comment ("never fabricate P/L-aware advice").
  */
 
-function toPositionContext(holding: PortfolioHolding, portfolioWeightPercent: number): PositionContext {
+export function toPositionContext(holding: PortfolioHolding, portfolioWeightPercent: number): PositionContext {
   return {
     quantity: holding.shares,
     averageCost: holding.avgPrice,
-    costBasisEstimated: false,
+    costBasisEstimated: holding.costBasisEstimated,
     currentPrice: holding.currentPrice,
     positionValue: holding.totalValue,
     portfolioWeightPercent,
-    unrealizedPLPercent: holding.totalReturnPercent,
-    unrealizedPLAbsolute: holding.totalReturn,
+    unrealizedPLPercent: holding.costBasisEstimated ? null : holding.totalReturnPercent,
+    unrealizedPLAbsolute: holding.costBasisEstimated ? null : holding.totalReturn,
     holdingAgeDays: null,
   };
 }

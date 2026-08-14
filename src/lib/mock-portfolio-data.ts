@@ -38,6 +38,8 @@ export type PortfolioHolding = {
   totalValue: number;
   totalReturn: number;
   totalReturnPercent: number;
+  /** Holdings/Watchlist/Search V1 (10.3) — true when `avgPrice` is a neutral placeholder because the user said they don't know their real average cost, never a real cost basis. Mirrors `portfolio_holdings.cost_basis_estimated`. */
+  costBasisEstimated: boolean;
 };
 
 /**
@@ -55,6 +57,8 @@ export function buildHolding(params: {
   currentPrice: number;
   currency: "USD" | "TRY";
   assetType: PortfolioAssetType;
+  /** Optional, defaults to `false` — every pre-existing caller that doesn't pass it keeps today's behavior unchanged. */
+  costBasisEstimated?: boolean;
 }): PortfolioHolding {
   const { symbol, name, shares, avgPrice, currentPrice, currency, assetType } = params;
   return {
@@ -68,6 +72,7 @@ export function buildHolding(params: {
     totalValue: shares * currentPrice,
     totalReturn: (currentPrice - avgPrice) * shares,
     totalReturnPercent: avgPrice > 0 ? ((currentPrice - avgPrice) / avgPrice) * 100 : 0,
+    costBasisEstimated: params.costBasisEstimated ?? false,
   };
 }
 
@@ -83,6 +88,7 @@ export const mockHoldings: PortfolioHolding[] = [
     totalValue: 43_649.26,
     totalReturn: 13_413.76,
     totalReturnPercent: 44.35,
+    costBasisEstimated: false,
   },
   {
     symbol: "AAPL",
@@ -95,6 +101,7 @@ export const mockHoldings: PortfolioHolding[] = [
     totalValue: 25_013.39,
     totalReturn: 4_126.99,
     totalReturnPercent: 19.76,
+    costBasisEstimated: false,
   },
   {
     symbol: "BTC",
@@ -107,6 +114,7 @@ export const mockHoldings: PortfolioHolding[] = [
     totalValue: 22_473.0,
     totalReturn: 5_936.5,
     totalReturnPercent: 35.89,
+    costBasisEstimated: false,
   },
   {
     symbol: "ETH",
@@ -119,6 +127,7 @@ export const mockHoldings: PortfolioHolding[] = [
     totalValue: 8_739.5,
     totalReturn: 1_889.5,
     totalReturnPercent: 27.59,
+    costBasisEstimated: false,
   },
   {
     symbol: "THYAO",
@@ -131,6 +140,7 @@ export const mockHoldings: PortfolioHolding[] = [
     totalValue: 18_728.63,
     totalReturn: 3_988.68,
     totalReturnPercent: 27.05,
+    costBasisEstimated: false,
   },
 ];
 

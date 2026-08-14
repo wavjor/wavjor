@@ -150,6 +150,7 @@ export async function loadPersonalSummaryInputForUser(
         currentPrice: Number(row.current_price),
         currency: row.currency,
         assetType: row.asset_type,
+        costBasisEstimated: Boolean(row.cost_basis_estimated),
       }),
     );
   }
@@ -173,6 +174,7 @@ export async function loadPersonalSummaryInputForUser(
       currentPrice: quotes.get(holding.symbol)?.price ?? holding.currentPrice,
       currency: holding.currency,
       assetType: holding.assetType,
+      costBasisEstimated: holding.costBasisEstimated,
     }),
   );
 
