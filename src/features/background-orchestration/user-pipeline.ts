@@ -17,6 +17,7 @@ import type {
 import type { GlobalCandidateState } from "@/features/market-scanner/types";
 import {
   DEFAULT_PERSONAL_RELEVANCE_PROFILE,
+  type PersonalRelevanceHolding,
   type PersonalRelevanceProfile,
 } from "@/features/personal-relevance/types";
 import type { HumanActionWiringContext } from "@/features/human-action-engine/context-loader";
@@ -144,10 +145,27 @@ function fail(
   return { ok: false, failure, failedStage, completedStageCounts };
 }
 
-/** Same USD-normalized weight math as the fact builder's own `weightPercentBySymbol` — shared production functions, not a re-derivation. */
-function buildHoldingsWeights(
-  personalInput: IntelligenceFactsInput,
-): { symbol: string; weightPercent: number }[] {
+/**
+ * Same USD-normalized weight math as the fact builder's own
+ * `weightPercentBySymbol` — shared production functions, not a
+ * re-derivation.
+ *
+ * Production Semantic + Risk-Fit Cleanup V1 — root cause of the blanket
+ * "Your risk fit for this asset isn't fully known yet." warning on every
+ * owned position: this function used to return `{symbol, weightPercent}`
+ * only, silently dropping `holding.assetType` even though it's already
+ * populated on `personalInput.holdings` (real DB data, see
+ * `personal-intelligence/sessionless.ts`). `personal-relevance/classifier.ts`'s
+ * `resolveRiskAlignment` treats a missing `assetType` as "asset risk tier
+ * unknown" and returns `riskAlignment: "UNKNOWN"` BEFORE it ever reaches the
+ * user's own risk profile — so every real user's risk alignment was
+ * unconditionally "unknown," regardless of a completed profile or the
+ * asset's real, already-known type. `assetType` now flows through
+ * unchanged; `RunSignalEngineParams.holdings`'s narrower `{symbol,
+ * weightPercent}` contract still accepts this (structurally compatible,
+ * the frozen Signal engine simply never reads the extra field).
+ */
+function buildHoldingsWeights(personalInput: IntelligenceFactsInput): PersonalRelevanceHolding[] {
   const exchangeRates = personalInput.exchangeRates ?? {};
   const metrics = computePortfolioMetrics(
     personalInput.holdings,
@@ -159,6 +177,7 @@ function buildHoldingsWeights(
     return {
       symbol: holding.symbol,
       weightPercent: metrics.totalBalance > 0 ? (usdValue / metrics.totalBalance) * 100 : 0,
+      assetType: holding.assetType,
     };
   });
 }
