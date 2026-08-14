@@ -20,14 +20,43 @@ import type {
   BackgroundMonitoringStatus,
 } from "@/features/background-intelligence/types";
 import type { RadarIntelligencePresentation } from "@/features/background-intelligence/radar-intelligence-presentation";
+import type { DecisionEventTimelineRow } from "@/components/dashboard/today-types";
 
 type WhileYouWereAwayProps = {
   items: BackgroundIntelligenceItem[];
   monitoringStatus: BackgroundMonitoringStatus;
   /** Radar Intelligence Presentation V2 — see `wavjor-radar.tsx`'s own doc comment; same map, same zero-fetch guarantee. */
   presentations?: Record<string, RadarIntelligencePresentation>;
+  /** Dashboard Intelligence Consolidation V2 Phase 14/15/16/17 — real, compact `DecisionTransition` rows (already deduped against "Today"'s own cards by `today-composer.ts`'s `buildDecisionEventTimeline()`). Rendered first, above the existing thesis-transition timeline. */
+  decisionEvents?: DecisionEventTimelineRow[];
   className?: string;
 };
+
+const SEVERITY_DOT_CLASS: Record<DecisionEventTimelineRow["severity"], string> = {
+  LOW: "bg-muted-foreground/50",
+  MEDIUM: "bg-muted-foreground/50",
+  HIGH: "bg-gold",
+  CRITICAL: "bg-loss",
+};
+
+/** Compact, timeline-density rows (Phase 17: "do not turn timeline into another massive analysis feed") — time + symbol + "From → To" only, never a duplicate of Today's full action card. */
+function DecisionEventRow({ row, index }: { row: DecisionEventTimelineRow; index: number }) {
+  return (
+    <div
+      style={{ animationDelay: `${index * 60}ms` }}
+      className="animate-in fade-in slide-in-from-bottom-1 flex items-start gap-3 py-2.5 text-sm duration-300"
+    >
+      <span className="text-muted-foreground w-14 shrink-0 pt-0.5 text-[11px] tabular-nums">
+        {formatRelativeTime(row.occurredAt)}
+      </span>
+      <span className={cn("mt-1.5 size-1.5 shrink-0 rounded-full", SEVERITY_DOT_CLASS[row.severity])} aria-hidden="true" />
+      <p className="text-foreground/90 min-w-0 flex-1">
+        <span className="font-semibold">{row.symbol}</span>{" "}
+        <span className="text-muted-foreground">{row.transitionLabel}</span>
+      </p>
+    </div>
+  );
+}
 
 /** A very slow, barely-perceptible "alive" cue — reuses the exact 4s `animate-glow-pulse` keyframe every other "this is alive" indicator in the app already uses (`WavjorWatching`, `MarketShifts`), never a new animation. */
 function MonitoringActiveIndicator() {
@@ -121,6 +150,7 @@ export function WhileYouWereAway({
   items,
   monitoringStatus,
   presentations = {},
+  decisionEvents = [],
   className,
 }: WhileYouWereAwayProps) {
   const displayState = resolveWhileYouWereAwayDisplayState({
@@ -146,6 +176,14 @@ export function WhileYouWereAway({
         </p>
         {showMonitoringProof && <MonitoringActiveIndicator />}
       </div>
+
+      {decisionEvents.length > 0 && (
+        <div className="border-border/40 flex flex-col divide-y divide-[var(--border)]/40 border-t">
+          {decisionEvents.map((row, index) => (
+            <DecisionEventRow key={row.id} row={row} index={index} />
+          ))}
+        </div>
+      )}
 
       {displayState === "unavailable" && (
         <p className="text-foreground/80 text-sm">
