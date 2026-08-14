@@ -1,6 +1,7 @@
 import { HUMAN_ACTION_LABEL } from "@/features/human-action-engine/types";
 import type { HumanAction } from "@/features/human-action-engine/types";
 import { CONFIDENCE_LABEL, TONE_BY_ACTION } from "@/features/human-action-engine/presentation";
+import { DECISION_BASIS_LABEL } from "@/features/human-action-engine/decision-basis";
 import type { DecisionSnapshot, DecisionTransition } from "@/features/decision-tracking/types";
 import type { RadarIntelligencePresentation } from "@/features/background-intelligence/radar-intelligence-presentation";
 import type {
@@ -106,6 +107,7 @@ function buildTodayItem(
         : null,
     confidencePercent: snapshot.humanActionConfidenceScore,
     confidenceLabel: CONFIDENCE_LABEL[snapshot.humanActionConfidence],
+    decisionBasisLabel: DECISION_BASIS_LABEL[snapshot.decisionBasis],
     isCriticalOverride: snapshot.criticalOverrideApplied,
     watchNext: snapshot.watchNext,
     href: `/assets/${snapshot.symbol}`,
@@ -175,6 +177,17 @@ export function selectImportantOpportunities(params: {
  * "volume turned negative at 10:20" claim the persisted data doesn't
  * support), excluding any symbol already shown as a full Today card (Phase
  * 16: "Today owns the full action card. While Away gets compact timeline.").
+ *
+ * Production Semantic + Risk-Fit Cleanup V1 Phase 5 — collapsed to ONE row
+ * per symbol (the latest transition), never repeating the same symbol
+ * multiple times in the same short window (a real, observed pattern: a
+ * position flip-flopping Hold->Sell->Hold several times in an hour used to
+ * consume most of the 5-row cap with one symbol, crowding out everything
+ * else). No history is deleted — `recentTransitions` remains the full,
+ * untouched persisted list; only THIS presentation selects one
+ * representative row per symbol. `priorChangeCount` keeps the collapsed
+ * history honestly visible (never silently hidden) rather than pretending
+ * only one change happened.
  */
 export function buildDecisionEventTimeline(params: {
   recentTransitions: DecisionTransition[];
@@ -182,16 +195,30 @@ export function buildDecisionEventTimeline(params: {
   max?: number;
 }): DecisionEventTimelineRow[] {
   const max = params.max ?? 5;
-  return params.recentTransitions
-    .filter((t) => t.material && !params.excludeSymbols.has(t.symbol))
-    .sort((a, b) => b.occurredAt.localeCompare(a.occurredAt))
+
+  const bySymbol = new Map<string, { latest: DecisionTransition; priorChangeCount: number }>();
+  for (const t of params.recentTransitions) {
+    if (!t.material || params.excludeSymbols.has(t.symbol)) continue;
+    const existing = bySymbol.get(t.symbol);
+    if (!existing) {
+      bySymbol.set(t.symbol, { latest: t, priorChangeCount: 0 });
+    } else if (t.occurredAt > existing.latest.occurredAt) {
+      bySymbol.set(t.symbol, { latest: t, priorChangeCount: existing.priorChangeCount + 1 });
+    } else {
+      existing.priorChangeCount += 1;
+    }
+  }
+
+  return Array.from(bySymbol.values())
+    .sort((a, b) => b.latest.occurredAt.localeCompare(a.latest.occurredAt))
     .slice(0, max)
-    .map((t) => ({
+    .map(({ latest: t, priorChangeCount }) => ({
       id: t.eventId,
       symbol: t.symbol,
       transitionLabel: t.from ? `${HUMAN_ACTION_LABEL[t.from]} → ${HUMAN_ACTION_LABEL[t.to]}` : HUMAN_ACTION_LABEL[t.to],
       occurredAt: t.occurredAt,
       severity: t.severity,
+      priorChangeCount,
     }));
 }
 

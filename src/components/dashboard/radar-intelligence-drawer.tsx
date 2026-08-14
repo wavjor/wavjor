@@ -106,6 +106,9 @@ export function RadarIntelligenceDrawer({
                       >
                         {presentation.humanAction.label}
                       </span>
+                      <span className="text-muted-foreground/70 text-[10px] font-semibold tracking-[0.14em] uppercase">
+                        Based on: {presentation.humanAction.decisionBasisLabel}
+                      </span>
                       <p className="text-foreground/90 text-sm leading-relaxed">
                         {presentation.humanAction.reason}
                       </p>

@@ -53,6 +53,11 @@ function DecisionEventRow({ row, index }: { row: DecisionEventTimelineRow; index
       <p className="text-foreground/90 min-w-0 flex-1">
         <span className="font-semibold">{row.symbol}</span>{" "}
         <span className="text-muted-foreground">{row.transitionLabel}</span>
+        {row.priorChangeCount > 0 && (
+          <span className="text-muted-foreground/60 ml-1.5 text-xs">
+            (+{row.priorChangeCount} earlier change{row.priorChangeCount === 1 ? "" : "s"} today)
+          </span>
+        )}
       </p>
     </div>
   );

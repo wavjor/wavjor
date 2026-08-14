@@ -104,6 +104,11 @@ export function OpportunityCard({
           >
             {presentation.humanAction.label}
           </p>
+          {!compact && (
+            <span className="text-muted-foreground/70 text-[10px] font-semibold tracking-[0.14em] uppercase">
+              Based on: {presentation.humanAction.decisionBasisLabel}
+            </span>
+          )}
           <p className="text-foreground/85 text-sm leading-relaxed">{presentation.humanAction.reason}</p>
         </div>
       )}

@@ -9,6 +9,7 @@ import { RadarIntelligenceDrawer } from "@/components/dashboard/radar-intelligen
 import type { RadarCandidate } from "@/components/dashboard/wavjor-radar-helpers";
 import type { RadarIntelligencePresentation } from "@/features/background-intelligence/radar-intelligence-presentation";
 import { HUMAN_ACTION_TONE_TEXT_CLASS } from "@/components/dashboard/human-action-tone";
+import { buildConfidenceDisplay } from "@/features/human-action-engine/presentation";
 
 function RadarCard({
   candidate,
@@ -52,6 +53,9 @@ function RadarCard({
           <p className={cn("font-heading text-lg leading-tight font-bold", HUMAN_ACTION_TONE_TEXT_CLASS[presentation.humanAction.tone])}>
             {presentation.humanAction.label}
           </p>
+          <span className="text-muted-foreground/70 text-[10px] font-semibold tracking-[0.14em] uppercase">
+            Based on: {presentation.humanAction.decisionBasisLabel}
+          </span>
           <p className="text-foreground/85 text-sm leading-relaxed">{presentation.humanAction.reason}</p>
           {presentation.recentTransition && (
             <p className="text-muted-foreground/80 text-xs">
@@ -83,7 +87,7 @@ function RadarCard({
             </p>
           )}
           <p className="text-muted-foreground text-xs">
-            {presentation.humanAction.confidenceLabel} · {presentation.humanAction.confidencePercent}%
+            {buildConfidenceDisplay(presentation.humanAction).text}
           </p>
         </div>
       ) : (

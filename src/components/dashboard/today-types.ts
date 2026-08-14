@@ -24,6 +24,8 @@ export type DashboardTodayItem = {
   confidenceLabel: string;
   /** Mirrors `DecisionSnapshot.criticalOverrideApplied` — lets the card distinguish a legitimate, decisive critical-override low score from a genuinely-unavailable one (Phase 10: never a bare misleading "0%"). */
   isCriticalOverride: boolean;
+  /** Production Semantic + Risk-Fit Cleanup V1 Phase 2/8 — "market evidence," "your risk profile," "this position," "portfolio concentration," "available capital," or "multiple factors," so a user can tell WHY without opening the drawer. */
+  decisionBasisLabel: string;
   watchNext: string[];
   /** `/assets/<symbol>` — always present, the guaranteed-safe navigation target. */
   href: string;
@@ -49,6 +51,8 @@ export type DecisionEventTimelineRow = {
   transitionLabel: string;
   occurredAt: string;
   severity: "LOW" | "MEDIUM" | "HIGH" | "CRITICAL";
+  /** Production Semantic + Risk-Fit Cleanup V1 Phase 5 — how many EARLIER material transitions for this same symbol were collapsed into this one row within the lookback window (0 = no collapsing happened). Real history is never deleted, only presented as one row — this count keeps that honest. */
+  priorChangeCount: number;
 };
 
 /** The Dashboard footer's truthful, human-summarized monitoring state (Phase 19/20/46) — never a raw scanned/active/showing breakdown. */

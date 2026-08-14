@@ -202,7 +202,11 @@ export function buildRadarWhatHappened(record: RadarSituationRecord): string {
   }
 
   if (record.summaryFacts.length > 0) {
-    return `${subject} moved and Wavjor is tracking the situation as it develops.`;
+    // Production Semantic + Risk-Fit Cleanup V1 Phase 7 — factual and
+    // concise, no unsupported causal claim, explains what Wavjor is doing
+    // about it rather than the generic, passive "tracking the situation as
+    // it develops."
+    return `${subject} showed a meaningful market move. Wavjor is tracking whether it changes the thesis.`;
   }
 
   return `Wavjor detected a change in ${subject}.`;

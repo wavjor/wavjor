@@ -41,6 +41,9 @@ function TodayCardBody({ item }: { item: DashboardTodayItem }) {
       <p className={cn("font-heading text-lg leading-tight font-bold", HUMAN_ACTION_TONE_TEXT_CLASS[item.tone])}>
         {item.actionLabel}
       </p>
+      <span className="text-muted-foreground/70 text-[10px] font-semibold tracking-[0.14em] uppercase">
+        Based on: {item.decisionBasisLabel}
+      </span>
       <p className="text-foreground/85 text-sm leading-relaxed">{item.reason}</p>
       {item.watchNext.length > 0 && (
         <p className="text-muted-foreground/70 text-xs">Watching: {item.watchNext.join(" · ")}</p>
