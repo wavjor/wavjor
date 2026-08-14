@@ -3,6 +3,7 @@ import type { CompanyFact } from "@/features/company-intelligence/types";
 import type { MacroFact } from "@/features/macro-intelligence/types";
 import type { PersonalRelevanceAssessment } from "@/features/personal-relevance/types";
 import type { DecisionUserProfile } from "@/features/investment-profile/types";
+import { buildDeployableCapitalContext } from "@/features/deployable-capital/builder";
 import type { EnvironmentSignal } from "@/lib/environment-signals";
 import { computeEvidenceCoverage } from "@/features/evidence-engine/coverage";
 import { isEvidentiaryProvenance } from "@/features/research-engine/types";
@@ -84,6 +85,10 @@ export function buildDecisionUserProfile(overrides: Partial<DecisionUserProfile>
     profitProtectionStyle: null,
     concentrationTolerance: "MODERATE",
     capitalContext: { investableCapitalRange: null, monthlyContributionRange: null },
+    deployableCapitalContext: buildDeployableCapitalContext(
+      { amount: null, totalCash: null, reservedCash: null, currency: null, updatedAt: null },
+      FIXTURE_NOW,
+    ),
     liquidityConstraint: null,
     assetPreferences: { preferred: [], excluded: [] },
     profileConfidence: "HIGH",

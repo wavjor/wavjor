@@ -80,6 +80,16 @@ export function computeHumanActionConfidenceResult(
   // Action-policy certainty — WAIT/NO_ACTION_NEEDED are inherently lower-certainty conclusions than a decisive HOLD/CONSIDER_* read.
   if (action === "WAIT" || action === "NO_ACTION_NEEDED") score -= 10;
 
+  // Cash / Deployable Capital V1 Phase 19 — capital uncertainty lowers
+  // Wavjor's confidence in ITS OWN action recommendation for the two
+  // actions capital feasibility is actually about, but never touches
+  // Setup Quality/Evidence Agreement/Thesis Health above (those are
+  // computed before this point and are never re-read here).
+  if (action === "CONSIDER_BUYING" || action === "CONSIDER_ADDING") {
+    if (personal.hasDeployableCapital === null) score -= 10;
+    else if (personal.deployableCapitalContext?.status === "STALE") score -= 5;
+  }
+
   const clamped = Math.min(100, Math.max(0, score));
   return { band: bandForScore(clamped), score: clamped };
 }

@@ -73,6 +73,7 @@ export function buildDecisionSnapshot(params: {
     evidenceCoverageFamilyCount: health.coverage.independentFamilyCount,
     contradictionSeverity: health.contradiction.severity,
     owned,
+    hasDeployableCapital: decision.personalContext.hasDeployableCapital,
     positionPlPercent: position?.unrealizedPLPercent ?? null,
     positionWeightPercent: position?.portfolioWeightPercent ?? null,
     costBasisKnown,

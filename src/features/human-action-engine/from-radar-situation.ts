@@ -3,6 +3,7 @@ import { computeThesisHealth } from "@/features/evidence-engine/thesis-health";
 import type { ThesisHealthComparisonInput } from "@/features/evidence-engine/health-types";
 import type { RadarSituationRecord } from "@/features/radar-engine/types";
 import type { DecisionUserProfile } from "@/features/investment-profile/types";
+import type { DeployableCapitalContext } from "@/features/deployable-capital/types";
 import { buildHumanActionDecision } from "@/features/human-action-engine/builder";
 import type {
   HumanActionDecision,
@@ -67,6 +68,7 @@ function buildThesisContext(
 export type RadarSituationPersonalContext = {
   decisionProfile: DecisionUserProfile | null;
   hasDeployableCapital: boolean | null;
+  deployableCapitalContext?: DeployableCapitalContext | null;
   assetExcluded: boolean;
 };
 
@@ -83,6 +85,7 @@ export function buildHumanActionInputFromRadarSituation(params: {
     personalRelevance: record.personalRelevance ?? null,
     decisionProfile: params.personal.decisionProfile,
     hasDeployableCapital: params.personal.hasDeployableCapital,
+    deployableCapitalContext: params.personal.deployableCapitalContext ?? null,
     assetExcluded: params.personal.assetExcluded,
   };
 

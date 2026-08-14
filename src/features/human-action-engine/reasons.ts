@@ -25,12 +25,31 @@ const FALLBACK_REASON_TEXT: Record<HumanAction, string> = {
   NO_ACTION_NEEDED: "Wavjor checked this recently. Nothing currently requires a change.",
 };
 
+/** Cash / Deployable Capital V1 Phase 14/19/28 — capital caution copy only ever applies to the two actions capital feasibility is actually about. A WAIT/HOLD/SELL/REDUCE decision never mentions capital (Phase 16/17). */
+const CAPITAL_RELEVANT_ACTIONS: ReadonlySet<HumanAction> = new Set(["CONSIDER_BUYING", "CONSIDER_ADDING"]);
+
 export function buildCautionReasons(
+  action: HumanAction,
   thesis: HumanActionThesisContext,
   personal: HumanActionPersonalContext,
   position: PositionContext | null,
 ): ActionReason[] {
   const cautions: ActionReason[] = [];
+
+  if (CAPITAL_RELEVANT_ACTIONS.has(action)) {
+    const capital = personal.deployableCapitalContext;
+    if (personal.hasDeployableCapital === null) {
+      cautions.push({
+        category: "CAPITAL_CONSTRAINT",
+        text: "Wavjor hasn't confirmed how much capital you currently want to deploy.",
+      });
+    } else if (capital?.status === "STALE") {
+      cautions.push({
+        category: "CAPITAL_CONSTRAINT",
+        text: "Your available-capital figure hasn't been updated recently — confirm it's still accurate.",
+      });
+    }
+  }
 
   if (position && position.unrealizedPLPercent === null) {
     cautions.push({

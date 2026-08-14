@@ -42,6 +42,45 @@ describe("compareDecisionSnapshots — Phase 9/40 no-op suppression", () => {
   });
 });
 
+describe("compareDecisionSnapshots — Cash / Deployable Capital V1 Phase 32/33/34", () => {
+  it("Fixture G — WAIT -> CONSIDER_BUYING driven purely by capital becoming available carries DEPLOYABLE_CAPITAL_AVAILABLE, not a market-evidence code", () => {
+    const previous = withAction("WAIT", { version: 1, hasDeployableCapital: null, thesisHealthScore: 70 });
+    const current = withAction("CONSIDER_BUYING", { version: 2, hasDeployableCapital: true, thesisHealthScore: 70 });
+    const transition = compareDecisionSnapshots({ previous, current, decision: buildDecision({}) });
+    expect(transition.material).toBe(true);
+    expect(transition.reasonCodes).toContain("DEPLOYABLE_CAPITAL_AVAILABLE");
+    expect(transition.reasonCodes).not.toContain("THESIS_HEALTH_IMPROVED");
+  });
+
+  it("Fixture H — CONSIDER_BUYING -> WAIT driven purely by capital becoming unavailable carries DEPLOYABLE_CAPITAL_UNAVAILABLE, never 'confirmation weakened'", () => {
+    const previous = withAction("CONSIDER_BUYING", { version: 1, hasDeployableCapital: true, thesisHealthScore: 70 });
+    const current = withAction("WAIT", { version: 2, hasDeployableCapital: false, thesisHealthScore: 70 });
+    const transition = compareDecisionSnapshots({ previous, current, decision: buildDecision({}) });
+    expect(transition.material).toBe(true);
+    expect(transition.reasonCodes).toContain("DEPLOYABLE_CAPITAL_UNAVAILABLE");
+    expect(transition.reasonCodes).not.toContain("THESIS_HEALTH_DETERIORATED");
+  });
+
+  it("a transition to unknown capital status carries DEPLOYABLE_CAPITAL_UNKNOWN", () => {
+    const previous = withAction("WAIT", { version: 1, hasDeployableCapital: false, thesisHealthScore: 70 });
+    const current = withAction("CONSIDER_BUYING", { version: 2, hasDeployableCapital: null, thesisHealthScore: 70 });
+    const transition = compareDecisionSnapshots({ previous, current, decision: buildDecision({}) });
+    expect(transition.reasonCodes).toContain("DEPLOYABLE_CAPITAL_UNKNOWN");
+  });
+
+  it("an unchanged capital status never adds a capital reason code to an otherwise-material transition", () => {
+    const previous = withAction("HOLD", { version: 1, hasDeployableCapital: true, thesisHealthScore: 79 });
+    const current = withAction("CONSIDER_REDUCING", {
+      version: 2,
+      hasDeployableCapital: true,
+      thesisHealthScore: 63,
+      positionPlPercent: 7,
+    });
+    const transition = compareDecisionSnapshots({ previous, current, decision: buildDecision({}) });
+    expect(transition.reasonCodes.some((code) => code.startsWith("DEPLOYABLE_CAPITAL_"))).toBe(false);
+  });
+});
+
 describe("compareDecisionSnapshots — material action transitions (Phase 4/5)", () => {
   it("HOLD -> CONSIDER_REDUCING is material, HIGH severity", () => {
     const previous = withAction("HOLD", { version: 1 });

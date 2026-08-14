@@ -4,6 +4,7 @@ import type { DecisionUserProfile } from "@/features/investment-profile/types";
 import type { PersonalRelevanceAssessment } from "@/features/personal-relevance/types";
 import type { ThesisState } from "@/features/thesis-lifecycle/types";
 import type { ContradictionSeverityLevel, ThesisHealth } from "@/features/evidence-engine/health-types";
+import type { DeployableCapitalContext } from "@/features/deployable-capital/types";
 
 /**
  * Decision Guidance V2 — Human Action Engine. SHADOW MODE (Phase 47): a
@@ -123,6 +124,16 @@ export type HumanActionPersonalContext = {
   decisionProfile: DecisionUserProfile | null;
   /** `null` = unknown (never treated as "has capital"); `false` = explicitly known to have none (Phase 23). */
   hasDeployableCapital: boolean | null;
+  /**
+   * Cash / Deployable Capital V1 — the richer context behind
+   * `hasDeployableCapital` above (status/freshness/source), used for
+   * caution copy and confidence adjustments on `CONSIDER_BUYING`/
+   * `CONSIDER_ADDING` (Phase 9/19). Optional so every pre-existing test
+   * fixture/production call site that only ever set `hasDeployableCapital`
+   * keeps compiling unchanged — `null`/`undefined` degrade to the same
+   * "no extra context available" behavior as before this phase.
+   */
+  deployableCapitalContext?: DeployableCapitalContext | null;
   /** `true` when `assetSymbol`'s class is in `decisionProfile.assetPreferences.excluded` (Phase 24). */
   assetExcluded: boolean;
 };

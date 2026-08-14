@@ -102,7 +102,7 @@ export function buildHumanActionDecision(input: HumanActionInput): HumanActionDe
   );
   const urgency = computeUrgency(finalAction, input.thesisContext, rawOutcome.criticalOverrideApplied);
 
-  const cautionReasons = buildCautionReasons(input.thesisContext, input.personalContext, input.position);
+  const cautionReasons = buildCautionReasons(finalAction, input.thesisContext, input.personalContext, input.position);
   const supportingReasons = reasons.slice(1);
   const reason = primaryReasonText(finalAction, reasons);
 

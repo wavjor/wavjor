@@ -50,6 +50,7 @@ export function buildSnapshotFixture(overrides: Partial<DecisionSnapshot> = {}):
     evidenceCoverageFamilyCount: 3,
     contradictionSeverity: "MODERATE",
     owned: true,
+    hasDeployableCapital: true,
     positionPlPercent: 7,
     positionWeightPercent: 8,
     costBasisKnown: true,

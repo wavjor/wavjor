@@ -59,6 +59,16 @@ describe("resolveUnownedAction — structural gate", () => {
     expect(outcome.reasons[0].category).toBe("CAPITAL_CONSTRAINT");
   });
 
+  it("Fixture C — capital unknown (null) does NOT block CONSIDER_BUYING; never invents affordability, never blocks on a guess either", () => {
+    const outcome = resolveUnownedAction(buildThesisContext(), buildPersonalContext({ hasDeployableCapital: null }));
+    expect(outcome.action).toBe("CONSIDER_BUYING");
+  });
+
+  it("Fixture A — capital known and positive allows CONSIDER_BUYING (no position-sizing output, just feasibility)", () => {
+    const outcome = resolveUnownedAction(buildThesisContext(), buildPersonalContext({ hasDeployableCapital: true }));
+    expect(outcome.action).toBe("CONSIDER_BUYING");
+  });
+
   it("hard-gated setup quality produces STAY_AWAY, not WAIT", () => {
     const outcome = resolveUnownedAction(
       buildThesisContext({ setupQuality: buildSetupQuality({ hardGateApplied: true, band: "IGNORE", score: 0 }) }),
@@ -92,7 +102,7 @@ describe("resolveOwnedAction — structural gate", () => {
     expect(outcome.action).not.toBe("CONSIDER_ADDING");
   });
 
-  it("no deployable capital blocks CONSIDER_ADDING", () => {
+  it("Fixture E — no deployable capital blocks CONSIDER_ADDING, HOLD is used instead", () => {
     const outcome = resolveOwnedAction(
       buildThesisContext({ health: buildThesisHealth({ state: "VERY_STRONG", trend: "IMPROVING" }) }),
       buildPersonalContext({
@@ -102,6 +112,43 @@ describe("resolveOwnedAction — structural gate", () => {
       buildPositionContext({ portfolioWeightPercent: 5, unrealizedPLPercent: 2 }),
     );
     expect(outcome.action).not.toBe("CONSIDER_ADDING");
+    expect(outcome.action).toBe("HOLD");
+  });
+
+  it("Fixture D — capital known and positive allows CONSIDER_ADDING when every other gate clears", () => {
+    const outcome = resolveOwnedAction(
+      buildThesisContext({ health: buildThesisHealth({ state: "VERY_STRONG", trend: "IMPROVING" }) }),
+      buildPersonalContext({
+        personalRelevance: buildPersonalRelevance({ isHeld: true, portfolioWeightPercent: 5, riskAlignment: "ALIGNED" }),
+        hasDeployableCapital: true,
+      }),
+      buildPositionContext({ portfolioWeightPercent: 5, unrealizedPLPercent: 2 }),
+    );
+    expect(outcome.action).toBe("CONSIDER_ADDING");
+  });
+
+  it("capital unknown (null) does NOT block CONSIDER_ADDING", () => {
+    const outcome = resolveOwnedAction(
+      buildThesisContext({ health: buildThesisHealth({ state: "VERY_STRONG", trend: "IMPROVING" }) }),
+      buildPersonalContext({
+        personalRelevance: buildPersonalRelevance({ isHeld: true, portfolioWeightPercent: 5, riskAlignment: "ALIGNED" }),
+        hasDeployableCapital: null,
+      }),
+      buildPositionContext({ portfolioWeightPercent: 5, unrealizedPLPercent: 2 }),
+    );
+    expect(outcome.action).toBe("CONSIDER_ADDING");
+  });
+
+  it("Fixture F — a deteriorating owned position still reduces/sells regardless of capital status (capital never blocks an exit)", () => {
+    const outcome = resolveOwnedAction(
+      buildThesisContext({ health: buildThesisHealth({ state: "WEAK", trend: "DETERIORATING" }) }),
+      buildPersonalContext({
+        personalRelevance: buildPersonalRelevance({ isHeld: true, riskAlignment: "ALIGNED" }),
+        hasDeployableCapital: null,
+      }),
+      buildPositionContext({ unrealizedPLPercent: -8 }),
+    );
+    expect(outcome.action).toBe("CONSIDER_SELLING");
   });
 
   it("owned + risk mismatch -> CONSIDER_REDUCING, never STAY_AWAY", () => {

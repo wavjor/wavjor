@@ -130,7 +130,12 @@ function humanActionContextFor(record: RadarSituationRecord, context: HumanActio
     : null;
   return {
     now: new Date().toISOString(),
-    personal: { decisionProfile: context.decisionProfile, hasDeployableCapital: context.hasDeployableCapital, assetExcluded: false },
+    personal: {
+      decisionProfile: context.decisionProfile,
+      hasDeployableCapital: context.hasDeployableCapital,
+      deployableCapitalContext: context.deployableCapitalContext,
+      assetExcluded: false,
+    },
     position,
   };
 }

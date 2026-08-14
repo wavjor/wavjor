@@ -496,3 +496,67 @@ describe("Snapshot and action-change reasons", () => {
     expect(buildActionChangeReason(snapshot, decision)).toBeNull();
   });
 });
+
+describe("Cash / Deployable Capital V1 — caution reasons and confidence", () => {
+  it("Fixture C — CONSIDER_BUYING with unknown capital includes a capital caution reason, never blocks the action", () => {
+    const decision = buildHumanActionDecision(
+      buildHumanActionInput({
+        personalContext: buildPersonalContext({ hasDeployableCapital: null, deployableCapitalContext: null }),
+      }),
+    );
+    expect(decision.action).toBe("CONSIDER_BUYING");
+    expect(decision.cautionReasons.some((r) => r.category === "CAPITAL_CONSTRAINT")).toBe(true);
+  });
+
+  it("CONSIDER_BUYING with known, sufficient capital has no capital caution", () => {
+    const decision = buildHumanActionDecision(
+      buildHumanActionInput({ personalContext: buildPersonalContext({ hasDeployableCapital: true }) }),
+    );
+    expect(decision.action).toBe("CONSIDER_BUYING");
+    expect(decision.cautionReasons.some((r) => r.category === "CAPITAL_CONSTRAINT")).toBe(false);
+  });
+
+  it("unknown capital lowers Human Action confidence for CONSIDER_BUYING without touching Setup Quality/Thesis Health", () => {
+    const known = buildHumanActionDecision(
+      buildHumanActionInput({ personalContext: buildPersonalContext({ hasDeployableCapital: true }) }),
+    );
+    const unknown = buildHumanActionDecision(
+      buildHumanActionInput({
+        personalContext: buildPersonalContext({ hasDeployableCapital: null, deployableCapitalContext: null }),
+      }),
+    );
+    expect(unknown.confidenceScore).toBeLessThan(known.confidenceScore);
+    expect(unknown.thesisContext.setupQuality).toEqual(known.thesisContext.setupQuality);
+    expect(unknown.thesisContext.health).toEqual(known.thesisContext.health);
+  });
+
+  it("Fixture F — CONSIDER_SELLING/CONSIDER_REDUCING never carry a capital caution, regardless of capital status", () => {
+    const decision = buildHumanActionDecision(
+      buildHumanActionInput({
+        isHeld: true,
+        position: buildPositionContext({ unrealizedPLPercent: -8 }),
+        thesisContext: buildThesisContext({ health: buildThesisHealth({ state: "WEAK", trend: "DETERIORATING" }) }),
+        personalContext: buildPersonalContext({ hasDeployableCapital: null, deployableCapitalContext: null }),
+      }),
+    );
+    expect(decision.action).toBe("CONSIDER_SELLING");
+    expect(decision.cautionReasons.some((r) => r.category === "CAPITAL_CONSTRAINT")).toBe(false);
+  });
+
+  it("HOLD never carries a capital caution, regardless of capital status", () => {
+    const decision = buildHumanActionDecision(
+      buildHumanActionInput({
+        isHeld: true,
+        position: buildPositionContext({ unrealizedPLPercent: 2, portfolioWeightPercent: 5 }),
+        thesisContext: buildThesisContext({ health: buildThesisHealth({ state: "HEALTHY", trend: "STABLE" }) }),
+        personalContext: buildPersonalContext({
+          hasDeployableCapital: null,
+          deployableCapitalContext: null,
+          personalRelevance: buildPersonalRelevance({ isHeld: true, portfolioWeightPercent: 5, riskAlignment: "ALIGNED" }),
+        }),
+      }),
+    );
+    expect(decision.action).toBe("HOLD");
+    expect(decision.cautionReasons.some((r) => r.category === "CAPITAL_CONSTRAINT")).toBe(false);
+  });
+});

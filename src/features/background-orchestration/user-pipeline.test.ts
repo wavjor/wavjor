@@ -694,7 +694,7 @@ describe("user pipeline — Position Protection & Decision Tracking V1 integrati
     const harness = makeHarness({
       loadHumanActionContext: async (userId) => {
         contextLoadedFor = userId;
-        return { decisionProfile: null, positionsBySymbol: new Map(), hasDeployableCapital: true };
+        return { decisionProfile: null, positionsBySymbol: new Map(), hasDeployableCapital: true, deployableCapitalContext: null };
       },
       runDecisionTracking: async (params) => {
         trackingCalledWithSymbolCount = params.records.length;
@@ -729,7 +729,7 @@ describe("user pipeline — Position Protection & Decision Tracking V1 integrati
 describe("user pipeline — Smart Alerts V2 integration (Phase 36/37/38)", () => {
   it("without an injected runSmartAlerts, Smart Alerts is skipped entirely — zero behavior change", async () => {
     const harness = makeHarness({
-      loadHumanActionContext: async () => ({ decisionProfile: null, positionsBySymbol: new Map(), hasDeployableCapital: true }),
+      loadHumanActionContext: async () => ({ decisionProfile: null, positionsBySymbol: new Map(), hasDeployableCapital: true, deployableCapitalContext: null }),
       runDecisionTracking: async () => ({
         evaluatedSymbols: ["AAPL"],
         snapshots: [],
@@ -749,9 +749,35 @@ describe("user pipeline — Smart Alerts V2 integration (Phase 36/37/38)", () =>
     let receivedDecisionReady: boolean | null = null;
     const harness = makeHarness({
       loadHumanActionContext: async () => ({
-        decisionProfile: { effectiveRiskProfile: "BALANCED", horizon: "SWING", activityStyle: null, lossTolerance: null, profitProtectionStyle: null, concentrationTolerance: null, capitalContext: { investableCapitalRange: null, monthlyContributionRange: null }, liquidityConstraint: null, assetPreferences: { preferred: [], excluded: [] }, profileConfidence: "HIGH", decisionReady: true },
+        decisionProfile: {
+          effectiveRiskProfile: "BALANCED",
+          horizon: "SWING",
+          activityStyle: null,
+          lossTolerance: null,
+          profitProtectionStyle: null,
+          concentrationTolerance: null,
+          capitalContext: { investableCapitalRange: null, monthlyContributionRange: null },
+          deployableCapitalContext: {
+            status: "UNKNOWN",
+            totalCash: null,
+            reservedCash: null,
+            deployableCapital: null,
+            source: "UNKNOWN",
+            sourceConfidence: "LOW",
+            updatedAt: null,
+            currency: "USD",
+            freshness: "FRESH",
+            reasonCodes: ["no-capital-data"],
+            version: 1,
+          },
+          liquidityConstraint: null,
+          assetPreferences: { preferred: [], excluded: [] },
+          profileConfidence: "HIGH",
+          decisionReady: true,
+        },
         positionsBySymbol: new Map(),
         hasDeployableCapital: true,
+        deployableCapitalContext: null,
       }),
       runDecisionTracking: async () => ({
         evaluatedSymbols: ["AAPL"],
@@ -788,7 +814,7 @@ describe("user pipeline — Smart Alerts V2 integration (Phase 36/37/38)", () =>
 
   it("a Smart Alerts failure is best-effort — never fails the already-successful pipeline run, and Decision Tracking's own success is unaffected", async () => {
     const harness = makeHarness({
-      loadHumanActionContext: async () => ({ decisionProfile: null, positionsBySymbol: new Map(), hasDeployableCapital: true }),
+      loadHumanActionContext: async () => ({ decisionProfile: null, positionsBySymbol: new Map(), hasDeployableCapital: true, deployableCapitalContext: null }),
       runDecisionTracking: async () => ({
         evaluatedSymbols: ["AAPL"],
         snapshots: [],

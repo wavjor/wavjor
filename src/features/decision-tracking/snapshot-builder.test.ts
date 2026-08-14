@@ -6,7 +6,7 @@ import {
   toThesisHealthComparisonInput,
 } from "@/features/decision-tracking/snapshot-builder";
 import { buildDecision, FIXTURE_NOW, FIXTURE_USER_ID } from "@/features/decision-tracking/test-fixtures";
-import { buildDecisionProfile, buildPositionContext } from "@/features/human-action-engine/test-fixtures";
+import { buildDecisionProfile, buildPersonalContext, buildPositionContext } from "@/features/human-action-engine/test-fixtures";
 
 describe("buildDecisionSnapshot", () => {
   it("starts version at 1 with no previous, and bumps by exactly 1 with a previous", () => {
@@ -109,5 +109,19 @@ describe("toHumanActionSnapshot / toThesisHealthComparisonInput", () => {
     expect(comparison!.snapshot.score).toBe(snapshot.thesisHealthScore);
     expect(comparison!.snapshot.contradictionSeverity).toBe(snapshot.contradictionSeverity);
     expect(comparison!.familyStates).toEqual([]);
+  });
+});
+
+describe("buildDecisionSnapshot — Cash / Deployable Capital V1", () => {
+  it("hasDeployableCapital mirrors the decision's personalContext verbatim, including the null (unknown) case", () => {
+    const knownFalse = buildDecision({ personalContext: buildPersonalContext({ hasDeployableCapital: false }) });
+    const snapshotFalse = buildDecisionSnapshot({ userId: FIXTURE_USER_ID, decision: knownFalse, previous: null, profile: null, observedAt: FIXTURE_NOW });
+    expect(snapshotFalse.hasDeployableCapital).toBe(false);
+
+    const unknown = buildDecision({
+      personalContext: buildPersonalContext({ hasDeployableCapital: null, deployableCapitalContext: null }),
+    });
+    const snapshotUnknown = buildDecisionSnapshot({ userId: FIXTURE_USER_ID, decision: unknown, previous: null, profile: null, observedAt: FIXTURE_NOW });
+    expect(snapshotUnknown.hasDeployableCapital).toBeNull();
   });
 });

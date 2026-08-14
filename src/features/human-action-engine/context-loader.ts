@@ -6,6 +6,8 @@ import type { DecisionUserProfile } from "@/features/investment-profile/types";
 import { loadPersonalInvestmentProfileBundleForUser } from "@/features/investment-profile/service";
 import { loadPersonalSummaryInputForUser } from "@/features/personal-intelligence/sessionless";
 import type { PositionContext } from "@/features/human-action-engine/types";
+import { hasDeployableCapitalFrom } from "@/features/deployable-capital/builder";
+import type { DeployableCapitalContext } from "@/features/deployable-capital/types";
 
 /**
  * Action-First UX V1 — the one place real production `HumanActionInput`
@@ -42,8 +44,17 @@ function toPositionContext(holding: PortfolioHolding, portfolioWeightPercent: nu
 export type HumanActionWiringContext = {
   decisionProfile: DecisionUserProfile | null;
   positionsBySymbol: Map<string, PositionContext>;
-  /** Real tracked cash balance > 0 -> `true`; a real $0 balance -> `false` (Phase 23: a conservative, never-invented signal — never "how much," only "any at all"). */
-  hasDeployableCapital: boolean;
+  /**
+   * Cash / Deployable Capital V1 — sourced from the user's own explicit
+   * `DeployableCapitalContext` (`decisionProfile.deployableCapitalContext`),
+   * NOT from `portfolios.cash_balance` (that column has no write path
+   * anywhere in this codebase — see the feature's final report Phase 1
+   * audit — so it is never trustworthy as "money the user confirmed is
+   * available"). `null` = genuinely unknown, never conflated with a
+   * confirmed `false` (Phase 23/41).
+   */
+  hasDeployableCapital: boolean | null;
+  deployableCapitalContext: DeployableCapitalContext | null;
 };
 
 export async function loadHumanActionWiringContext(
@@ -64,9 +75,12 @@ export async function loadHumanActionWiringContext(
     positionsBySymbol.set(holding.symbol, toPositionContext(holding, weightPercent));
   }
 
+  const deployableCapitalContext = profileBundle.decisionUserProfile.deployableCapitalContext;
+
   return {
     decisionProfile: profileBundle.decisionUserProfile,
     positionsBySymbol,
-    hasDeployableCapital: summaryInput.cashBalance > 0,
+    hasDeployableCapital: hasDeployableCapitalFrom(deployableCapitalContext),
+    deployableCapitalContext,
   };
 }

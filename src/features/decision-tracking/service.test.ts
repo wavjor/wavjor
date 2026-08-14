@@ -15,6 +15,7 @@ function emptyContext(overrides: Partial<HumanActionWiringContext> = {}): HumanA
     decisionProfile: buildDecisionProfile(),
     positionsBySymbol: new Map(),
     hasDeployableCapital: true,
+    deployableCapitalContext: null,
     ...overrides,
   };
 }

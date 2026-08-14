@@ -100,6 +100,17 @@ function deriveReasonCodes(
   if (current.evidenceCoverageFamilyCount > previous.evidenceCoverageFamilyCount) codes.push("COVERAGE_IMPROVED");
   else if (current.evidenceCoverageFamilyCount < previous.evidenceCoverageFamilyCount) codes.push("COVERAGE_DROPPED");
 
+  // Cash / Deployable Capital V1 Phase 32/33 — checked BEFORE the
+  // "guarantee non-empty" fallback below so a capital-only change (market
+  // evidence held constant, scoreDelta === 0) is never mislabeled as
+  // THESIS_HEALTH_IMPROVED/DETERIORATED just because codes would otherwise
+  // be empty.
+  if (previous.hasDeployableCapital !== current.hasDeployableCapital) {
+    if (current.hasDeployableCapital === true) codes.push("DEPLOYABLE_CAPITAL_AVAILABLE");
+    else if (current.hasDeployableCapital === false) codes.push("DEPLOYABLE_CAPITAL_UNAVAILABLE");
+    else codes.push("DEPLOYABLE_CAPITAL_UNKNOWN");
+  }
+
   if (
     (current.action === "CONSIDER_REDUCING" || current.action === "CONSIDER_SELLING") &&
     current.positionPlPercent !== null

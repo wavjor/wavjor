@@ -108,6 +108,7 @@ export async function runDecisionTracking(params: {
       personal: {
         decisionProfile: humanActionContext.decisionProfile,
         hasDeployableCapital: humanActionContext.hasDeployableCapital,
+        deployableCapitalContext: humanActionContext.deployableCapitalContext,
         assetExcluded: false,
       },
       position,

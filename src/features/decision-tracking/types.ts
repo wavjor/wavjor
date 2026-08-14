@@ -74,7 +74,11 @@ export type DecisionEventReasonCode =
   | "COST_BASIS_BECAME_KNOWN"
   | "CONFIRMATION_REACHED"
   | "CONFIRMATION_LOST"
-  | "STABLE_NO_CHANGE";
+  | "STABLE_NO_CHANGE"
+  /** Cash / Deployable Capital V1 Phase 32/33/34 — a transition driven purely by the user's deployable-capital status changing, kept distinct from every market/evidence-driven code above so a capital-only change is never mislabeled as "confirmation weakened"/"evidence improved". */
+  | "DEPLOYABLE_CAPITAL_AVAILABLE"
+  | "DEPLOYABLE_CAPITAL_UNAVAILABLE"
+  | "DEPLOYABLE_CAPITAL_UNKNOWN";
 
 /** Phase 5 — severity of a MATERIAL action transition. */
 export type DecisionEventSeverity = "LOW" | "MEDIUM" | "HIGH" | "CRITICAL";
@@ -121,6 +125,9 @@ export type DecisionSnapshot = {
   contradictionSeverity: ContradictionSeverityLevel;
 
   owned: boolean;
+
+  /** Cash / Deployable Capital V1 — mirrors `HumanActionDecision.personalContext.hasDeployableCapital` verbatim (`null` = unknown, never conflated with a confirmed `false`) so a capital-driven transition can be told apart from a market-driven one (Phase 32/33). */
+  hasDeployableCapital: boolean | null;
 
   /** `null` whenever cost basis is unknown/estimated (Phase 44 — never fabricated P/L). */
   positionPlPercent: number | null;

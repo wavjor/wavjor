@@ -2,6 +2,8 @@ import type { DecisionUserProfile } from "@/features/investment-profile/types";
 import type { PersonalRelevanceAssessment } from "@/features/personal-relevance/types";
 import type { SetupQualityAssessment } from "@/features/decision-guidance/types";
 import type { ThesisHealth } from "@/features/evidence-engine/health-types";
+import { buildDeployableCapitalContext } from "@/features/deployable-capital/builder";
+import type { DeployableCapitalContext } from "@/features/deployable-capital/types";
 import type {
   HumanActionInput,
   HumanActionPersonalContext,
@@ -69,6 +71,16 @@ export function buildThesisContext(overrides: Partial<HumanActionThesisContext> 
   };
 }
 
+/** Cash / Deployable Capital V1 — default fixture is honestly UNKNOWN, matching a never-visited-Settings user; tests that care about capital status override explicitly rather than relying on a fabricated default. */
+export function buildDeployableCapitalContextFixture(
+  overrides: Partial<Parameters<typeof buildDeployableCapitalContext>[0]> = {},
+): DeployableCapitalContext {
+  return buildDeployableCapitalContext(
+    { amount: null, totalCash: null, reservedCash: null, currency: null, updatedAt: null, ...overrides },
+    FIXTURE_NOW,
+  );
+}
+
 export function buildDecisionProfile(overrides: Partial<DecisionUserProfile> = {}): DecisionUserProfile {
   return {
     effectiveRiskProfile: "BALANCED",
@@ -78,6 +90,7 @@ export function buildDecisionProfile(overrides: Partial<DecisionUserProfile> = {
     profitProtectionStyle: "BALANCED",
     concentrationTolerance: "MODERATE",
     capitalContext: { investableCapitalRange: null, monthlyContributionRange: null },
+    deployableCapitalContext: buildDeployableCapitalContextFixture(),
     liquidityConstraint: null,
     assetPreferences: { preferred: [], excluded: [] },
     profileConfidence: "HIGH",
@@ -106,6 +119,7 @@ export function buildPersonalContext(overrides: Partial<HumanActionPersonalConte
     personalRelevance: buildPersonalRelevance(),
     decisionProfile: buildDecisionProfile(),
     hasDeployableCapital: true,
+    deployableCapitalContext: buildDeployableCapitalContextFixture({ amount: 5000, updatedAt: FIXTURE_NOW }),
     assetExcluded: false,
     ...overrides,
   };

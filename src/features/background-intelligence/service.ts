@@ -98,7 +98,12 @@ function buildRadarPresentationsFor(
 
 /** Action-First UX V1 — `assetExcluded` is conservatively always `false` in this wiring: computing it correctly needs a real symbol -> `InvestmentInterest` category mapping this phase doesn't build (see the final report's REMAINING_GAPS). The Human Action Engine itself fully supports and tests this gate; only the production data feed for it is deferred. */
 function buildRadarSituationPersonalContext(context: HumanActionWiringContext) {
-  return { decisionProfile: context.decisionProfile, hasDeployableCapital: context.hasDeployableCapital, assetExcluded: false };
+  return {
+    decisionProfile: context.decisionProfile,
+    hasDeployableCapital: context.hasDeployableCapital,
+    deployableCapitalContext: context.deployableCapitalContext,
+    assetExcluded: false,
+  };
 }
 
 function resolvePosition(record: RadarSituationRecord, context: HumanActionWiringContext) {
