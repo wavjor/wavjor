@@ -11,6 +11,9 @@ import {
   type BackgroundIntelligenceForDashboard,
 } from "@/features/background-intelligence/types";
 import { loadHumanActionWiringContext, type HumanActionWiringContext } from "@/features/human-action-engine/context-loader";
+import { getDecisionTrackingRepository } from "@/features/decision-tracking/persistence";
+import { loadRecentTransitionPresentationsForUser } from "@/features/decision-tracking/recent-transitions";
+import type { DecisionTransitionPresentation } from "@/features/decision-tracking/types";
 
 /**
  * Action-First UX V1 — best-effort load, isolated from the main
@@ -28,6 +31,24 @@ async function loadHumanActionContextSafely(
   } catch (error) {
     console.error("[background-intelligence/actions] Human Action context load failed — falling back to technical guidance only", error);
     return undefined;
+  }
+}
+
+/**
+ * Position Protection & Decision Tracking V1 Phase 27 — same best-effort,
+ * isolated-try/catch discipline as `loadHumanActionContextSafely` above: a
+ * failure here degrades every card's `recentTransition` to `null`, never
+ * the whole Dashboard read.
+ */
+async function loadRecentTransitionsSafely(
+  userId: string,
+): Promise<Map<string, DecisionTransitionPresentation>> {
+  try {
+    const repository = await getDecisionTrackingRepository();
+    return await loadRecentTransitionPresentationsForUser({ userId, repository });
+  } catch (error) {
+    console.error("[background-intelligence/actions] recent decision transitions load failed — falling back to none", error);
+    return new Map();
   }
 }
 
@@ -68,8 +89,17 @@ export async function getBackgroundIntelligenceAction(): Promise<BackgroundIntel
     .maybeSingle();
   const lastSeenWatermark = settingsRow?.background_intelligence_last_seen_at ?? null;
 
-  const humanActionContext = await loadHumanActionContextSafely(user.id, supabase);
-  const result = await getBackgroundIntelligenceForUser(user.id, lastSeenWatermark, undefined, humanActionContext);
+  const [humanActionContext, recentTransitionsBySymbol] = await Promise.all([
+    loadHumanActionContextSafely(user.id, supabase),
+    loadRecentTransitionsSafely(user.id),
+  ]);
+  const result = await getBackgroundIntelligenceForUser(
+    user.id,
+    lastSeenWatermark,
+    undefined,
+    humanActionContext,
+    recentTransitionsBySymbol,
+  );
 
   if (shouldAdvanceWatermark(result)) {
     const nowIso = new Date().toISOString();

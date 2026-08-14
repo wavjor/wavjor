@@ -22,6 +22,8 @@ import { buildHumanActionPresentation } from "@/features/human-action-engine/pre
 import type { RadarSituationPersonalContext } from "@/features/human-action-engine/from-radar-situation";
 import type { HumanActionPresentation } from "@/features/human-action-engine/presentation";
 import type { HumanActionDecisionSnapshot, PositionContext } from "@/features/human-action-engine/types";
+import type { DecisionTransitionPresentation } from "@/features/decision-tracking/types";
+import type { ThesisHealthComparisonInput } from "@/features/evidence-engine/health-types";
 
 /**
  * Radar Intelligence Presentation V2 — the ONE authoritative translation
@@ -562,6 +564,18 @@ export type RadarIntelligencePresentation = {
    * `humanAction`.
    */
   thesisHealth: { label: string } | null;
+
+  /**
+   * Position Protection & Decision Tracking V1 Phase 27/28 — the most
+   * recent MATERIAL decision transition for this symbol, if any occurred
+   * within the lookback window (`decision-tracking/recent-transitions.ts`).
+   * `null` when the optional context field is omitted/absent, when nothing
+   * material has changed recently, or when the lookup itself failed —
+   * exactly the same fallback discipline as `humanAction`/`thesisHealth`.
+   * Pre-computed by the caller (this module stays I/O-free) and looked up
+   * by `record.primarySymbol` only — never derived here.
+   */
+  recentTransition: DecisionTransitionPresentation | null;
 };
 
 /** Optional context enabling `humanAction`/`thesisHealth` — omit for the pre-existing, technical-guidance-only behavior. */
@@ -570,6 +584,12 @@ export type RadarIntelligenceHumanActionContext = {
   personal: RadarSituationPersonalContext;
   position: PositionContext | null;
   previous?: HumanActionDecisionSnapshot | null;
+  previousThesisHealth?: ThesisHealthComparisonInput | null;
+};
+
+/** Phase 27 — kept structurally separate from `RadarIntelligenceHumanActionContext` (never spread into `buildHumanActionDecisionFromRadarSituation`'s params) since it isn't a Human Action Engine input at all — purely a presentation-layer lookup. */
+export type RadarIntelligenceRecentTransitionContext = {
+  recentTransitionsBySymbol: Map<string, DecisionTransitionPresentation>;
 };
 
 const HEALTH_STATE_LABEL: Record<string, string> = {
@@ -621,10 +641,14 @@ function buildHumanActionAndHealthFields(
 export function buildRadarIntelligencePresentation(
   record: RadarSituationRecord,
   humanActionContext?: RadarIntelligenceHumanActionContext,
+  recentTransitionContext?: RadarIntelligenceRecentTransitionContext,
 ): RadarIntelligencePresentation {
   const thesis = record.thesis ?? null;
   const guidance = record.decisionGuidance ?? null;
   const { humanAction, thesisHealth } = buildHumanActionAndHealthFields(record, humanActionContext);
+  const recentTransition = record.primarySymbol
+    ? (recentTransitionContext?.recentTransitionsBySymbol.get(record.primarySymbol) ?? null)
+    : null;
 
   return {
     id: record.radarSituationId,
@@ -674,5 +698,6 @@ export function buildRadarIntelligencePresentation(
 
     humanAction,
     thesisHealth,
+    recentTransition,
   };
 }

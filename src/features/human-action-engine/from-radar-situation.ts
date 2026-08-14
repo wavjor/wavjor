@@ -1,5 +1,6 @@
 import { collectEvidence } from "@/features/evidence-engine/collector";
 import { computeThesisHealth } from "@/features/evidence-engine/thesis-health";
+import type { ThesisHealthComparisonInput } from "@/features/evidence-engine/health-types";
 import type { RadarSituationRecord } from "@/features/radar-engine/types";
 import type { DecisionUserProfile } from "@/features/investment-profile/types";
 import { buildHumanActionDecision } from "@/features/human-action-engine/builder";
@@ -26,11 +27,24 @@ import type {
  * `RadarSituationRecord` (older rows may lack them) — this adapter
  * degrades to honest, conservative fallbacks rather than throwing, so a
  * presentation caller never needs its own null-handling branch (Phase 38).
+ *
+ * Position Protection & Decision Tracking V1 — `previousThesisHealth` closes
+ * the gap Action-First UX V1 shipped with documented as a REMAINING_GAP:
+ * callers with a real persisted `DecisionSnapshot`
+ * (`decision-tracking/snapshot-builder.ts`'s `toThesisHealthComparisonInput`)
+ * now thread it through to `computeThesisHealth`, so `trend`/`materiality`/
+ * hysteresis become real instead of always `STABLE`/`null`. Optional and
+ * defaults to `null` (today's exact behavior) — no existing caller/test
+ * needs to change.
  */
 
 const FALLBACK_SETUP_QUALITY = { score: 0, band: "IGNORE" as const, hardGateApplied: true, reasonCodes: ["human-action:no-decision-guidance-on-record"] };
 
-function buildThesisContext(record: RadarSituationRecord, now: string): HumanActionThesisContext {
+function buildThesisContext(
+  record: RadarSituationRecord,
+  now: string,
+  previousThesisHealth: ThesisHealthComparisonInput | null = null,
+): HumanActionThesisContext {
   const bundle = collectEvidence({
     assetSymbol: record.primarySymbol,
     now,
@@ -39,7 +53,7 @@ function buildThesisContext(record: RadarSituationRecord, now: string): HumanAct
     personalRelevance: record.personalRelevance ?? null,
   });
   const horizon = record.thesis?.horizon ?? "UNKNOWN";
-  const health = computeThesisHealth(bundle, horizon, null); // no persisted prior snapshot yet — see REMAINING_GAPS
+  const health = computeThesisHealth(bundle, horizon, previousThesisHealth);
 
   return {
     health,
@@ -62,6 +76,7 @@ export function buildHumanActionInputFromRadarSituation(params: {
   personal: RadarSituationPersonalContext;
   position: PositionContext | null;
   previous?: HumanActionDecisionSnapshot | null;
+  previousThesisHealth?: ThesisHealthComparisonInput | null;
 }): HumanActionInput {
   const { record } = params;
   const personalContext: HumanActionPersonalContext = {
@@ -75,7 +90,7 @@ export function buildHumanActionInputFromRadarSituation(params: {
     assetSymbol: record.primarySymbol ?? record.radarSituationId,
     now: params.now,
     isHeld: record.personalRelevance?.isHeld ?? false,
-    thesisContext: buildThesisContext(record, params.now),
+    thesisContext: buildThesisContext(record, params.now, params.previousThesisHealth ?? null),
     personalContext,
     position: params.position,
     technicalGuidance: record.decisionGuidance?.action ?? "NO_ACTION",
@@ -89,6 +104,7 @@ export function buildHumanActionDecisionFromRadarSituation(params: {
   personal: RadarSituationPersonalContext;
   position: PositionContext | null;
   previous?: HumanActionDecisionSnapshot | null;
+  previousThesisHealth?: ThesisHealthComparisonInput | null;
 }): HumanActionDecision {
   return buildHumanActionDecision(buildHumanActionInputFromRadarSituation(params));
 }

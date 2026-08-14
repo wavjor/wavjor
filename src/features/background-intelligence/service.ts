@@ -17,6 +17,7 @@ import {
   type RadarIntelligencePresentation,
 } from "@/features/background-intelligence/radar-intelligence-presentation";
 import type { HumanActionWiringContext } from "@/features/human-action-engine/context-loader";
+import type { DecisionTransitionPresentation } from "@/features/decision-tracking/types";
 import {
   EMPTY_BACKGROUND_INTELLIGENCE,
   UNAVAILABLE_BACKGROUND_INTELLIGENCE,
@@ -74,6 +75,7 @@ function buildRadarPresentationsFor(
   selectedItems: BackgroundIntelligenceItem[],
   radarRecords: RadarSituationRecord[],
   humanActionContext?: HumanActionWiringContext,
+  recentTransitionsBySymbol?: Map<string, DecisionTransitionPresentation>,
 ): Record<string, RadarIntelligencePresentation> {
   const neededIds = new Set(
     selectedItems.filter((item) => item.sourceEngine === "radar").map((item) => item.id),
@@ -81,12 +83,14 @@ function buildRadarPresentationsFor(
   if (neededIds.size === 0) return {};
 
   const now = new Date().toISOString();
+  const recentTransitionContext = recentTransitionsBySymbol ? { recentTransitionsBySymbol } : undefined;
   const presentations: Record<string, RadarIntelligencePresentation> = {};
   for (const record of radarRecords) {
     if (!neededIds.has(record.radarSituationId)) continue;
     presentations[record.radarSituationId] = buildRadarIntelligencePresentation(
       record,
       humanActionContext ? { now, personal: buildRadarSituationPersonalContext(humanActionContext), position: resolvePosition(record, humanActionContext) } : undefined,
+      recentTransitionContext,
     );
   }
   return presentations;
@@ -167,6 +171,7 @@ export async function getBackgroundIntelligenceForUser(
   lastSeenWatermark: string | null,
   repositories?: BackgroundIntelligenceRepositories,
   humanActionContext?: HumanActionWiringContext,
+  recentTransitionsBySymbol?: Map<string, DecisionTransitionPresentation>,
 ): Promise<BackgroundIntelligenceForDashboard> {
   try {
     const { signalRecords, radarRecords } = await fetchRawRecords(userId, repositories);
@@ -213,6 +218,7 @@ export async function getBackgroundIntelligenceForUser(
       [...whileYouWereAway, ...wavjorIsWatching, ...radarHighlights],
       radarRecords,
       humanActionContext,
+      recentTransitionsBySymbol,
     );
 
     return {

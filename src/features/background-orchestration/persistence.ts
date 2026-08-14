@@ -46,6 +46,9 @@ import {
   createServiceRoleWriteRadarNotification,
 } from "@/features/radar-notifications/service";
 import { pairRadarTransitions } from "@/features/radar-notifications/pairing";
+import { loadHumanActionWiringContext } from "@/features/human-action-engine/context-loader";
+import { runDecisionTracking } from "@/features/decision-tracking/service";
+import { createSupabaseDecisionTrackingRepository } from "@/features/decision-tracking/repository";
 
 /**
  * Server-only production wiring — mirrors the signal/radar `persistence.ts`
@@ -149,6 +152,13 @@ export async function getBackgroundUserPipeline(
   });
   const notificationRepository = createSupabaseBackgroundNotificationRepository(adminClient);
   const discoveryCandidates = await resolveDiscoveryCandidatesForProduction(adminClient);
+  // Service-role client for BOTH read and write, same rationale as every
+  // other repository construction in this file — no request-bound RLS
+  // client exists in a background worker.
+  const decisionTrackingRepository = createSupabaseDecisionTrackingRepository({
+    client: adminClient,
+    adminClient,
+  });
 
   const runUserPipeline = createUserPipelineExecutor({
     now,
@@ -160,6 +170,14 @@ export async function getBackgroundUserPipeline(
     discoveryCandidates,
     isDiscoveryEnabledForUser: (userId) =>
       isFeatureFlagEnabled({ key: USER_DISCOVERY_ROLLOUT_FLAG_KEY, userId, client: adminClient }),
+    // Position Protection & Decision Tracking V1 — sessionless production
+    // wiring: the request-bound RLS client `loadHumanActionWiringContext`
+    // normally takes doesn't exist in a background worker, so it gets the
+    // same service-role client every other read in this file uses (the
+    // function itself scopes every query by the explicit `userId` param,
+    // exactly like `loadBackgroundUserContext` above).
+    loadHumanActionContext: (userId) => loadHumanActionWiringContext(userId, adminClient),
+    runDecisionTracking: (params) => runDecisionTracking({ ...params, repository: decisionTrackingRepository }),
   });
 
   return async (params) => {

@@ -19,6 +19,8 @@ import {
   DEFAULT_PERSONAL_RELEVANCE_PROFILE,
   type PersonalRelevanceProfile,
 } from "@/features/personal-relevance/types";
+import type { HumanActionWiringContext } from "@/features/human-action-engine/context-loader";
+import type { DecisionTrackingRunResult } from "@/features/decision-tracking/service";
 
 /**
  * Background User Pipeline Wiring — the real `USER_EVALUATION` executor
@@ -100,6 +102,21 @@ export type UserPipelineDependencies = {
    * stays at 0 users until an operator explicitly enables it.
    */
   isDiscoveryEnabledForUser?(userId: string): Promise<boolean>;
+  /**
+   * Position Protection & Decision Tracking V1 — both optional and always
+   * used together; absent (every pre-existing test/caller) skips decision
+   * tracking entirely and behaves exactly like before this phase. Kept as
+   * two separate injected functions (context load vs. evaluate+persist)
+   * rather than one, matching this file's existing DI granularity
+   * (`loadPersonalProfile` is likewise separate from `runRadar`).
+   */
+  loadHumanActionContext?(userId: string): Promise<HumanActionWiringContext>;
+  runDecisionTracking?(params: {
+    userId: string;
+    now: string;
+    records: RadarEngineRunResult["situations"];
+    humanActionContext: HumanActionWiringContext;
+  }): Promise<DecisionTrackingRunResult>;
 };
 
 function fail(
@@ -285,6 +302,35 @@ export function createUserPipelineExecutor(deps: UserPipelineDependencies) {
       );
     }
 
+    // Position Protection & Decision Tracking V1 — best-effort, additive,
+    // same degrade-on-failure discipline as Thesis Lifecycle/Personal
+    // Relevance/Decision Guidance's own passes inside `radar-engine/service.ts`:
+    // a failure here must never corrupt or block the Signal+Radar
+    // persistence this run already durably achieved. Absent injected deps
+    // (every pre-existing test) skips this entirely — zero behavior change.
+    let decisionTrackingCounts: Record<string, number> = {};
+    if (deps.runDecisionTracking && deps.loadHumanActionContext) {
+      try {
+        const humanActionContext = await deps.loadHumanActionContext(userId);
+        const trackingResult = await deps.runDecisionTracking({
+          userId,
+          now: deps.now,
+          records: radarResult.situations,
+          humanActionContext,
+        });
+        decisionTrackingCounts = {
+          decisionSnapshotsEvaluated: trackingResult.evaluatedSymbols.length,
+          decisionMaterialTransitions: trackingResult.materialTransitions.length,
+          decisionTrackingPersisted: trackingResult.persisted ? 1 : 0,
+        };
+      } catch (error) {
+        console.error(
+          "[background-orchestration/user-pipeline] decision tracking failed — best-effort, never fails the pipeline run",
+          error,
+        );
+      }
+    }
+
     return {
       ok: true,
       // A fanout-spawned job reuses the shared change's already-settled
@@ -302,6 +348,7 @@ export function createUserPipelineExecutor(deps: UserPipelineDependencies) {
           signalHistoryEventsAppended: signalResult.historyEvents.length,
           radarSituationsPersisted: radarResult.situations.length,
           radarHistoryEventsAppended: radarResult.historyEvents.length,
+          ...decisionTrackingCounts,
         },
       },
     };

@@ -53,6 +53,11 @@ function RadarCard({
             {presentation.humanAction.label}
           </p>
           <p className="text-foreground/85 text-sm leading-relaxed">{presentation.humanAction.reason}</p>
+          {presentation.recentTransition && (
+            <p className="text-muted-foreground/80 text-xs">
+              Changed from {presentation.recentTransition.subheadline.split(" → ")[0]}
+            </p>
+          )}
         </div>
       )}
 
