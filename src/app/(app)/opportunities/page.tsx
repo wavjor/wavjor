@@ -29,12 +29,10 @@ export default async function OpportunitiesPage({
 }) {
   const params = await searchParams;
   const state = parseOpportunitiesUrlState(params);
-  const hasActiveFilters =
-    state.scope !== "ALL" ||
-    state.thesis !== null ||
-    state.action !== null ||
-    state.risk !== null ||
-    state.quality !== null;
+  const hasNonScopeFilter =
+    state.thesis !== null || state.action !== null || state.risk !== null || state.quality !== null;
+  const hasActiveFilters = state.scope !== "ALL" || hasNonScopeFilter;
+  const isScopeOnlyFilter = state.scope !== "ALL" && !hasNonScopeFilter;
 
   const result = await getOpportunitiesFeedAction({
     scope: state.scope,
@@ -102,6 +100,8 @@ export default async function OpportunitiesPage({
             hasActiveFilters={hasActiveFilters}
             isFiltered={hasActiveFilters}
             clearFiltersUrl="/opportunities"
+            scope={state.scope}
+            isScopeOnlyFilter={isScopeOnlyFilter}
           />
         </>
       )}

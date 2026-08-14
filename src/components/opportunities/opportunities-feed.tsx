@@ -4,7 +4,8 @@ import { useState } from "react";
 import Link from "next/link";
 import { RadarIntelligenceDrawer } from "@/components/dashboard/radar-intelligence-drawer";
 import { OpportunityCard } from "@/components/opportunities/opportunity-card";
-import type { OpportunityItem } from "@/features/opportunities/types";
+import { resolveOpportunitiesEmptyStateCopy } from "@/components/opportunities/opportunities-feed-helpers";
+import type { OpportunityItem, OpportunityScope } from "@/features/opportunities/types";
 import type { RadarIntelligencePresentation } from "@/features/background-intelligence/radar-intelligence-presentation";
 
 /**
@@ -22,6 +23,18 @@ import type { RadarIntelligencePresentation } from "@/features/background-intell
  * by the featured card and every grid card, exactly like `WavjorRadar`'s
  * own single-drawer pattern.
  */
+/**
+ * Opportunities V2 — `scope` alone (no thesis/action/risk/quality filter)
+ * gets its own honest empty-state copy rather than being folded into the
+ * generic "these filters are too narrow" message. This matters most for
+ * `MARKET_WIDE`: by construction (see `personal-relevance/classifier.ts`'s
+ * `resolveRelevanceClass` and `discovery-bridge/eligibility.ts`'s own doc
+ * comment — a non-qualifying candidate is never bridged into Radar for
+ * anyone), that scope is usually sparse or empty even with zero other
+ * filters applied. Telling a user "clear filters" when scope is the only
+ * filter and clearing it just leaves Market Wide would be actively
+ * misleading, since it implies a narrower combination is at fault.
+ */
 export function OpportunitiesFeed({
   items,
   featured,
@@ -31,6 +44,8 @@ export function OpportunitiesFeed({
   hasActiveFilters,
   clearFiltersUrl,
   isFiltered,
+  scope = "ALL",
+  isScopeOnlyFilter = false,
 }: {
   items: OpportunityItem[];
   featured: OpportunityItem | null;
@@ -40,6 +55,9 @@ export function OpportunitiesFeed({
   hasActiveFilters: boolean;
   clearFiltersUrl: string;
   isFiltered: boolean;
+  scope?: OpportunityScope;
+  /** `true` when `scope` is the only active filter (no thesis/action/risk/quality narrowing) — see `SCOPE_ONLY_EMPTY_COPY`'s doc comment. */
+  isScopeOnlyFilter?: boolean;
 }) {
   const [selected, setSelected] = useState<RadarIntelligencePresentation | null>(null);
   const [drawerOpen, setDrawerOpen] = useState(false);
@@ -52,14 +70,15 @@ export function OpportunitiesFeed({
   const showFeatured = featured && !hasActiveFilters;
 
   if (items.length === 0 && !showFeatured) {
+    const { message, showClearFilters } = resolveOpportunitiesEmptyStateCopy({
+      scope,
+      isFiltered,
+      isScopeOnlyFilter,
+    });
     return (
       <div className="border-border/40 flex flex-col items-center gap-3 rounded-2xl border border-dashed py-16 text-center">
-        <p className="text-foreground/80 text-sm">
-          {isFiltered
-            ? "No opportunities match these filters."
-            : "No setups currently meet Wavjor's attention threshold. Wavjor is continuing to scan."}
-        </p>
-        {isFiltered && (
+        <p className="text-foreground/80 text-sm">{message}</p>
+        {showClearFilters && (
           <Link href={clearFiltersUrl} className="text-intelligence text-sm font-semibold">
             Clear filters
           </Link>
