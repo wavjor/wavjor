@@ -1,5 +1,6 @@
 import type { DecisionEventSeverity, DecisionTransition } from "@/features/decision-tracking/types";
 import type { RadarHistoryEvent, RadarLifecycleState } from "@/features/radar-engine/types";
+import { HUMAN_ACTION_LABEL, type HumanAction } from "@/features/human-action-engine/types";
 import type { ActivityCategory, ActivityEvent } from "@/features/activity/types";
 
 /**
@@ -16,20 +17,9 @@ const SEVERITY_BAND_TO_ACTIVITY_SEVERITY: Record<string, DecisionEventSeverity> 
   CRITICAL: "CRITICAL",
 };
 
-const HUMAN_ACTION_LABEL: Record<string, string> = {
-  CONSIDER_BUYING: "Consider buying",
-  WAIT: "Wait",
-  STAY_AWAY: "Stay away",
-  HOLD: "Hold",
-  CONSIDER_ADDING: "Consider adding",
-  CONSIDER_REDUCING: "Consider reducing",
-  CONSIDER_SELLING: "Consider selling",
-  NO_ACTION_NEEDED: "No action needed",
-};
-
-function actionLabel(action: string | null): string {
+function actionLabel(action: HumanAction | null): string {
   if (!action) return "Unknown";
-  return HUMAN_ACTION_LABEL[action] ?? action;
+  return HUMAN_ACTION_LABEL[action];
 }
 
 export function mapDecisionTransitionToActivity(event: DecisionTransition): ActivityEvent {
