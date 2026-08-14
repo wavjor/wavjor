@@ -340,3 +340,44 @@ describe("radar-intelligence-presentation — buildRadarIntelligencePresentation
     expect(buildRadarIntelligencePresentation(record).assetHref).toBeNull();
   });
 });
+
+describe("radar-intelligence-presentation — humanAction/thesisHealth (Action-First UX V1)", () => {
+  it("21. humanAction and thesisHealth are both null when no context is supplied — exact pre-existing behavior", () => {
+    const record = buildRadarSituationRecordFixture({ thesis: buildThesisSnapshot({ state: "CONFIRMED" }) });
+    const presentation = buildRadarIntelligencePresentation(record);
+    expect(presentation.humanAction).toBeNull();
+    expect(presentation.thesisHealth).toBeNull();
+  });
+
+  it("22. humanAction and thesisHealth are populated when context is supplied", () => {
+    const record = buildRadarSituationRecordFixture({
+      thesis: buildThesisSnapshot({ state: "CONFIRMED" }),
+      cause: buildCauseSnapshot({
+        classification: "CONFIRMED_CATALYST",
+        primaryDriver: driver({ driverType: "EARNINGS", isCatalystLike: true }),
+      }),
+    });
+    const presentation = buildRadarIntelligencePresentation(record, {
+      now: "2026-08-14T12:00:00.000Z",
+      personal: { decisionProfile: null, hasDeployableCapital: null, assetExcluded: false },
+      position: null,
+    });
+    expect(presentation.humanAction).not.toBeNull();
+    expect(presentation.humanAction!.label.length).toBeGreaterThan(0);
+    expect(presentation.thesisHealth).not.toBeNull();
+    expect(presentation.thesisHealth!.label).toContain("·");
+  });
+
+  it("23. the rest of the presentation is unaffected by supplying humanActionContext", () => {
+    const record = buildRadarSituationRecordFixture({ thesis: buildThesisSnapshot({ state: "CONFIRMED" }) });
+    const without = buildRadarIntelligencePresentation(record);
+    const withContext = buildRadarIntelligencePresentation(record, {
+      now: "2026-08-14T12:00:00.000Z",
+      personal: { decisionProfile: null, hasDeployableCapital: null, assetExcluded: false },
+      position: null,
+    });
+    expect(withContext.whatHappened).toBe(without.whatHappened);
+    expect(withContext.thesisLabel).toBe(without.thesisLabel);
+    expect(withContext.cause).toEqual(without.cause);
+  });
+});

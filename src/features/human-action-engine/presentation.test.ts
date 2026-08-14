@@ -1,0 +1,82 @@
+import { describe, expect, it } from "vitest";
+import { buildHumanActionPresentation } from "@/features/human-action-engine/presentation";
+import { buildHumanActionDecision } from "@/features/human-action-engine/builder";
+import { buildHumanActionInput, buildThesisContext, buildThesisHealth } from "@/features/human-action-engine/test-fixtures";
+import { HUMAN_ACTIONS } from "@/features/human-action-engine/types";
+
+describe("buildHumanActionPresentation", () => {
+  it("never exposes the raw HumanAction enum in `label`", () => {
+    for (const action of HUMAN_ACTIONS) {
+      const decision = { ...buildHumanActionDecision(buildHumanActionInput()), action };
+      const presentation = buildHumanActionPresentation(decision);
+      expect(presentation.label).not.toBe(action);
+      expect(HUMAN_ACTIONS).not.toContain(presentation.label);
+    }
+  });
+
+  it("maps CONSIDER_BUYING/CONSIDER_ADDING to positive tone", () => {
+    const buying = buildHumanActionDecision(buildHumanActionInput());
+    expect(buildHumanActionPresentation(buying).tone).toBe("positive");
+  });
+
+  it("maps CONSIDER_SELLING to negative tone", () => {
+    const decision = buildHumanActionDecision(
+      buildHumanActionInput({
+        isHeld: true,
+        thesisContext: buildThesisContext({ health: buildThesisHealth({ state: "INVALIDATING" }) }),
+        position: { quantity: 1, averageCost: 1, costBasisEstimated: false, currentPrice: 1, positionValue: 1, portfolioWeightPercent: 5, unrealizedPLPercent: 1, unrealizedPLAbsolute: 1, holdingAgeDays: null },
+      }),
+    );
+    expect(buildHumanActionPresentation(decision).tone).toBe("negative");
+  });
+
+  it("maps HOLD/WAIT/NO_ACTION_NEEDED to neutral tone", () => {
+    const decision = buildHumanActionDecision(
+      buildHumanActionInput({ personalContext: { personalRelevance: null, decisionProfile: null, hasDeployableCapital: null, assetExcluded: false } }),
+    );
+    // With no decision profile, an unowned strong setup falls back to WAIT.
+    expect(decision.action).toBe("WAIT");
+    expect(buildHumanActionPresentation(decision).tone).toBe("neutral");
+  });
+
+  it("confidencePercent is the real underlying score, never a fixed per-band constant", () => {
+    const decision = buildHumanActionDecision(buildHumanActionInput());
+    const presentation = buildHumanActionPresentation(decision);
+    expect(presentation.confidencePercent).toBe(decision.confidenceScore);
+    expect(presentation.confidencePercent).toBeGreaterThanOrEqual(0);
+    expect(presentation.confidencePercent).toBeLessThanOrEqual(100);
+  });
+
+  it("ownershipContext reflects whether a position was supplied", () => {
+    const unowned = buildHumanActionDecision(buildHumanActionInput({ position: null }));
+    expect(buildHumanActionPresentation(unowned).ownershipContext).toBe("unowned");
+
+    const owned = buildHumanActionDecision(
+      buildHumanActionInput({
+        isHeld: true,
+        position: { quantity: 1, averageCost: 1, costBasisEstimated: false, currentPrice: 1, positionValue: 1, portfolioWeightPercent: 5, unrealizedPLPercent: 1, unrealizedPLAbsolute: 1, holdingAgeDays: null },
+      }),
+    );
+    expect(buildHumanActionPresentation(owned).ownershipContext).toBe("owned");
+  });
+
+  it("supportingReasons/cautionReasons are plain strings, not ActionReason objects", () => {
+    const decision = buildHumanActionDecision(buildHumanActionInput());
+    const presentation = buildHumanActionPresentation(decision);
+    for (const reason of [...presentation.supportingReasons, ...presentation.cautionReasons]) {
+      expect(typeof reason).toBe("string");
+    }
+  });
+
+  it("isCriticalOverride mirrors decision.criticalOverrideApplied", () => {
+    const decision = buildHumanActionDecision(
+      buildHumanActionInput({
+        isHeld: true,
+        thesisContext: buildThesisContext({ health: buildThesisHealth({ state: "INVALIDATING" }) }),
+        position: { quantity: 1, averageCost: 1, costBasisEstimated: false, currentPrice: 1, positionValue: 1, portfolioWeightPercent: 5, unrealizedPLPercent: 1, unrealizedPLAbsolute: 1, holdingAgeDays: null },
+      }),
+    );
+    expect(decision.criticalOverrideApplied).toBe(true);
+    expect(buildHumanActionPresentation(decision).isCriticalOverride).toBe(true);
+  });
+});

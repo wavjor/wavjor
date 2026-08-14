@@ -351,3 +351,153 @@ describe("buildRadarCandidates — Radar Intelligence Presentation V2 presentati
     expect(candidate.presentationId).toBeNull();
   });
 });
+
+describe("buildRadarCandidates — Action-First UX V1 Phase 8 low-value suppression", () => {
+  function withHumanAction(overrides: {
+    action: string;
+    ownershipContext: "owned" | "unowned";
+    urgency: "LOW" | "MEDIUM" | "HIGH" | "CRITICAL";
+  }) {
+    return {
+      action: overrides.action,
+      label: "fixture",
+      tone: "neutral",
+      reason: "fixture",
+      supportingReasons: [],
+      cautionReasons: [],
+      watchNext: [],
+      whatWouldChange: [],
+      confidenceLabel: "Low confidence",
+      confidencePercent: 30,
+      urgency: overrides.urgency,
+      urgencyLabel: "fixture",
+      ownershipContext: overrides.ownershipContext,
+      isCriticalOverride: false,
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    } as any;
+  }
+
+  it("suppresses an unowned WAIT, low-urgency, no-transition candidate from the Dashboard", () => {
+    const item = makeBackgroundItem({ id: "radar:low-value" });
+    const presentations = {
+      "radar:low-value": {
+        humanAction: withHumanAction({ action: "WAIT", ownershipContext: "unowned", urgency: "LOW" }),
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      } as any,
+    };
+    const candidates = buildRadarCandidates({
+      backgroundRadarItems: [item],
+      context: null,
+      excludeFindingIds: new Set(),
+      presentations,
+    });
+    expect(candidates).toHaveLength(0);
+  });
+
+  it("keeps an owned candidate even if the action is WAIT and urgency is LOW", () => {
+    const item = makeBackgroundItem({ id: "radar:owned-wait" });
+    const presentations = {
+      "radar:owned-wait": {
+        humanAction: withHumanAction({ action: "WAIT", ownershipContext: "owned", urgency: "LOW" }),
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      } as any,
+    };
+    const candidates = buildRadarCandidates({
+      backgroundRadarItems: [item],
+      context: null,
+      excludeFindingIds: new Set(),
+      presentations,
+    });
+    expect(candidates).toHaveLength(1);
+  });
+
+  it("keeps a candidate whose action is upgraded beyond WAIT", () => {
+    const item = makeBackgroundItem({ id: "radar:upgraded" });
+    const presentations = {
+      "radar:upgraded": {
+        humanAction: withHumanAction({ action: "CONSIDER_BUYING", ownershipContext: "unowned", urgency: "LOW" }),
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      } as any,
+    };
+    const candidates = buildRadarCandidates({
+      backgroundRadarItems: [item],
+      context: null,
+      excludeFindingIds: new Set(),
+      presentations,
+    });
+    expect(candidates).toHaveLength(1);
+  });
+
+  it("keeps a candidate with MEDIUM+ urgency even if unowned and WAIT", () => {
+    const item = makeBackgroundItem({ id: "radar:urgent-wait" });
+    const presentations = {
+      "radar:urgent-wait": {
+        humanAction: withHumanAction({ action: "WAIT", ownershipContext: "unowned", urgency: "MEDIUM" }),
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      } as any,
+    };
+    const candidates = buildRadarCandidates({
+      backgroundRadarItems: [item],
+      context: null,
+      excludeFindingIds: new Set(),
+      presentations,
+    });
+    expect(candidates).toHaveLength(1);
+  });
+
+  it("keeps a candidate with a real thesis-state transition even if unowned, WAIT, low urgency", () => {
+    const item = makeBackgroundItem({
+      id: "radar:transitioned",
+      thesisState: "CONFIRMING",
+      previousThesisState: "EARLY_SETUP",
+    });
+    const presentations = {
+      "radar:transitioned": {
+        humanAction: withHumanAction({ action: "WAIT", ownershipContext: "unowned", urgency: "LOW" }),
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      } as any,
+    };
+    const candidates = buildRadarCandidates({
+      backgroundRadarItems: [item],
+      context: null,
+      excludeFindingIds: new Set(),
+      presentations,
+    });
+    expect(candidates).toHaveLength(1);
+  });
+
+  it("never suppresses anything when presentations is omitted (fail-open, exact pre-existing behavior)", () => {
+    const item = makeBackgroundItem({ id: "radar:no-context" });
+    const candidates = buildRadarCandidates({
+      backgroundRadarItems: [item],
+      context: null,
+      excludeFindingIds: new Set(),
+    });
+    expect(candidates).toHaveLength(1);
+  });
+
+  it("never suppresses a candidate whose presentation has no humanAction yet (fail-open on missing data)", () => {
+    const item = makeBackgroundItem({ id: "radar:no-human-action" });
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const presentations = { "radar:no-human-action": { humanAction: null } as any };
+    const candidates = buildRadarCandidates({
+      backgroundRadarItems: [item],
+      context: null,
+      excludeFindingIds: new Set(),
+      presentations,
+    });
+    expect(candidates).toHaveLength(1);
+  });
+
+  it("suppression never affects a brain-opportunity candidate (no radarPresentations lineage at all)", () => {
+    const { entry, signal } = buildOpportunityEntry("AAPL");
+    const presentations = {};
+    const candidates = buildRadarCandidates({
+      backgroundRadarItems: [],
+      context: contextWithRanked([entry], [signal]),
+      excludeFindingIds: new Set(),
+      presentations,
+    });
+    expect(candidates).toHaveLength(1);
+  });
+});

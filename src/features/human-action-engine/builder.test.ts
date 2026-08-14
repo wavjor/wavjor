@@ -251,6 +251,19 @@ describe("Final Acceptance Standard scenarios", () => {
         thesisContext: buildThesisContext({
           health: buildThesisHealth({
             state: "WEAK",
+            agreement: {
+              score: 0,
+              band: "VERY_LOW",
+              supportingFamilies: [],
+              contradictingFamilies: [],
+              mixedFamilies: [],
+              neutralFamilies: [],
+              unavailableFamilies: [
+                "PRICE_MOMENTUM", "VOLUME_LIQUIDITY", "VOLATILITY", "RELATIVE_STRENGTH", "SECTOR_PEER",
+                "FUNDAMENTAL", "NEWS_CATALYST", "MACRO", "MARKET_REGIME", "HISTORICAL_BEHAVIOR",
+              ],
+              reasonCodes: [],
+            },
             coverage: {
               availableFamilies: [],
               supportiveFamilies: [],

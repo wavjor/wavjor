@@ -125,3 +125,49 @@ describe("resolveOwnedAction — structural gate", () => {
     expect(outcome.action).toBe("CONSIDER_REDUCING");
   });
 });
+
+describe("hasNoMarketEvidence regression — PORTFOLIO_PERSONAL must never mask zero market evidence", () => {
+  it("resolves NO_ACTION_NEEDED (not STAY_AWAY) when a real PersonalRelevanceAssessment is present but no market-truth family has any data", () => {
+    // A real production record always attaches a PersonalRelevanceAssessment,
+    // which always produces a PORTFOLIO_PERSONAL ownership item — V2.1's raw
+    // `coverage.independentFamilyCount` would therefore never be 0 on a real
+    // record even with zero market evidence, which is exactly the bug this
+    // test pins: the health fixture below deliberately has ALL market-truth
+    // agreement family lists empty (the honest "no market evidence" case)
+    // while still representing what a real record would look like.
+    const health = buildThesisHealth({
+      state: "WEAK",
+      agreement: {
+        score: 0,
+        band: "VERY_LOW",
+        supportingFamilies: [],
+        contradictingFamilies: [],
+        mixedFamilies: [],
+        neutralFamilies: [],
+        unavailableFamilies: [
+          "PRICE_MOMENTUM", "VOLUME_LIQUIDITY", "VOLATILITY", "RELATIVE_STRENGTH", "SECTOR_PEER",
+          "FUNDAMENTAL", "NEWS_CATALYST", "MACRO", "MARKET_REGIME", "HISTORICAL_BEHAVIOR",
+        ],
+        reasonCodes: [],
+      },
+      coverage: {
+        availableFamilies: ["PORTFOLIO_PERSONAL"], // the ownership item alone — NOT zero, per the real bug
+        supportiveFamilies: [],
+        contradictoryFamilies: [],
+        neutralFamilies: ["PORTFOLIO_PERSONAL"],
+        unavailableFamilies: [
+          "PRICE_MOMENTUM", "VOLUME_LIQUIDITY", "VOLATILITY", "RELATIVE_STRENGTH", "SECTOR_PEER",
+          "FUNDAMENTAL", "NEWS_CATALYST", "MACRO", "MARKET_REGIME", "HISTORICAL_BEHAVIOR",
+        ],
+        independentFamilyCount: 1, // NOT zero — the bug this regression test pins
+        supportiveItemCount: 0,
+        contradictoryItemCount: 0,
+      },
+    });
+    const outcome = resolveUnownedAction(
+      buildThesisContext({ health }),
+      buildPersonalContext({ personalRelevance: buildPersonalRelevance({ isHeld: false }) }),
+    );
+    expect(outcome.action).toBe("NO_ACTION_NEEDED");
+  });
+});
