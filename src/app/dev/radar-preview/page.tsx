@@ -45,6 +45,9 @@ import {
   CROSS_SURFACE_ONDS_PRESENTATION,
   CROSS_SURFACE_ONDS_RECORDS,
   CROSS_SURFACE_ONDS_TODAY,
+  FIVE_SECOND_TEST_AAPL,
+  FIVE_SECOND_TEST_SPCX,
+  FIVE_SECOND_TEST_TSLA,
   DAILY_BRIEF_SCENARIOS,
   EVIDENCE_ENGINE_SCENARIOS,
   LEGACY_DUPLICATE_SIGNAL_ITEM,
@@ -685,6 +688,33 @@ export default function RadarPreviewPage() {
               I-d. Intelligence Drawer
             </p>
             <DrawerPreview presentation={CROSS_SURFACE_ONDS_PRESENTATION} />
+          </div>
+        </div>
+
+        <div className="flex flex-col gap-3">
+          <p className="text-muted-foreground text-xs font-semibold tracking-[0.14em] uppercase">
+            J. Five-second comprehension test — ACTION / WHY / DECISION BASIS / CONFIDENCE / WHAT WOULD CHANGE,
+            all visible in the Drawer before reading any technical evidence. AAPL is a real critical-override
+            sell at 0% confidence (must show &quot;Critical override&quot;, never bare &quot;0%&quot;). TSLA is
+            a recovered Hold. SPCX is a calm, healthy Hold.
+          </p>
+          <div className="flex flex-col gap-2">
+            <p className="text-muted-foreground/70 text-[10px] font-semibold tracking-[0.14em] uppercase">
+              J-a. AAPL — critical override
+            </p>
+            <DrawerPreview presentation={FIVE_SECOND_TEST_AAPL} />
+          </div>
+          <div className="flex flex-col gap-2">
+            <p className="text-muted-foreground/70 text-[10px] font-semibold tracking-[0.14em] uppercase">
+              J-b. TSLA — recovered to Hold
+            </p>
+            <DrawerPreview presentation={FIVE_SECOND_TEST_TSLA} />
+          </div>
+          <div className="flex flex-col gap-2">
+            <p className="text-muted-foreground/70 text-[10px] font-semibold tracking-[0.14em] uppercase">
+              J-c. SPCX — calm Hold
+            </p>
+            <DrawerPreview presentation={FIVE_SECOND_TEST_SPCX} />
           </div>
         </div>
       </div>

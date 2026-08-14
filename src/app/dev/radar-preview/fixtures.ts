@@ -1593,6 +1593,7 @@ const CROSS_SURFACE_ONDS_SNAPSHOT: DecisionSnapshot = {
   supportingReasons: [],
   cautionReasons: [],
   criticalOverrideApplied: false,
+  decisionBasis: "POSITION_RISK",
   evidenceAgreementBand: "MIXED",
   evidenceAgreementScore: 55,
   evidenceCoverageFamilyCount: 3,
@@ -1633,6 +1634,128 @@ export const CROSS_SURFACE_ONDS_TODAY = composeDashboardToday({
   recentTransitions: [],
   presentations: CROSS_SURFACE_ONDS_RADAR_PRESENTATIONS,
 });
+
+// ---------------------------------------------------------------------------
+// Production Semantic + Risk-Fit Cleanup V1 Phase 8 — the five-second
+// comprehension test. AAPL/TSLA/SPCX below mirror the REAL shapes observed
+// in production (Phase 1's audit): AAPL a genuine critical-override sell at
+// 0% confidence, TSLA a recovered Hold, SPCX a calm, healthy Hold — each
+// built entirely from a canonical DecisionSnapshot so ACTION / WHY /
+// DECISION BASIS / CONFIDENCE / WHAT WOULD CHANGE are all readable without
+// opening a second surface.
+// ---------------------------------------------------------------------------
+
+function fiveSecondTestSnapshot(overrides: Partial<DecisionSnapshot>): DecisionSnapshot {
+  return {
+    version: 1,
+    userId: "dev-preview-user",
+    symbol: "AAPL",
+    action: "HOLD",
+    humanActionConfidence: "HIGH",
+    humanActionConfidenceScore: 90,
+    urgency: "LOW",
+    thesisHealthState: "STRONG",
+    thesisHealthTrend: "STABLE",
+    thesisHealthScore: 85,
+    reason: "The thesis remains intact and nothing here currently requires a change.",
+    watchNext: ["Thesis health and trend", "Whether contradicting evidence appears"],
+    supportingReasons: [],
+    cautionReasons: [],
+    criticalOverrideApplied: false,
+    decisionBasis: "MARKET_THESIS",
+    evidenceAgreementBand: "HIGH",
+    evidenceAgreementScore: 80,
+    evidenceCoverageFamilyCount: 3,
+    contradictionSeverity: "NONE",
+    owned: true,
+    hasDeployableCapital: true,
+    positionPlPercent: 5,
+    positionWeightPercent: 10,
+    costBasisKnown: true,
+    profileFingerprint: null,
+    observedAt: FIXTURE_TIME,
+    actionChangedAt: FIXTURE_TIME,
+    thesisChangedAt: FIXTURE_TIME,
+    positionContextChangedAt: FIXTURE_TIME,
+    primaryReasonCode: null,
+    ...overrides,
+  };
+}
+
+function fiveSecondTestPresentation(symbol: string, snapshot: DecisionSnapshot, weightPercent: number) {
+  const record = baseRecord({
+    primarySymbol: symbol,
+    thesis: thesisSnapshot({ state: "CONFIRMED", horizon: "SWING" }),
+    personalRelevance: personalRelevance({
+      relevanceClass: "DIRECTLY_AFFECTS_YOU",
+      isHeld: true,
+      portfolioWeightPercent: weightPercent,
+      riskAlignment: "ALIGNED",
+    }),
+  });
+  return buildRadarIntelligencePresentation(record, {
+    ...actionFirstHumanActionContext({ position: { ...OWNED_DETERIORATING_POSITION, portfolioWeightPercent: weightPercent } }),
+    latestSnapshot: snapshot,
+  });
+}
+
+/** AAPL — a genuine critical-override sell (WEAK/RAPIDLY_DETERIORATING) at a real confidenceScore of 0. The five-second test must show "Critical override," never a bare misleading "0%". */
+export const FIVE_SECOND_TEST_AAPL = fiveSecondTestPresentation(
+  "AAPL",
+  fiveSecondTestSnapshot({
+    symbol: "AAPL",
+    action: "CONSIDER_SELLING",
+    humanActionConfidence: "LOW",
+    humanActionConfidenceScore: 0,
+    urgency: "CRITICAL",
+    thesisHealthState: "WEAK",
+    thesisHealthTrend: "RAPIDLY_DETERIORATING",
+    thesisHealthScore: 18,
+    reason: "The thesis has broken down and evidence no longer supports it.",
+    criticalOverrideApplied: true,
+    decisionBasis: "MARKET_THESIS",
+    positionPlPercent: 0.6,
+    positionWeightPercent: 26,
+    primaryReasonCode: "THESIS_INVALIDATING",
+  }),
+  26,
+);
+
+/** TSLA — recovered from a real Sell to Hold; decision basis is market evidence, confidence is real and moderate. */
+export const FIVE_SECOND_TEST_TSLA = fiveSecondTestPresentation(
+  "TSLA",
+  fiveSecondTestSnapshot({
+    symbol: "TSLA",
+    action: "HOLD",
+    humanActionConfidence: "HIGH",
+    humanActionConfidenceScore: 88,
+    urgency: "LOW",
+    thesisHealthState: "STRONG",
+    thesisHealthTrend: "STABLE",
+    thesisHealthScore: 82,
+    reason: "The thesis remains intact and nothing here currently requires a change.",
+    decisionBasis: "MARKET_THESIS",
+    positionPlPercent: 8,
+    positionWeightPercent: 32.8,
+  }),
+  32.8,
+);
+
+/** SPCX — calm, healthy Hold, small position — nothing competes for attention. */
+export const FIVE_SECOND_TEST_SPCX = fiveSecondTestPresentation(
+  "SPCX",
+  fiveSecondTestSnapshot({
+    symbol: "SPCX",
+    action: "HOLD",
+    humanActionConfidence: "HIGH",
+    humanActionConfidenceScore: 98,
+    thesisHealthScore: 90,
+    decisionBasis: "MARKET_THESIS",
+    positionPlPercent: 0.8,
+    positionWeightPercent: 4.1,
+  }),
+  4.1,
+);
 
 export const ACTION_FIRST_PRESENTATIONS = {
   unownedStrong: buildRadarIntelligencePresentation(ACTION_UNOWNED_STRONG_RECORD, actionFirstHumanActionContext({})),
