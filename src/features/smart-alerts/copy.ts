@@ -1,5 +1,5 @@
 import { HUMAN_ACTION_LABEL } from "@/features/human-action-engine/types";
-import type { DecisionTransition } from "@/features/decision-tracking/types";
+import type { DecisionSnapshot, DecisionTransition } from "@/features/decision-tracking/types";
 import type { SmartAlertCategory } from "@/features/smart-alerts/types";
 
 /**
@@ -39,6 +39,19 @@ function plClause(pnlContext: DecisionTransition["pnlContext"]): string | null {
 export function buildSmartAlertSummary(transition: DecisionTransition): string {
   const clause = plClause(transition.pnlContext);
   return clause ? `${transition.explanation} ${clause}` : transition.explanation;
+}
+
+/**
+ * Smart Alerts V3 (11.1) — the "no action change" case. Always leads with
+ * the current Human Action label so the reader never mistakes this for a
+ * new instruction to trade, then names the real, deterministic reason
+ * (thesis trend + score, never a raw internal number alone).
+ */
+export function buildThesisWarningSummary(current: DecisionSnapshot): string {
+  const actionLabel = HUMAN_ACTION_LABEL[current.action];
+  const trendPhrase =
+    current.thesisHealthTrend === "RAPIDLY_DETERIORATING" ? "is deteriorating quickly" : "is weakening";
+  return `No action change — still ${actionLabel.toLowerCase()} — but this position's thesis ${trendPhrase} and is worth watching.`;
 }
 
 /** Phase 27 — the one-line "what changed" header every alert surface renders alongside the summary (never a raw enum — always the plain-language label). */

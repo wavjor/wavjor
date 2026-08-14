@@ -1,6 +1,8 @@
 import "server-only";
-import { buildSmartAlertFromTransition } from "@/features/smart-alerts/builder";
+import { buildSmartAlertFromTransition, buildThesisWarningAlert } from "@/features/smart-alerts/builder";
+import { isThesisWarningWorthy } from "@/features/smart-alerts/policy";
 import { applyAlertDeliveryPolicy, SYMBOL_COOLDOWN_MINUTES } from "@/features/smart-alerts/delivery-policy";
+import { applyAlertPreferenceFilter, type SmartAlertPreferences } from "@/features/smart-alerts/preferences";
 import { getSmartAlertRepository } from "@/features/smart-alerts/persistence";
 import type { SmartAlertRepository } from "@/features/smart-alerts/in-memory-repository";
 import type { SmartAlert, SmartAlertCategory, SmartAlertSeverity } from "@/features/smart-alerts/types";
@@ -53,13 +55,21 @@ export async function runSmartAlerts(params: {
   transitions: DecisionTransition[];
   /** This run's resulting `DecisionSnapshot`s, keyed by symbol — the ownership/weight/confidence context for each transition, read directly rather than re-fetched. */
   snapshotsBySymbol: ReadonlyMap<string, DecisionSnapshot>;
+  /** Smart Alerts V3 (11.1) — the pre-evaluation snapshot per symbol, for detecting a thesis-warning-worthy change with NO Human Action transition (`decision-tracking/service.ts`'s new `previousSnapshots`). Optional/absent → zero behavior change (no thesis-warning alerts generated, exactly today's behavior) — every pre-existing caller/test keeps working unchanged. */
+  previousSnapshotsBySymbol?: ReadonlyMap<string, DecisionSnapshot>;
   decisionReady: boolean;
+  /** Smart Alerts V3 (11.5) — this user's stated alert preferences (`user_settings.alert_preferences`, new keys — see `preferences.ts`). Absent/`null` → every alert passes through exactly as before this phase (opt-out model, never opt-in). */
+  preferences?: SmartAlertPreferences | null;
   /** Injectable for tests; defaults to the Supabase-backed repository. */
   repository?: SmartAlertRepository;
 }): Promise<RunSmartAlertsResult> {
   const warnings: string[] = [];
 
-  if (params.transitions.length === 0) {
+  // Smart Alerts V3 (11.1) — a run with zero material transitions can still
+  // produce thesis-warning alerts (owned, action unchanged, real
+  // deterioration), so the early-return only applies when there's neither.
+  const hasThesisWarningCandidates = (params.previousSnapshotsBySymbol?.size ?? 0) > 0;
+  if (params.transitions.length === 0 && !hasThesisWarningCandidates) {
     return {
       smartAlertEvaluated: 0,
       smartAlertCreated: 0,
@@ -89,7 +99,9 @@ export async function runSmartAlerts(params: {
   }
 
   const candidates: SmartAlert[] = [];
+  const symbolsWithTransition = new Set<string>();
   for (const transition of params.transitions) {
+    symbolsWithTransition.add(transition.symbol);
     const snapshot = params.snapshotsBySymbol.get(transition.symbol);
     if (!snapshot) continue; // defensive — every material transition this run produced has a corresponding new snapshot
     const alert = buildSmartAlertFromTransition({
@@ -103,11 +115,40 @@ export async function runSmartAlerts(params: {
     if (alert) candidates.push(alert);
   }
 
-  const finalAlerts = applyAlertDeliveryPolicy({
+  // Smart Alerts V3 (11.1) — "important but not actionable": owned, action
+  // UNCHANGED, but real thesis deterioration. Only checked for symbols that
+  // did NOT already produce a real transition above (mutually exclusive by
+  // construction — `isThesisWarningWorthy` itself also requires an
+  // unchanged action, so this is a belt-and-suspenders guard against ever
+  // double-alerting the same symbol in one run).
+  if (params.previousSnapshotsBySymbol) {
+    for (const [symbol, current] of params.snapshotsBySymbol) {
+      if (symbolsWithTransition.has(symbol)) continue;
+      const previous = params.previousSnapshotsBySymbol.get(symbol);
+      if (!previous) continue;
+      if (!isThesisWarningWorthy({ owned: current.owned, previous, current })) continue;
+      candidates.push(
+        buildThesisWarningAlert({
+          userId: params.userId,
+          symbol,
+          current,
+          owned: current.owned,
+          now: params.now,
+        }),
+      );
+    }
+  }
+
+  const afterDeliveryPolicy = applyAlertDeliveryPolicy({
     alerts: candidates,
     recentAlertAtBySymbol: cooldownMap,
     now: params.now,
   });
+  // Smart Alerts V3 (11.5) — preferences apply LAST, after cooldown/flood
+  // control: a user's own stated preference is a downgrade on top of
+  // whatever the deterministic policy already decided, never a replacement
+  // for it.
+  const finalAlerts = applyAlertPreferenceFilter(afterDeliveryPolicy, params.preferences);
 
   // Phase 18/41 — this codebase has no dedicated Activity/history surface
   // yet (every existing notification source — price alerts, AI-signal,

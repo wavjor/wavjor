@@ -756,7 +756,7 @@ describe("user pipeline — Position Protection & Decision Tracking V1 integrati
       },
       runDecisionTracking: async (params) => {
         trackingCalledWithSymbolCount = params.records.length;
-        return { evaluatedSymbols: ["AAPL"], snapshots: [], materialTransitions: [], persisted: true, warnings: [] };
+        return { evaluatedSymbols: ["AAPL"], snapshots: [], materialTransitions: [], previousSnapshots: new Map(), persisted: true, warnings: [] };
       },
     });
 
@@ -792,6 +792,7 @@ describe("user pipeline — Smart Alerts V2 integration (Phase 36/37/38)", () =>
         evaluatedSymbols: ["AAPL"],
         snapshots: [],
         materialTransitions: [],
+        previousSnapshots: new Map(),
         persisted: true,
         warnings: [],
       }),
@@ -841,6 +842,7 @@ describe("user pipeline — Smart Alerts V2 integration (Phase 36/37/38)", () =>
         evaluatedSymbols: ["AAPL"],
         snapshots: [],
         materialTransitions: [{ eventId: "u:AAPL:t:2" } as never],
+        previousSnapshots: new Map(),
         persisted: true,
         warnings: [],
       }),
@@ -877,6 +879,7 @@ describe("user pipeline — Smart Alerts V2 integration (Phase 36/37/38)", () =>
         evaluatedSymbols: ["AAPL"],
         snapshots: [],
         materialTransitions: [],
+        previousSnapshots: new Map(),
         persisted: true,
         warnings: [],
       }),

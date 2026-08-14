@@ -133,6 +133,7 @@ export type UserPipelineDependencies = {
     now: string;
     transitions: DecisionTransition[];
     snapshotsBySymbol: ReadonlyMap<string, DecisionSnapshot>;
+    previousSnapshotsBySymbol?: ReadonlyMap<string, DecisionSnapshot>;
     decisionReady: boolean;
   }): Promise<RunSmartAlertsResult>;
 };
@@ -376,6 +377,7 @@ export function createUserPipelineExecutor(deps: UserPipelineDependencies) {
               now: deps.now,
               transitions: trackingResult.materialTransitions,
               snapshotsBySymbol,
+              previousSnapshotsBySymbol: trackingResult.previousSnapshots,
               decisionReady: humanActionContext.decisionProfile?.decisionReady ?? false,
             });
             smartAlertCounts = {

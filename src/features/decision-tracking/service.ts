@@ -44,6 +44,8 @@ export type DecisionTrackingRunResult = {
   evaluatedSymbols: string[];
   snapshots: DecisionSnapshot[];
   materialTransitions: DecisionTransition[];
+  /** Smart Alerts V3 (11.1) — the pre-evaluation snapshot for every symbol this run touched, keyed by symbol. Additive: lets a caller (Smart Alerts) detect a non-transition-worthy but still meaningful change (e.g. thesis deteriorating with no action flip) without a second read of already-loaded state. Absent entries mean this symbol had no prior snapshot (first evaluation). */
+  previousSnapshots: Map<string, DecisionSnapshot>;
   persisted: boolean;
   warnings: string[];
 };
@@ -77,7 +79,7 @@ export async function runDecisionTracking(params: {
   const symbols = Array.from(bySymbol.keys());
 
   if (symbols.length === 0) {
-    return { evaluatedSymbols: [], snapshots: [], materialTransitions: [], persisted: true, warnings };
+    return { evaluatedSymbols: [], snapshots: [], materialTransitions: [], previousSnapshots: new Map(), persisted: true, warnings };
   }
 
   let repository: DecisionTrackingRepository | null = params.repository ?? null;
@@ -153,5 +155,5 @@ export async function runDecisionTracking(params: {
     }
   }
 
-  return { evaluatedSymbols: symbols, snapshots, materialTransitions, persisted, warnings };
+  return { evaluatedSymbols: symbols, snapshots, materialTransitions, previousSnapshots, persisted, warnings };
 }

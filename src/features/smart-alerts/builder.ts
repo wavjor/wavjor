@@ -1,4 +1,4 @@
-import type { DecisionTransition } from "@/features/decision-tracking/types";
+import type { DecisionSnapshot, DecisionTransition } from "@/features/decision-tracking/types";
 import {
   classifyPersonalImpact,
   classifySmartAlertCategory,
@@ -7,7 +7,7 @@ import {
   STRONG_OPPORTUNITY_CONFIDENCE_FLOOR,
 } from "@/features/smart-alerts/policy";
 import { classifySmartAlertEligibility } from "@/features/smart-alerts/eligibility";
-import { buildSmartAlertSummary, buildSmartAlertTitle } from "@/features/smart-alerts/copy";
+import { buildSmartAlertSummary, buildSmartAlertTitle, buildThesisWarningSummary } from "@/features/smart-alerts/copy";
 import type { SmartAlert, SmartAlertReasonCode } from "@/features/smart-alerts/types";
 import type { DecisionEventReasonCode } from "@/features/decision-tracking/types";
 
@@ -90,6 +90,58 @@ export function buildSmartAlertFromTransition(params: {
     personalImpact,
     reasonCodes,
     createdAt: params.now,
+    expiresAt: null,
+    dedupKey: sourceEventId,
+    version: SMART_ALERT_VERSION,
+    ...eligibility,
+  };
+}
+
+/**
+ * Smart Alerts V3 (11.1) — the "important but not actionable" case: owned,
+ * Human Action UNCHANGED, but real thesis deterioration
+ * (`policy.ts`'s `isThesisWarningWorthy`, previously detected but never
+ * wired to a builder — this closes that gap). Deliberately always LOW
+ * severity / ACTIVITY_ONLY (`eligibility.ts`'s own LOW branch) — this is
+ * exactly the "no action change, but this catalyst is worth watching" case,
+ * never conflated with a real Human Action transition. `decisionTransitionId`
+ * is `null` (no real `DecisionTransition` exists for this — the action never
+ * changed), matching that field's own pre-existing doc comment.
+ */
+export function buildThesisWarningAlert(params: {
+  userId: string;
+  symbol: string;
+  current: DecisionSnapshot;
+  owned: boolean;
+  now: string;
+}): SmartAlert {
+  const { userId, symbol, current, owned, now } = params;
+  const category = "THESIS_WARNING" as const;
+  const severity = "LOW" as const;
+  const tone = "CAUTION" as const;
+  const personalImpact = classifyPersonalImpact({ owned, positionWeightPercent: current.positionWeightPercent });
+  const eligibility = classifySmartAlertEligibility({ severity, owned, isStrongOpportunity: false });
+  const sourceEventId = `smart-alert:thesis-warning:${userId}:${symbol}:${current.version}`;
+  const reasonCodes: (DecisionEventReasonCode | SmartAlertReasonCode)[] = ["THESIS_DETERIORATION_NO_ACTION_CHANGE"];
+  if (owned) reasonCodes.push("OWNED_POSITION");
+
+  return {
+    id: sourceEventId,
+    userId,
+    symbol,
+    severity,
+    category,
+    tone,
+    title: buildSmartAlertTitle(symbol, category),
+    summary: buildThesisWarningSummary(current),
+    action: current.action,
+    previousAction: current.action, // unchanged, by construction — this path only fires when the action didn't flip
+    decisionTransitionId: null,
+    sourceEventId,
+    owned,
+    personalImpact,
+    reasonCodes,
+    createdAt: now,
     expiresAt: null,
     dedupKey: sourceEventId,
     version: SMART_ALERT_VERSION,

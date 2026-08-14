@@ -51,6 +51,7 @@ import { runDecisionTracking } from "@/features/decision-tracking/service";
 import { createSupabaseDecisionTrackingRepository } from "@/features/decision-tracking/repository";
 import { runSmartAlerts } from "@/features/smart-alerts/service";
 import { createSupabaseSmartAlertRepository } from "@/features/smart-alerts/repository";
+import { loadSmartAlertPreferencesForUser } from "@/features/smart-alerts/persistence";
 import { evaluateProtectionFreshness } from "@/features/background-orchestration/protection-freshness";
 import type { OrchestrationJob } from "@/features/background-orchestration/types";
 import type { ProtectionFreshnessExecutorResult } from "@/features/background-orchestration/runner";
@@ -186,7 +187,10 @@ export async function getBackgroundUserPipeline(
     runDecisionTracking: (params) => runDecisionTracking({ ...params, repository: decisionTrackingRepository }),
     // Smart Alerts V2 — same sessionless, service-role-only wiring as
     // decision tracking above.
-    runSmartAlerts: (params) => runSmartAlerts({ ...params, repository: smartAlertRepository }),
+    runSmartAlerts: async (params) => {
+      const preferences = await loadSmartAlertPreferencesForUser(params.userId);
+      return runSmartAlerts({ ...params, preferences, repository: smartAlertRepository });
+    },
   });
 
   return async (params) => {
