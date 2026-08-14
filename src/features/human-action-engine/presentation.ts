@@ -1,5 +1,7 @@
 import { HUMAN_ACTION_LABEL } from "@/features/human-action-engine/types";
 import type { HumanAction, HumanActionConfidenceBand, HumanActionDecision, HumanActionUrgency } from "@/features/human-action-engine/types";
+import { DECISION_BASIS_LABEL } from "@/features/human-action-engine/decision-basis";
+import type { DecisionBasis } from "@/features/human-action-engine/decision-basis";
 
 /**
  * Action-First UX V1 Phase 2 — the ONE deterministic presentation truth for
@@ -62,6 +64,9 @@ export type HumanActionPresentation = {
   ownershipContext: "owned" | "unowned";
   /** True when a critical-contradiction/invalidation override produced this decision (Phase 24/32) — a UI may use this to justify a strong action appearing without the usual buildup. */
   isCriticalOverride: boolean;
+  /** Production Semantic + Risk-Fit Cleanup V1 Phase 2 — is this action mainly about market evidence, personal risk fit, this position, concentration, or capital? Answers "why" at a glance, before reading any evidence detail. */
+  decisionBasis: DecisionBasis;
+  decisionBasisLabel: string;
 };
 
 export function buildHumanActionPresentation(decision: HumanActionDecision): HumanActionPresentation {
@@ -80,6 +85,8 @@ export function buildHumanActionPresentation(decision: HumanActionDecision): Hum
     urgencyLabel: URGENCY_LABEL[decision.urgency],
     ownershipContext: decision.positionContext ? "owned" : "unowned",
     isCriticalOverride: decision.criticalOverrideApplied,
+    decisionBasis: decision.decisionBasis,
+    decisionBasisLabel: DECISION_BASIS_LABEL[decision.decisionBasis],
   };
 }
 

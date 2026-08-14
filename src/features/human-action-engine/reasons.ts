@@ -58,7 +58,19 @@ export function buildCautionReasons(
     });
   }
   if (personal.personalRelevance?.riskAlignment === "UNKNOWN") {
-    cautions.push({ category: "RISK_MISMATCH", text: "Your risk fit for this asset isn't fully known yet." });
+    // Production Semantic + Risk-Fit Cleanup V1 — precise copy reflecting
+    // the ACTUAL missing input, never a blanket line that reads as "your
+    // profile is incomplete" (`reasonCodes` already distinguishes exactly
+    // why this is unknown — `personal-relevance/classifier.ts`'s own
+    // vocabulary, read here rather than re-derived). Most real "unknown"
+    // cases are asset-side (a symbol Wavjor hasn't classified a risk
+    // category for yet), never the user's own — a completed profile does
+    // not make this caution disappear if the asset side is what's missing.
+    const reasonCodes = personal.personalRelevance.reasonCodes;
+    const text = reasonCodes.includes("risk:tier-unknown")
+      ? "Wavjor hasn't classified this asset's risk category yet, so it can't be compared against your risk profile."
+      : "There isn't enough asset detail yet to assess how this fits your risk profile.";
+    cautions.push({ category: "RISK_MISMATCH", text });
   }
   if (thesis.health.contradiction.severity === "MINOR" || thesis.health.contradiction.severity === "MODERATE") {
     cautions.push({

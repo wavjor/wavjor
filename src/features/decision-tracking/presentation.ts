@@ -6,6 +6,7 @@ import {
 } from "@/features/human-action-engine/presentation";
 import { HUMAN_ACTION_LABEL } from "@/features/human-action-engine/types";
 import { buildWhatWouldChangeDecision } from "@/features/human-action-engine/reasons";
+import { DECISION_BASIS_LABEL } from "@/features/human-action-engine/decision-basis";
 import type { DecisionSnapshot, DecisionTransition, DecisionTransitionPresentation } from "@/features/decision-tracking/types";
 
 /**
@@ -61,6 +62,8 @@ export function buildHumanActionPresentationFromSnapshot(snapshot: DecisionSnaps
     urgencyLabel: URGENCY_LABEL[snapshot.urgency],
     ownershipContext: snapshot.owned ? "owned" : "unowned",
     isCriticalOverride: snapshot.criticalOverrideApplied,
+    decisionBasis: snapshot.decisionBasis,
+    decisionBasisLabel: DECISION_BASIS_LABEL[snapshot.decisionBasis],
   };
 }
 

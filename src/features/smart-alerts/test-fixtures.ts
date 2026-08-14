@@ -48,6 +48,7 @@ export function buildSnapshotFixture(overrides: Partial<DecisionSnapshot> = {}):
     supportingReasons: [],
     cautionReasons: [],
     criticalOverrideApplied: false,
+    decisionBasis: "MARKET_THESIS",
     evidenceAgreementBand: "MIXED",
     evidenceAgreementScore: 55,
     evidenceCoverageFamilyCount: 3,

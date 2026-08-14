@@ -5,6 +5,7 @@ import type { PersonalRelevanceAssessment } from "@/features/personal-relevance/
 import type { ThesisState } from "@/features/thesis-lifecycle/types";
 import type { ContradictionSeverityLevel, ThesisHealth } from "@/features/evidence-engine/health-types";
 import type { DeployableCapitalContext } from "@/features/deployable-capital/types";
+import type { DecisionBasis } from "@/features/human-action-engine/decision-basis";
 
 /**
  * Decision Guidance V2 — Human Action Engine. SHADOW MODE (Phase 47): a
@@ -176,6 +177,8 @@ export type HumanActionDecision = {
   reason: string;
   supportingReasons: ActionReason[];
   cautionReasons: ActionReason[];
+  /** Production Semantic + Risk-Fit Cleanup V1 Phase 2 — deterministic provenance: is this action mainly about market evidence, personal risk fit, this position, concentration, capital, or a mix? Derived purely from `reason`/`supportingReasons`' own categories (`decision-basis.ts`) — never a new policy input. */
+  decisionBasis: DecisionBasis;
   /** What Wavjor is watching for next, plain language (Phase 29). */
   watchNext: string[];
   /** What would change this decision, plain language (Phase 29). */

@@ -9,6 +9,7 @@ import {
   buildWhatWouldChangeDecision,
   primaryReasonText,
 } from "@/features/human-action-engine/reasons";
+import { classifyDecisionBasis } from "@/features/human-action-engine/decision-basis";
 import { HUMAN_ACTION_LABEL } from "@/features/human-action-engine/types";
 import type { ActionReason, HumanAction, HumanActionDecision, HumanActionInput } from "@/features/human-action-engine/types";
 
@@ -105,6 +106,7 @@ export function buildHumanActionDecision(input: HumanActionInput): HumanActionDe
   const cautionReasons = buildCautionReasons(finalAction, input.thesisContext, input.personalContext, input.position);
   const supportingReasons = reasons.slice(1);
   const reason = primaryReasonText(finalAction, reasons);
+  const decisionBasis = classifyDecisionBasis(reasons);
 
   return {
     assetSymbol: input.assetSymbol,
@@ -116,6 +118,7 @@ export function buildHumanActionDecision(input: HumanActionInput): HumanActionDe
     reason,
     supportingReasons,
     cautionReasons,
+    decisionBasis,
     watchNext: buildWatchNext(finalAction),
     whatWouldChangeDecision: buildWhatWouldChangeDecision(finalAction),
     positionContext: input.position,

@@ -3,6 +3,7 @@ import type {
   HumanActionConfidenceBand,
   HumanActionUrgency,
 } from "@/features/human-action-engine/types";
+import type { DecisionBasis } from "@/features/human-action-engine/decision-basis";
 import type {
   AgreementBand,
   ContradictionSeverityLevel,
@@ -136,6 +137,8 @@ export type DecisionSnapshot = {
   cautionReasons: string[];
   /** Mirrors `HumanActionDecision.criticalOverrideApplied` verbatim — lets a confidence-presentation layer distinguish a legitimate, decisive critical-override low score from a genuinely-unavailable one (never render a bare misleading "0%"). */
   criticalOverrideApplied: boolean;
+  /** Production Semantic + Risk-Fit Cleanup V1 Phase 2 — mirrors `HumanActionDecision.decisionBasis` verbatim, so the canonical snapshot-sourced presentation can show "why" (market/personal/position/concentration/capital) without recomputing. */
+  decisionBasis: DecisionBasis;
 
   evidenceAgreementBand: AgreementBand;
   /** Raw 0-100 — needed to reconstruct a real `ThesisHealthSnapshot.agreementScore` for change-reason text; the band alone can't. */

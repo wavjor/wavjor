@@ -151,7 +151,18 @@ export function resolveUnownedAction(
       { category: "HIGH_AGREEMENT", text: `Evidence agreement is ${health.agreement.band.toLowerCase().replace("_", " ")}.` },
     ];
     if (riskAlignment === "UNKNOWN") {
-      reasons.push({ category: "RISK_MISMATCH", text: "Your risk alignment for this asset isn't fully known yet." });
+      // Production Semantic + Risk-Fit Cleanup V1 — copy-only fix (no gate/
+      // threshold logic touched): precise text reflecting the actual
+      // missing input, never a blanket line that reads as the user's own
+      // profile being incomplete (see `human-action-engine/reasons.ts`'s
+      // matching caution copy for the full rationale).
+      const assetSideMissing = personal.personalRelevance?.reasonCodes.includes("risk:tier-unknown") ?? false;
+      reasons.push({
+        category: "RISK_MISMATCH",
+        text: assetSideMissing
+          ? "Wavjor hasn't classified this asset's risk category yet, so it can't be compared against your risk profile."
+          : "There isn't enough asset detail yet to assess how this fits your risk profile.",
+      });
     }
     return outcome("CONSIDER_BUYING", reasons);
   }
