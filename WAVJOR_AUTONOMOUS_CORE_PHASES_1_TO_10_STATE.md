@@ -3,7 +3,7 @@
 _Last updated: 2026-08-14T20:50Z_
 
 ## CURRENT_PHASE
-Phase 5 complete. Starting Phase 6 (Activity + Decision History).
+Phase 6 complete. Starting Phase 7 (Position Sizing V1).
 
 ## STATUS SUMMARY
 
@@ -11,8 +11,9 @@ Phase 5 complete. Starting Phase 6 (Activity + Decision History).
 |---|---|---|
 | 1 — Risk-fit cleanup | **DEPLOYED + LIVE-VERIFIED** | 891fc14 |
 | 2 — Opportunities V2 | **DEPLOYED** | c8186d4 |
-| 5 — Full Portfolio Protection | **DEPLOYED** (pending push — see below) | (local, about to push) |
-| 6–10 | Not started | — |
+| 5 — Full Portfolio Protection | **DEPLOYED** | 77c74e8 |
+| 6 — Activity + Decision History | **DEPLOYED** (pending push — see below) | (local, about to push) |
+| 7–10 | Not started | — |
 
 ## PHASE 1 — Risk-fit cleanup
 
@@ -42,9 +43,19 @@ Report: `FULL_PORTFOLIO_PROTECTION_V1_REPORT.md`. Summary:
 - Tests: +17 (protection-freshness pure fn, stage-plan gating, runner integration incl. "never wastes a read when already warranted" and "missing executor = zero behavior change").
 - Gates: typecheck/lint(0 new errors)/test(3278/3278)/build all passed.
 
+## PHASE 6 — Activity + Decision History (about to commit/push)
+
+Report: `ACTIVITY_DECISION_HISTORY_V1_REPORT.md`. Summary:
+- New `src/features/activity/` — canonical `ActivityEvent` contract + taxonomy composed from TWO existing immutable sources: `decision_events` (ACTION_CHANGED, material-only by construction) and `radar_history` (THESIS_STRENGTHENED/WEAKENED/RECOVERED, SETUP_CONFIRMED/RESOLVED, IMPORTANT_EVIDENCE_CHANGE — the low-severity "action unchanged" cases decision_events structurally can't capture).
+- `getRecentActivityForUser` (bulk, decision_events only, no N+1) + `getSymbolActivityDetail` (adds radar_history for one symbol, bounded) + `withCurrentActionNow` (threads canonical DecisionSnapshot action, never re-derived from history).
+- Confirmed While You Were Away already reads the same canonical decision_events source — no competing model created, no rewire needed.
+- Two thin server actions wiring real session-derived RLS-scoped reads.
+- Tests: +27. Gates: typecheck/lint(0 new errors)/test(3295/3295)/build all passed.
+- Open gap: PORTFOLIO_RISK_CHANGE/RISK_FIT_CHANGE/POSITION_PROTECTION_EVENT categories have no persisted event source yet — documented, not fabricated.
+
 ## NEXT_TASK
-1. Push Phase 5 commit, verify `LOCAL_HEAD == ORIGIN_HEAD`.
-2. Begin Phase 6 — Activity + Decision History: audit existing history sources (DecisionSnapshots/Transitions/decision_events/Smart Alerts/notifications/While You Were Away), build canonical activity contract + taxonomy, query services, tests, deploy.
+1. Push Phase 6 commit, verify `LOCAL_HEAD == ORIGIN_HEAD`.
+2. Begin Phase 7 — Position Sizing V1: audit available inputs, sizing eligibility, qualitative band output (no false precision), capital/concentration/volatility/risk-fit awareness, tests, deploy.
 
 ## PRODUCT_DECISIONS_REQUIRED (carried across phases)
 - Phase 2: what should `MARKET_WIDE` actually mean/contain, given Discovery Bridge structurally can't feed it. Three options documented in the Phase 2 report; none chosen.
