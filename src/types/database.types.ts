@@ -124,6 +124,21 @@ export type OrchestrationJobStatusRow =
   "PENDING" | "RUNNING" | "SUCCEEDED" | "FAILED" | "SKIPPED" | "DEFERRED";
 export type OrchestrationRunStatusRow = "SUCCEEDED" | "FAILED" | "SKIPPED";
 
+// Position Protection & Decision Tracking (V1) — see
+// `20260814040000_decision_tracking_persistence.sql`. Every enum here
+// mirrors a union type in `src/features/human-action-engine/types.ts` /
+// `src/features/decision-tracking/types.ts` 1:1.
+export type HumanActionRow =
+  | "CONSIDER_BUYING"
+  | "WAIT"
+  | "HOLD"
+  | "CONSIDER_ADDING"
+  | "CONSIDER_REDUCING"
+  | "CONSIDER_SELLING"
+  | "STAY_AWAY"
+  | "NO_ACTION_NEEDED";
+export type DecisionEventSeverityRow = "LOW" | "MEDIUM" | "HIGH" | "CRITICAL";
+
 export type Database = {
   public: {
     Tables: {
@@ -1225,6 +1240,88 @@ export type Database = {
           captured_at?: string;
           payload?: unknown;
           updated_at?: string;
+        };
+        Relationships: [];
+      };
+      // Hand-added ahead of codegen — Position Protection & Decision
+      // Tracking V1. See
+      // supabase/migrations/20260814040000_decision_tracking_persistence.sql.
+      // NOT applied to the shared/linked Supabase project (see that
+      // migration's own header comment) — every repository.ts method fails
+      // at query time until it is, and service.ts's own try/catch degrades
+      // decision tracking to non-persisted (never a thrown error).
+      decision_snapshots: {
+        Row: {
+          user_id: string;
+          symbol: string;
+          version: number;
+          action: HumanActionRow;
+          owned: boolean;
+          thesis_health_state: string;
+          observed_at: string;
+          payload: unknown;
+          created_at: string;
+          updated_at: string;
+        };
+        Insert: {
+          user_id: string;
+          symbol: string;
+          version: number;
+          action: HumanActionRow;
+          owned: boolean;
+          thesis_health_state: string;
+          observed_at: string;
+          payload: unknown;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Update: {
+          user_id?: string;
+          symbol?: string;
+          version?: number;
+          action?: HumanActionRow;
+          owned?: boolean;
+          thesis_health_state?: string;
+          observed_at?: string;
+          payload?: unknown;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Relationships: [];
+      };
+      decision_events: {
+        Row: {
+          user_id: string;
+          event_id: string;
+          symbol: string;
+          occurred_at: string;
+          from_action: HumanActionRow | null;
+          to_action: HumanActionRow;
+          severity: DecisionEventSeverityRow;
+          payload: unknown;
+          created_at: string;
+        };
+        Insert: {
+          user_id: string;
+          event_id: string;
+          symbol: string;
+          occurred_at: string;
+          from_action?: HumanActionRow | null;
+          to_action: HumanActionRow;
+          severity: DecisionEventSeverityRow;
+          payload: unknown;
+          created_at?: string;
+        };
+        Update: {
+          user_id?: string;
+          event_id?: string;
+          symbol?: string;
+          occurred_at?: string;
+          from_action?: HumanActionRow | null;
+          to_action?: HumanActionRow;
+          severity?: DecisionEventSeverityRow;
+          payload?: unknown;
+          created_at?: string;
         };
         Relationships: [];
       };
