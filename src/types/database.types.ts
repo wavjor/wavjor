@@ -22,6 +22,20 @@ export type InvestmentInterest = "stocks" | "etfs" | "crypto" | "forex" | "commo
 // Market Intelligence V2 Phase 5 — see supabase/migrations/20260813000000_personal_relevance_profile.sql
 export type RiskProfileDb = "CONSERVATIVE" | "BALANCED" | "AGGRESSIVE";
 export type InvestmentHorizonDb = "SHORT_TERM" | "SWING" | "MEDIUM_TERM" | "LONG_TERM";
+// Personal Investment Profile V2 — see supabase/migrations/20260814030000_personal_investment_profile_v2.sql
+export type InvestmentGoalDb =
+  "CAPITAL_GROWTH" | "CAPITAL_PRESERVATION" | "INCOME" | "AGGRESSIVE_GROWTH" | "BALANCED";
+export type BehavioralRiskReactionDb = "REDUCE_QUICKLY" | "WAIT" | "ADD_ON_WEAKNESS";
+export type PortfolioDeclineToleranceDb = "UNDER_5" | "5_TO_10" | "10_TO_20" | "20_TO_30" | "OVER_30";
+export type ActivityStyleDb = "LOW_ACTIVITY" | "BALANCED_ACTIVITY" | "ACTIVE";
+export type ExperienceLevelDb = "BEGINNER" | "INTERMEDIATE" | "EXPERIENCED";
+export type CapitalRangeDb =
+  "UNDER_1K" | "1K_5K" | "5K_10K" | "10K_25K" | "25K_50K" | "50K_100K" | "OVER_100K";
+export type ContributionRangeDb = "NONE" | "SMALL" | "MEDIUM" | "LARGE";
+export type PositionLossToleranceDb = "TOL_3" | "TOL_5" | "TOL_10" | "TOL_15" | "TOL_20_PLUS";
+export type ProfitProtectionPreferenceDb = "PROTECT_EARLY" | "BALANCED" | "LET_WINNERS_RUN";
+export type ConcentrationComfortDb = "SMALL_POSITIONS" | "MODERATE" | "CONCENTRATED";
+export type LiquidityNeedDb = "SOON" | "POSSIBLY" | "LONGER_TERM";
 export type AiChatCreditTransactionType = "grant" | "consume" | "adjustment" | "refund";
 export type AiChatMessageRole = "user" | "assistant" | "system";
 /** Shape of `ai_chat_messages.metadata` (jsonb) — see the Phase 5 migration `20260804000000_ai_chat_message_metadata.sql`. */
@@ -250,6 +264,8 @@ export type Database = {
           purchase_price: number;
           current_price: number;
           currency: "USD" | "TRY";
+          // Hand-added ahead of codegen — Personal Investment Profile V2.
+          cost_basis_estimated: boolean;
           created_at: string;
           updated_at: string;
         };
@@ -263,6 +279,7 @@ export type Database = {
           purchase_price: number;
           current_price?: number;
           currency?: "USD" | "TRY";
+          cost_basis_estimated?: boolean;
           created_at?: string;
           updated_at?: string;
         };
@@ -276,6 +293,7 @@ export type Database = {
           purchase_price?: number;
           current_price?: number;
           currency?: "USD" | "TRY";
+          cost_basis_estimated?: boolean;
           created_at?: string;
           updated_at?: string;
         };
@@ -296,6 +314,23 @@ export type Database = {
           // Hand-added ahead of codegen — Market Intelligence V2 Phase 5.
           risk_profile: RiskProfileDb;
           investment_horizon: InvestmentHorizonDb;
+          // Hand-added ahead of codegen — Personal Investment Profile V2.
+          investment_goal: InvestmentGoalDb | null;
+          investment_goal_secondary: InvestmentGoalDb | null;
+          stated_risk_label: RiskProfileDb | null;
+          behavioral_risk_reaction: BehavioralRiskReactionDb | null;
+          portfolio_decline_tolerance: PortfolioDeclineToleranceDb | null;
+          activity_style: ActivityStyleDb | null;
+          experience_level: ExperienceLevelDb | null;
+          investable_capital_range: CapitalRangeDb | null;
+          monthly_contribution_range: ContributionRangeDb | null;
+          position_loss_tolerance: PositionLossToleranceDb | null;
+          profit_protection_preference: ProfitProtectionPreferenceDb | null;
+          concentration_comfort: ConcentrationComfortDb | null;
+          liquidity_need: LiquidityNeedDb | null;
+          excluded_asset_classes: InvestmentInterest[];
+          investment_profile_completed_at: string | null;
+          investment_profile_version: number;
           created_at: string;
           updated_at: string;
         };
@@ -311,6 +346,22 @@ export type Database = {
           background_intelligence_last_seen_at?: string | null;
           risk_profile?: RiskProfileDb;
           investment_horizon?: InvestmentHorizonDb;
+          investment_goal?: InvestmentGoalDb | null;
+          investment_goal_secondary?: InvestmentGoalDb | null;
+          stated_risk_label?: RiskProfileDb | null;
+          behavioral_risk_reaction?: BehavioralRiskReactionDb | null;
+          portfolio_decline_tolerance?: PortfolioDeclineToleranceDb | null;
+          activity_style?: ActivityStyleDb | null;
+          experience_level?: ExperienceLevelDb | null;
+          investable_capital_range?: CapitalRangeDb | null;
+          monthly_contribution_range?: ContributionRangeDb | null;
+          position_loss_tolerance?: PositionLossToleranceDb | null;
+          profit_protection_preference?: ProfitProtectionPreferenceDb | null;
+          concentration_comfort?: ConcentrationComfortDb | null;
+          liquidity_need?: LiquidityNeedDb | null;
+          excluded_asset_classes?: InvestmentInterest[];
+          investment_profile_completed_at?: string | null;
+          investment_profile_version?: number;
           created_at?: string;
           updated_at?: string;
         };
@@ -326,6 +377,22 @@ export type Database = {
           background_intelligence_last_seen_at?: string | null;
           risk_profile?: RiskProfileDb;
           investment_horizon?: InvestmentHorizonDb;
+          investment_goal?: InvestmentGoalDb | null;
+          investment_goal_secondary?: InvestmentGoalDb | null;
+          stated_risk_label?: RiskProfileDb | null;
+          behavioral_risk_reaction?: BehavioralRiskReactionDb | null;
+          portfolio_decline_tolerance?: PortfolioDeclineToleranceDb | null;
+          activity_style?: ActivityStyleDb | null;
+          experience_level?: ExperienceLevelDb | null;
+          investable_capital_range?: CapitalRangeDb | null;
+          monthly_contribution_range?: ContributionRangeDb | null;
+          position_loss_tolerance?: PositionLossToleranceDb | null;
+          profit_protection_preference?: ProfitProtectionPreferenceDb | null;
+          concentration_comfort?: ConcentrationComfortDb | null;
+          liquidity_need?: LiquidityNeedDb | null;
+          excluded_asset_classes?: InvestmentInterest[];
+          investment_profile_completed_at?: string | null;
+          investment_profile_version?: number;
           created_at?: string;
           updated_at?: string;
         };
