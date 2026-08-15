@@ -86,6 +86,31 @@ describe("buildHumanActionPresentationFromSnapshot — Production Decision Consi
     const presentation = buildHumanActionPresentationFromSnapshot(snapshot);
     expect(presentation.ownershipContext).toBe("unowned");
   });
+
+  it("Opportunities staleness audit Part C — a stabilityHeld snapshot surfaces a separate stability status, reason stays substantive", () => {
+    const snapshot = buildDecisionSnapshotFixture({
+      action: "CONSIDER_SELLING",
+      reason: "The thesis has broken down.",
+      stabilityHeld: true,
+    });
+    const presentation = buildHumanActionPresentationFromSnapshot(snapshot);
+    expect(presentation.reason).toBe("The thesis has broken down.");
+    expect(presentation.stabilityHeld).toBe(true);
+    expect(presentation.stabilityStatusLabel).toBe("No meaningful change since the last evaluation.");
+  });
+
+  it("a non-held snapshot has stabilityHeld false and no stability status line", () => {
+    const snapshot = buildDecisionSnapshotFixture({ action: "HOLD", stabilityHeld: false });
+    const presentation = buildHumanActionPresentationFromSnapshot(snapshot);
+    expect(presentation.stabilityHeld).toBe(false);
+    expect(presentation.stabilityStatusLabel).toBeNull();
+  });
+
+  it("a legacy snapshot with an empty persisted reason (pre-schema row, normalized by snapshot-normalize.ts) renders an honest 'unavailable' admission, never a blank or contradictory line", () => {
+    const snapshot = buildDecisionSnapshotFixture({ action: "CONSIDER_REDUCING", reason: "" });
+    const presentation = buildHumanActionPresentationFromSnapshot(snapshot);
+    expect(presentation.reason).toBe("Reason unavailable from this older evaluation.");
+  });
 });
 
 describe("isSnapshotFreshForRecord — Production Decision Consistency Fix Phase 5", () => {

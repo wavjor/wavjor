@@ -1588,12 +1588,17 @@ const CROSS_SURFACE_ONDS_SNAPSHOT: DecisionSnapshot = {
   thesisHealthState: "WEAK",
   thesisHealthTrend: "STABLE",
   thesisHealthScore: 42,
-  reason: "Nothing has changed meaningfully since the last check, so this stays the same for now.",
+  // Opportunities staleness audit Part C — demonstrates the FIXED behavior:
+  // a stability hold (`stabilityHeld: true` below) keeps a substantive
+  // primary reason; "nothing changed" is now a separate stability line
+  // (`HumanActionPresentation.stabilityStatusLabel`), never the reason text.
+  reason: "The thesis has broken down.",
   watchNext: ["Whether thesis health stabilizes or keeps deteriorating"],
   supportingReasons: [],
   cautionReasons: [],
   criticalOverrideApplied: false,
   decisionBasis: "POSITION_RISK",
+  stabilityHeld: true,
   evidenceAgreementBand: "MIXED",
   evidenceAgreementScore: 55,
   evidenceCoverageFamilyCount: 3,
@@ -1663,6 +1668,7 @@ function fiveSecondTestSnapshot(overrides: Partial<DecisionSnapshot>): DecisionS
     cautionReasons: [],
     criticalOverrideApplied: false,
     decisionBasis: "MARKET_THESIS",
+    stabilityHeld: false,
     evidenceAgreementBand: "HIGH",
     evidenceAgreementScore: 80,
     evidenceCoverageFamilyCount: 3,

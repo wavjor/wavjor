@@ -28,6 +28,10 @@ import {
 } from "@/features/decision-tracking/presentation";
 import type { DecisionSnapshot, DecisionTransitionPresentation } from "@/features/decision-tracking/types";
 import type { ThesisHealthComparisonInput } from "@/features/evidence-engine/health-types";
+import {
+  classifyHumanActionFreshness,
+  type HumanActionFreshness,
+} from "@/features/human-action-engine/action-freshness";
 
 /**
  * Radar Intelligence Presentation V2 — the ONE authoritative translation
@@ -678,6 +682,18 @@ export type RadarIntelligencePresentation = {
    * by `record.primarySymbol` only — never derived here.
    */
   recentTransition: DecisionTransitionPresentation | null;
+
+  /**
+   * Opportunities staleness audit Part B/D — when `humanAction` was last
+   * actually evaluated (the canonical snapshot's `observedAt` for the
+   * `"SNAPSHOT"` path, `record.lastObservedAt` for `"FALLBACK_COMPUTED"`),
+   * and how stale that makes it RIGHT NOW (`now` from the same
+   * `humanActionContext` used to build `humanAction` itself — never a
+   * second wall-clock read). `null` under the exact same conditions as
+   * `humanAction` (no context supplied, or the computation failed).
+   */
+  lastEvaluatedAt: string | null;
+  actionFreshness: HumanActionFreshness | null;
 };
 
 /** Optional context enabling `humanAction`/`thesisHealth` — omit for the pre-existing, technical-guidance-only behavior. */
@@ -819,6 +835,27 @@ export function buildRadarIntelligencePresentation(
       ? recentTransitionRaw
       : null;
 
+  // Opportunities staleness audit Part B/D — the SNAPSHOT path's real
+  // evaluation time is the snapshot's own `observedAt` (never `record.
+  // lastObservedAt`, which tracks Radar's evidence, not Decision
+  // Tracking's own last run); the FALLBACK_COMPUTED path has no snapshot
+  // to read, so it honestly falls back to the record's own observation
+  // time (the freshest fact available for that path).
+  const lastEvaluatedAt =
+    humanActionSource === "SNAPSHOT"
+      ? (humanActionContext?.latestSnapshot?.observedAt ?? null)
+      : humanActionSource === "FALLBACK_COMPUTED"
+        ? record.lastObservedAt
+        : null;
+  const actionFreshness =
+    humanAction && lastEvaluatedAt && humanActionContext
+      ? classifyHumanActionFreshness({
+          observedAt: lastEvaluatedAt,
+          now: humanActionContext.now,
+          symbol: record.primarySymbol,
+        })
+      : null;
+
   return {
     id: record.radarSituationId,
     symbol: record.primarySymbol,
@@ -869,5 +906,7 @@ export function buildRadarIntelligencePresentation(
     humanActionSource,
     thesisHealth,
     recentTransition,
+    lastEvaluatedAt,
+    actionFreshness,
   };
 }

@@ -139,6 +139,17 @@ export type DecisionSnapshot = {
   criticalOverrideApplied: boolean;
   /** Production Semantic + Risk-Fit Cleanup V1 Phase 2 — mirrors `HumanActionDecision.decisionBasis` verbatim, so the canonical snapshot-sourced presentation can show "why" (market/personal/position/concentration/capital) without recomputing. */
   decisionBasis: DecisionBasis;
+  /**
+   * Opportunities staleness audit Part C — mirrors `HumanActionDecision.stabilityHeld`
+   * verbatim, so the canonical snapshot-sourced presentation (the path every
+   * real production card takes) can render a truthful, SEPARATE "no change
+   * since last check" status instead of that fact silently overwriting
+   * `reason` (the historical bug: `reason` became "Nothing has changed..."
+   * whenever this was true, discarding why the action existed at all).
+   * Legacy rows predating this field normalize to `false` — never claims a
+   * hold that wasn't recorded.
+   */
+  stabilityHeld: boolean;
 
   evidenceAgreementBand: AgreementBand;
   /** Raw 0-100 — needed to reconstruct a real `ThesisHealthSnapshot.agreementScore` for change-reason text; the band alone can't. */

@@ -40,5 +40,9 @@ export function normalizeDecisionSnapshotPayload(raw: unknown): DecisionSnapshot
     criticalOverrideApplied: payload.criticalOverrideApplied ?? false,
     decisionBasis: payload.decisionBasis ?? "MIXED",
     hasDeployableCapital: payload.hasDeployableCapital ?? null,
+    // Opportunities staleness audit Part C — a legacy row predating this
+    // field never recorded whether it was a stability hold; `false` is the
+    // honest default (never claims a hold that wasn't actually observed).
+    stabilityHeld: payload.stabilityHeld ?? false,
   } as DecisionSnapshot;
 }

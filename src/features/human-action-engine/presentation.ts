@@ -18,6 +18,24 @@ import type { DecisionBasis } from "@/features/human-action-engine/decision-basi
 
 export type HumanActionTone = "positive" | "neutral" | "caution" | "negative";
 
+/**
+ * Production Semantic Fix (Opportunities staleness audit, Part C) — the
+ * ONE place "did the action itself just change" text is generated, kept
+ * structurally separate from `reason` ("why does this action exist"). Never
+ * concatenated into `reason` — a UI renders this as its own secondary line
+ * only when `stabilityHeld` is true.
+ */
+export const STABILITY_UNCHANGED_LABEL = "No meaningful change since the last evaluation.";
+
+/**
+ * Production Semantic Fix (Opportunities staleness audit, Part C) — the
+ * honest copy for a legacy `DecisionSnapshot` row whose `reason` was never
+ * persisted (pre-"Production Decision Consistency Fix" schema, normalized
+ * to `""` by `decision-tracking/snapshot-normalize.ts`). Never contradictory
+ * filler, never a fabricated cause — an explicit admission of missing data.
+ */
+export const REASON_UNAVAILABLE_TEXT = "Reason unavailable from this older evaluation.";
+
 /** Exported (Dashboard Intelligence Consolidation V2) so the Dashboard "Today" composer can derive tone directly from a persisted `DecisionSnapshot.action` without recomputing a full `HumanActionDecision` — same single source of truth, never a second copy of this table. */
 export const TONE_BY_ACTION: Record<HumanAction, HumanActionTone> = {
   CONSIDER_BUYING: "positive",
@@ -67,6 +85,17 @@ export type HumanActionPresentation = {
   /** Production Semantic + Risk-Fit Cleanup V1 Phase 2 — is this action mainly about market evidence, personal risk fit, this position, concentration, or capital? Answers "why" at a glance, before reading any evidence detail. */
   decisionBasis: DecisionBasis;
   decisionBasisLabel: string;
+  /**
+   * Opportunities staleness audit Part C — true when this evaluation held
+   * the action steady via `stability.ts`'s hysteresis rather than a fresh
+   * policy read. A DIFFERENT concept than "is this data old" (see
+   * `RadarIntelligencePresentation.actionFreshness`): a same-tick,
+   * just-evaluated card can still be `stabilityHeld: true` (evidence
+   * checked seconds ago, found unchanged).
+   */
+  stabilityHeld: boolean;
+  /** `STABILITY_UNCHANGED_LABEL` when `stabilityHeld`, else `null` — the ONLY place "nothing changed" text belongs; never folded into `reason`. */
+  stabilityStatusLabel: string | null;
 };
 
 export function buildHumanActionPresentation(decision: HumanActionDecision): HumanActionPresentation {
@@ -87,6 +116,8 @@ export function buildHumanActionPresentation(decision: HumanActionDecision): Hum
     isCriticalOverride: decision.criticalOverrideApplied,
     decisionBasis: decision.decisionBasis,
     decisionBasisLabel: DECISION_BASIS_LABEL[decision.decisionBasis],
+    stabilityHeld: decision.stabilityHeld,
+    stabilityStatusLabel: decision.stabilityHeld ? STABILITY_UNCHANGED_LABEL : null,
   };
 }
 

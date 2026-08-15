@@ -387,6 +387,8 @@ describe("buildMonitoringRows", () => {
           humanActionSource: null,
           thesisHealth: null,
           recentTransition: null,
+          lastEvaluatedAt: null,
+          actionFreshness: null,
         },
       },
     });

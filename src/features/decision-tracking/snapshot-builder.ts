@@ -72,6 +72,7 @@ export function buildDecisionSnapshot(params: {
     cautionReasons: decision.cautionReasons.map((r) => r.text),
     criticalOverrideApplied: decision.criticalOverrideApplied,
     decisionBasis: decision.decisionBasis,
+    stabilityHeld: decision.stabilityHeld,
     evidenceAgreementBand: health.agreement.band,
     evidenceAgreementScore: health.agreement.score,
     evidenceCoverageFamilyCount: health.coverage.independentFamilyCount,

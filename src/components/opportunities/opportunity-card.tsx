@@ -6,6 +6,7 @@ import type { OpportunityItem } from "@/features/opportunities/types";
 import type { PersonalRelevancePresentation } from "@/features/background-intelligence/radar-intelligence-presentation";
 import { HUMAN_ACTION_TONE_TEXT_CLASS } from "@/components/dashboard/human-action-tone";
 import { buildConfidenceDisplay } from "@/features/human-action-engine/presentation";
+import { formatRelativeTime } from "@/lib/utils";
 
 /**
  * Opportunities Quality/UX V1 — a compact "why it's outside your holdings"
@@ -55,6 +56,11 @@ export function OpportunityCard({
   const symbol = presentation.symbol ?? "Market";
   const relevance = presentation.personalRelevance;
   const isRiskMismatch = relevance?.riskAlignmentLabel !== null && relevance !== null;
+  // Opportunities staleness audit Part B — a STALE/VERY_STALE action must
+  // never render identically to a freshly-evaluated one: this is the ONLY
+  // place that distinction is surfaced, never folded into `reason` itself.
+  const isStaleAction =
+    presentation.actionFreshness?.state === "STALE" || presentation.actionFreshness?.state === "VERY_STALE";
 
   return (
     <div
@@ -110,6 +116,17 @@ export function OpportunityCard({
             </span>
           )}
           <p className="text-foreground/85 text-sm leading-relaxed">{presentation.humanAction.reason}</p>
+          {presentation.humanAction.stabilityStatusLabel && (
+            <p className="text-muted-foreground/70 text-xs">
+              {presentation.humanAction.stabilityStatusLabel}
+            </p>
+          )}
+          {isStaleAction && presentation.lastEvaluatedAt && (
+            <p className="text-gold text-xs font-medium">
+              Last confirmed {formatRelativeTime(presentation.lastEvaluatedAt)} — Wavjor hasn&apos;t seen
+              enough fresh activity to revalidate this yet.
+            </p>
+          )}
         </div>
       )}
 

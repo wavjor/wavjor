@@ -54,12 +54,21 @@ function reasonsForFinalAction(
   if (finalAction === rawOutcome.action) return rawOutcome.reasons;
 
   if (stabilityHeld) {
-    return [
-      {
-        category: "STABLE_NO_CHANGE",
-        text: "Nothing has changed meaningfully since the last check, so this stays the same for now.",
-      },
-    ];
+    // Production Semantic Fix (Opportunities staleness audit) — a stability
+    // hold must never overwrite the substantive reason the HELD action
+    // exists for with pure "nothing changed" text; that observation belongs
+    // on `stabilityHeld`/the presentation layer's separate stability status
+    // (`human-action-engine/presentation.ts`), never inside the primary
+    // `reason` a card renders as if it were the cause. `rawOutcome.reasons`
+    // can't be reused here either — they explain `rawOutcome.action` (the
+    // action raw policy would pick WITHOUT hysteresis), which is, by
+    // definition, a different action than `finalAction` in this branch, so
+    // showing them verbatim would misattribute cause. An empty array is the
+    // honest choice: `primaryReasonText`/`classifyDecisionBasis` already
+    // define a deterministic, non-fabricated per-action fallback for
+    // exactly this "no real reasons available" case (Phase 28/58's own
+    // vocabulary), never a new invented Sell/Reduce reason.
+    return [];
   }
   if (technicalDowngraded) {
     return [

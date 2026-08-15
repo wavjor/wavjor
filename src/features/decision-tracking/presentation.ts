@@ -2,6 +2,8 @@ import {
   CONFIDENCE_LABEL,
   URGENCY_LABEL,
   TONE_BY_ACTION,
+  STABILITY_UNCHANGED_LABEL,
+  REASON_UNAVAILABLE_TEXT,
   type HumanActionPresentation,
 } from "@/features/human-action-engine/presentation";
 import { HUMAN_ACTION_LABEL } from "@/features/human-action-engine/types";
@@ -51,7 +53,11 @@ export function buildHumanActionPresentationFromSnapshot(snapshot: DecisionSnaps
     action: snapshot.action,
     label: HUMAN_ACTION_LABEL[snapshot.action],
     tone: TONE_BY_ACTION[snapshot.action],
-    reason: snapshot.reason,
+    // Opportunities staleness audit Part C — `""` is `snapshot-normalize.ts`'s
+    // honest sentinel for a legacy row that never persisted a reason at all
+    // (never a real Wavjor decision text); render the explicit "unavailable"
+    // admission rather than a blank line or contradictory filler.
+    reason: snapshot.reason === "" ? REASON_UNAVAILABLE_TEXT : snapshot.reason,
     supportingReasons: snapshot.supportingReasons,
     cautionReasons: snapshot.cautionReasons,
     watchNext: snapshot.watchNext,
@@ -64,6 +70,8 @@ export function buildHumanActionPresentationFromSnapshot(snapshot: DecisionSnaps
     isCriticalOverride: snapshot.criticalOverrideApplied,
     decisionBasis: snapshot.decisionBasis,
     decisionBasisLabel: DECISION_BASIS_LABEL[snapshot.decisionBasis],
+    stabilityHeld: snapshot.stabilityHeld,
+    stabilityStatusLabel: snapshot.stabilityHeld ? STABILITY_UNCHANGED_LABEL : null,
   };
 }
 

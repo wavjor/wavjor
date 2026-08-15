@@ -491,6 +491,54 @@ describe("radar-intelligence-presentation — canonical Human Action resolver (P
     expect(presentation.humanActionSource).toBeNull();
     expect(presentation.humanAction).toBeNull();
   });
+
+  it("Opportunities staleness audit Part B/D — a snapshot evaluated ~22h ago (the exact reported production scenario) resolves to a STALE actionFreshness with a real lastEvaluatedAt, never presented as freshly validated", () => {
+    const staleObservedAt = "2026-08-13T22:50:00.000Z"; // ~22h before `now` below
+    const record = buildRadarSituationRecordFixture({
+      primarySymbol: "ONDS",
+      // Radar's own evidence is equally old here (a genuinely quiet overnight
+      // window, per the real production audit) — `isSnapshotFreshForRecord`
+      // requires the snapshot to be at least as recent as the record.
+      lastObservedAt: staleObservedAt,
+    });
+    const latestSnapshot = buildDecisionSnapshotFixture({
+      symbol: "ONDS",
+      action: "CONSIDER_SELLING",
+      reason: "The thesis has broken down.",
+      stabilityHeld: true,
+      observedAt: staleObservedAt,
+      actionChangedAt: staleObservedAt,
+    });
+    const presentation = buildRadarIntelligencePresentation(record, {
+      now: "2026-08-14T20:50:00.000Z",
+      personal: { decisionProfile: null, hasDeployableCapital: null, assetExcluded: false },
+      position: null,
+      latestSnapshot,
+    });
+
+    expect(presentation.humanActionSource).toBe("SNAPSHOT");
+    expect(presentation.lastEvaluatedAt).toBe(staleObservedAt);
+    expect(presentation.actionFreshness?.state).toBe("STALE");
+    // The action/reason truth is preserved verbatim — staleness is exposed
+    // as a SEPARATE fact, never a silent downgrade of Human Action.
+    expect(presentation.humanAction?.action).toBe("CONSIDER_SELLING");
+    expect(presentation.humanAction?.reason).toBe("The thesis has broken down.");
+    expect(presentation.humanAction?.stabilityStatusLabel).toBe("No meaningful change since the last evaluation.");
+  });
+
+  it("a same-tick evaluation resolves to a FRESH actionFreshness — the fresh/stale distinction is real, not always-stale", () => {
+    const record = buildRadarSituationRecordFixture({
+      primarySymbol: "AAPL",
+      lastObservedAt: "2026-08-14T18:05:00.000Z",
+    });
+    const latestSnapshot = buildDecisionSnapshotFixture({
+      symbol: "AAPL",
+      action: "HOLD",
+      observedAt: "2026-08-14T18:05:00.000Z",
+    });
+    const presentation = buildRadarIntelligencePresentation(record, { ...BASE_CONTEXT, now: "2026-08-14T18:05:00.000Z", latestSnapshot });
+    expect(presentation.actionFreshness?.state).toBe("FRESH");
+  });
 });
 
 describe("radar-intelligence-presentation — recentTransition (Position Protection & Decision Tracking V1)", () => {

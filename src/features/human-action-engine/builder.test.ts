@@ -611,20 +611,22 @@ describe("Production Semantic + Risk-Fit Cleanup V1 — risk-fit caution copy", 
   });
 });
 
-describe("Production Semantic + Risk-Fit Cleanup V1 Phase 3 — forbidden action/reason combinations", () => {
-  it("Forbidden combo #1 (CONSIDER_SELLING + 'Nothing has changed') is ONLY ever reached when the action genuinely didn't change (stabilityHeld) — never a fabricated no-change claim next to a fresh Sell", () => {
-    // Force stability to hold: previous action already CONSIDER_SELLING,
-    // raw policy this tick would flip (MINOR materiality) to something else.
-    const previousSnapshot = {
-      assetSymbol: "NVDA",
-      action: "CONSIDER_SELLING" as const,
-      confidence: "LOW" as const,
-      urgency: "HIGH" as const,
-      thesisHealthScore: 40,
-      thesisHealthState: "WEAK" as const,
-      observedAt: "2026-08-14T11:00:00.000Z",
-      version: 1,
-    };
+describe("Opportunities staleness audit Part C — stability hold must never overwrite the primary reason", () => {
+  // Force stability to hold: previous action already CONSIDER_SELLING, raw
+  // policy this tick would flip (MINOR materiality) to something else, so
+  // `stability.ts` holds the action at the previous CONSIDER_SELLING.
+  const previousSellSnapshot = {
+    assetSymbol: "NVDA",
+    action: "CONSIDER_SELLING" as const,
+    confidence: "LOW" as const,
+    urgency: "HIGH" as const,
+    thesisHealthScore: 40,
+    thesisHealthState: "WEAK" as const,
+    observedAt: "2026-08-14T11:00:00.000Z",
+    version: 1,
+  };
+
+  it("unchanged SELL: primary reason still explains Sell (never 'Nothing has changed'); stability is reported separately", () => {
     const decision = buildHumanActionDecision(
       buildHumanActionInput({
         isHeld: true,
@@ -632,15 +634,63 @@ describe("Production Semantic + Risk-Fit Cleanup V1 Phase 3 — forbidden action
         thesisContext: buildThesisContext({
           health: buildThesisHealth({ state: "HEALTHY", trend: "STABLE", materiality: "MINOR" }),
         }),
-        previous: previousSnapshot,
+        previous: previousSellSnapshot,
       }),
     );
-    if (decision.reason.includes("Nothing has changed")) {
-      expect(decision.stabilityHeld).toBe(true);
-      expect(decision.action).toBe(previousSnapshot.action);
-    }
+
+    expect(decision.stabilityHeld).toBe(true);
+    expect(decision.action).toBe("CONSIDER_SELLING");
+    // The primary reason must stay substantive — describe WHY the action
+    // exists — never the pure "nothing changed" placeholder.
+    expect(decision.reason).not.toContain("Nothing has changed");
+    expect(decision.reason.length).toBeGreaterThan(0);
+
+    const presentation = buildHumanActionPresentation(decision);
+    expect(presentation.reason).not.toContain("Nothing has changed");
+    // Stability is exposed as its OWN, separate field — never folded into `reason`.
+    expect(presentation.stabilityHeld).toBe(true);
+    expect(presentation.stabilityStatusLabel).toBe("No meaningful change since the last evaluation.");
   });
 
+  it("fresh SELL: a same-tick, non-held CONSIDER_SELLING has a substantive reason and stabilityHeld is false", () => {
+    const decision = buildHumanActionDecision(
+      buildHumanActionInput({
+        isHeld: true,
+        position: buildPositionContext({ unrealizedPLPercent: -4 }),
+        thesisContext: buildThesisContext({ health: buildThesisHealth({ state: "INVALIDATING" }) }),
+      }),
+    );
+    expect(decision.action).toBe("CONSIDER_SELLING");
+    expect(decision.stabilityHeld).toBe(false);
+    expect(decision.reason.length).toBeGreaterThan(0);
+    expect(decision.reason).not.toContain("Nothing has changed");
+
+    const presentation = buildHumanActionPresentation(decision);
+    expect(presentation.stabilityHeld).toBe(false);
+    expect(presentation.stabilityStatusLabel).toBeNull();
+  });
+
+  it("HOLD + unchanged: the no-change tick is a valid, genuinely HOLD-explaining primary reason, not the stability placeholder", () => {
+    const decision = buildHumanActionDecision(
+      buildHumanActionInput({
+        isHeld: true,
+        position: buildPositionContext({ unrealizedPLPercent: 2, portfolioWeightPercent: 5 }),
+        thesisContext: buildThesisContext({ health: buildThesisHealth({ state: "HEALTHY", trend: "STABLE" }) }),
+        personalContext: buildPersonalContext({
+          personalRelevance: buildPersonalRelevance({ isHeld: true, portfolioWeightPercent: 5, riskAlignment: "ALIGNED" }),
+        }),
+      }),
+    );
+    expect(decision.action).toBe("HOLD");
+    // HOLD's own genuine reason legitimately says "nothing currently
+    // requires a change" — that's a real, HOLD-specific explanation, not
+    // the forbidden cross-tick "nothing changed since last check" filler.
+    expect(decision.reason).not.toContain("Nothing has changed meaningfully since the last check");
+    expect(decision.reason.length).toBeGreaterThan(0);
+  });
+});
+
+describe("Production Semantic + Risk-Fit Cleanup V1 Phase 3 — forbidden action/reason combinations", () => {
   it("Forbidden combo #2 (HOLD + 'The thesis has broken down') is structurally impossible — every HOLD-reaching branch supplies its own non-empty, HOLD-appropriate reasons; the Sell fallback text is keyed only to CONSIDER_SELLING", () => {
     const scenarios: HumanActionInput[] = [
       buildHumanActionInput({ isHeld: true, position: buildPositionContext() }), // healthy owned
