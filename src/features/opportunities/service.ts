@@ -8,6 +8,7 @@ import type { DiscoveryFeedFilter, DiscoveryFeedQuery } from "@/features/discove
 import { buildRadarIntelligencePresentation } from "@/features/background-intelligence/radar-intelligence-presentation";
 import type { HumanActionWiringContext } from "@/features/human-action-engine/context-loader";
 import type { DecisionSnapshot } from "@/features/decision-tracking/types";
+import { CHEAP_WATCH_MAX_QUOTE_AGE_HOURS } from "@/features/background-orchestration/cheap-watch";
 import {
   SCOPE_RELEVANCE_CLASSES,
   type OpportunitiesFeedResult,
@@ -78,7 +79,7 @@ function isActiveQualifyingSituation(record: RadarSituationRecord): boolean {
   return true;
 }
 
-function buildScanStatus(allRecords: RadarSituationRecord[]): OpportunitiesScanStatus {
+function buildScanStatus(allRecords: RadarSituationRecord[], now: string): OpportunitiesScanStatus {
   const scannedSymbols = new Set(
     allRecords.map((record) => record.primarySymbol).filter((symbol): symbol is string => symbol !== null),
   );
@@ -87,7 +88,10 @@ function buildScanStatus(allRecords: RadarSituationRecord[]): OpportunitiesScanS
     if (latest === null || record.lastObservedAt > latest) return record.lastObservedAt;
     return latest;
   }, null);
-  return { scannedCount: scannedSymbols.size, activeCount, lastScannedAt };
+  const isStale =
+    lastScannedAt !== null &&
+    new Date(now).getTime() - new Date(lastScannedAt).getTime() > CHEAP_WATCH_MAX_QUOTE_AGE_HOURS * 60 * 60 * 1000;
+  return { scannedCount: scannedSymbols.size, activeCount, lastScannedAt, isStale };
 }
 
 /**
@@ -165,6 +169,7 @@ export async function getOpportunitiesFeedForUser(
   repositories?: { radarRepository: RadarRepository },
   humanActionContext?: HumanActionWiringContext,
   snapshotsBySymbol?: Map<string, DecisionSnapshot>,
+  now: string = new Date().toISOString(),
 ): Promise<OpportunitiesFeedResult> {
   try {
     const radarRepository = repositories?.radarRepository ?? (await getRadarRepository());
@@ -219,7 +224,7 @@ export async function getOpportunitiesFeedForUser(
       nextCursor: page.nextCursor,
       totalMatching: page.totalMatching,
       featured,
-      scanStatus: buildScanStatus(allRecords),
+      scanStatus: buildScanStatus(allRecords, now),
     };
   } catch (error) {
     console.error(

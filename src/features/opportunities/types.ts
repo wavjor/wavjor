@@ -73,6 +73,18 @@ export type OpportunitiesScanStatus = {
    * "now".
    */
   lastScannedAt: string | null;
+  /**
+   * P0 follow-up (2026-08-15) — `true` once `lastScannedAt` is older than
+   * `CHEAP_WATCH_MAX_QUOTE_AGE_HOURS` (`background-orchestration/
+   * cheap-watch.ts`'s own "a quote this old cannot honestly gate anything"
+   * threshold, reused rather than inventing a second one). A quiet overnight
+   * window where Cheap Watch correctly finds NO_CHANGE tick after tick is
+   * expected and not a bug (see that module's own doc comment) — but the UI
+   * must never let old data read as current just because the relative-time
+   * string looks unremarkable. `false` when `lastScannedAt` is `null` (no
+   * data at all is its own honest empty state, not "stale").
+   */
+  isStale: boolean;
 };
 
 export type OpportunitiesFeedResult =

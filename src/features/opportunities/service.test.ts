@@ -674,3 +674,39 @@ describe("getOpportunitiesFeedForUser — canonical Human Action resolver (Produ
     expect(item?.presentation.humanAction?.action).not.toBe("WAIT");
   });
 });
+
+describe("scanStatus.isStale", () => {
+  it("is false when the freshest situation is within CHEAP_WATCH_MAX_QUOTE_AGE_HOURS of now", async () => {
+    const radarRepository = await seed([record({ lastObservedAt: "2026-08-12T12:00:00.000Z" })]);
+    // 3 hours after the fixture's lastObservedAt -- under the 4h threshold.
+    const now = "2026-08-12T15:00:00.000Z";
+
+    const result = await getOpportunitiesFeedForUser(USER_A, {}, { radarRepository }, undefined, undefined, now);
+    if (result.status !== "OK") throw new Error("unreachable");
+
+    expect(result.scanStatus.lastScannedAt).toBe("2026-08-12T12:00:00.000Z");
+    expect(result.scanStatus.isStale).toBe(false);
+  });
+
+  it("is true once the freshest situation exceeds CHEAP_WATCH_MAX_QUOTE_AGE_HOURS -- the real production overnight-quiet scenario", async () => {
+    const radarRepository = await seed([record({ lastObservedAt: "2026-08-12T12:00:00.000Z" })]);
+    // ~11 hours later, matching the real reported "Opportunity data updated
+    // 11h ago" production observation.
+    const now = "2026-08-12T23:00:00.000Z";
+
+    const result = await getOpportunitiesFeedForUser(USER_A, {}, { radarRepository }, undefined, undefined, now);
+    if (result.status !== "OK") throw new Error("unreachable");
+
+    expect(result.scanStatus.isStale).toBe(true);
+  });
+
+  it("is false when there is no situation data at all -- no data is its own honest empty state, not stale", async () => {
+    const radarRepository = await seed([]);
+
+    const result = await getOpportunitiesFeedForUser(USER_A, {}, { radarRepository });
+    if (result.status !== "OK") throw new Error("unreachable");
+
+    expect(result.scanStatus.lastScannedAt).toBeNull();
+    expect(result.scanStatus.isStale).toBe(false);
+  });
+});

@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { PageHeader } from "@/components/ui/page-header";
+import { Badge } from "@/components/ui/badge";
 import { OpportunityScopeTabs } from "@/components/opportunities/opportunity-scope-tabs";
 import { OpportunityFilters } from "@/components/opportunities/opportunity-filters";
 import { OpportunitiesFeed } from "@/components/opportunities/opportunities-feed";
@@ -54,13 +55,20 @@ export default async function OpportunitiesPage({
       />
 
       {result.status === "OK" && (
-        <p className="text-muted-foreground -mt-2 text-xs">
-          {result.scanStatus.scannedCount} scanned · {result.totalMatching} opportunit
-          {result.totalMatching === 1 ? "y" : "ies"} available
-          {result.scanStatus.lastScannedAt && (
-            <> · Opportunity data updated {formatRelativeTime(result.scanStatus.lastScannedAt)}</>
+        <div className="-mt-2 flex flex-wrap items-center gap-2">
+          <p className="text-muted-foreground text-xs">
+            {result.scanStatus.scannedCount} scanned · {result.totalMatching} opportunit
+            {result.totalMatching === 1 ? "y" : "ies"} available
+            {result.scanStatus.lastScannedAt && (
+              <> · Opportunity data updated {formatRelativeTime(result.scanStatus.lastScannedAt)}</>
+            )}
+          </p>
+          {result.scanStatus.isStale && (
+            <Badge variant="loss" className="text-[10px]">
+              Stale — no new activity detected recently
+            </Badge>
           )}
-        </p>
+        </div>
       )}
 
       {result.status === "NOT_ELIGIBLE" && (

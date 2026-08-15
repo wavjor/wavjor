@@ -56,7 +56,7 @@ describe("getOpportunitiesFeedAction — rollout gating (Phase 34/35)", () => {
       nextCursor: null,
       totalMatching: 0,
       featured: null,
-      scanStatus: { scannedCount: 0, activeCount: 0, lastScannedAt: null },
+      scanStatus: { scannedCount: 0, activeCount: 0, lastScannedAt: null, isStale: false },
     });
 
     const result = await getOpportunitiesFeedAction({ scope: "BROADER" });
@@ -81,7 +81,7 @@ describe("getOpportunitiesFeedAction — rollout gating (Phase 34/35)", () => {
       nextCursor: null,
       totalMatching: 0,
       featured: null,
-      scanStatus: { scannedCount: 0, activeCount: 0, lastScannedAt: null },
+      scanStatus: { scannedCount: 0, activeCount: 0, lastScannedAt: null, isStale: false },
     });
 
     const result = await getOpportunitiesFeedAction();
