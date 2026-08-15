@@ -100,8 +100,12 @@ export default function MarketingLayout({ children }: { children: React.ReactNod
 
           <div className="text-muted-foreground flex flex-col gap-2 text-xs sm:items-end">
             <span className="flex gap-4">
-              <span className="cursor-default">Privacy Policy</span>
-              <span className="cursor-default">Terms of Service</span>
+              <Link href="/privacy" className="hover:text-foreground transition-colors">
+                Privacy Policy
+              </Link>
+              <Link href="/terms" className="hover:text-foreground transition-colors">
+                Terms of Service
+              </Link>
             </span>
             <p>© {new Date().getFullYear()} Wavjor. Not investment, tax, or legal advice.</p>
           </div>

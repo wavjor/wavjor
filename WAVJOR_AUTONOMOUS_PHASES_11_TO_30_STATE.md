@@ -75,8 +75,16 @@ Report: `SMART_ALERTS_V3_REPORT.md`. Summary:
 | 15 — Internal Admin/Diagnostics | **PASS** | 5261745 |
 | 16 — Observability/Reliability | **PASS** | 9105d61 |
 | 17 — Security | **PASS** (CSP DEFERRED) | 644f2dd |
-| 18 — Analytics/Release Control | **PASS** | (about to commit) |
-| 19–30 | Not started | — |
+| 18 — Analytics/Release Control | **PASS** | a1c063d |
+| 19 — Legal/Compliance Infrastructure | **PASS** (content DEFERRED) | (about to commit) |
+| 20–30 | Not started | — |
+
+## PHASE 19 — Legal/Compliance Infrastructure (about to commit/push)
+
+Report: `LEGAL_COMPLIANCE_INFRASTRUCTURE_V1_REPORT.md`. Summary:
+- Zero legal pages existed; footer's Privacy/Terms text was dead (non-link) spans.
+- Built real `/privacy` and `/terms` pages (honest "being finalized" placeholders, not fabricated legal text) and wired the footer links. Actual policy content, cookie-consent banner, and signup consent checkbox all DEFERRED — genuine legal-review decisions, not engineering ones.
+- Gates: typecheck/lint(0 new)/test(3423/3423)/build all passed.
 
 ## PHASE 18 — Analytics/Release Control (about to commit/push)
 
