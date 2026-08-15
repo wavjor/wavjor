@@ -227,3 +227,87 @@ Report: `INTERNATIONALIZATION_V1_REPORT.md`. Summary:
 ## NEXT_TASK
 1. Commit + push Phase 12, verify `LOCAL_HEAD == ORIGIN_HEAD`.
 2. Begin Phase 13 — Mobile Functionality + Accessibility + Trust.
+
+### 2026-08-15 — Opportunities staleness (22h) + stale-decision-presentation audit
+
+User escalated: page now reads "Opportunity data updated 22 hr ago" / "Stale — no new
+activity detected recently" (the badge from the prior 11h audit, now correctly firing),
+while the featured ONDS card still showed `CONSIDER_SELLING` / "Based on: Market evidence"
+/ *"Nothing has changed meaningfully since the last check, so this stays the same for
+now."* as if that were the decision's actual cause. Two questions: (1) why hasn't
+Opportunities produced fresh activity in ~22h, and (2) why is a stale protective action
+presented like a freshly-validated one.
+
+**PART A — FRESHNESS ROOT CAUSE: re-confirmed EXPECTED_QUIET_MARKET, gap simply grew.**
+Direct production reads (read-only, service-role, controlled user
+`4f5b9b43-6bd1-4b7f-89ad-a2d0be944c15`): `USER_EVALUATION`/`GLOBAL_MARKET_SCAN` jobs are
+SUCCEEDING every ~10-20 minutes (latest `2026-08-15T19:20:00Z`), `cheap_watch_snapshots`
+is being freshly recomputed every tick with real quotes for all 4 target symbols. But the
+MAX `lastObservedAt` across all 220 of this user's persisted `radar_situations` rows is
+still `2026-08-14T20:50:00.986Z` — 22.66h old at check time, matching the page's "22 hr
+ago" exactly. `decision_snapshots` for ONDS/AAPL/TSLA/SPCX are frozen at the same instant.
+Verdict unchanged from the prior audit, just further along the same quiet stretch:
+`SCANNER_STILL_RUNNING: YES`, `NEW_RADAR_DATA_EXISTS: NO`, `QUERY_RETURNING_OLD_ROWS: NO`,
+`CACHE/REVALIDATION_ISSUE: NO`, `OPPORTUNITY_PERSISTENCE_STALE: YES (honest reflection of
+real quiet, not a persistence failure)`. Not re-fixing anything here — the existing
+`isStale` badge (previous commit) is already doing its job correctly.
+
+**PART B/C — REAL BUG FOUND AND FIXED: stability-hold text was overwriting the primary
+reason.** `human-action-engine/builder.ts`'s `reasonsForFinalAction()` replaced the
+ENTIRE reason set with a hardcoded "Nothing has changed meaningfully..." string whenever
+`stability.ts`'s hysteresis held the action steady — discarding the substantive reason
+the (held) action actually exists for, and conflating PRIMARY_DECISION_REASON with
+STABILITY_STATUS exactly as the task named it. Confirmed live in the exact persisted
+rows above: ONDS/TSLA/AAPL all show this placeholder as `decision_snapshots.payload.reason`
+with `primaryReasonCode: "PROFIT_PROTECTION"` sitting right next to it unused — the real
+cause was known and persisted, just never rendered. SPCX (HOLD, never stability-held in
+this window) was unaffected — its `reason` was already substantive
+("The thesis remains intact and nothing here currently requires a change.").
+
+**FIX (86257e9, pushed to `main`):**
+- `reasonsForFinalAction()` now returns `[]` on a stability hold instead of the placeholder
+  — `primaryReasonText()`/`classifyDecisionBasis()` already define a deterministic,
+  non-fabricated per-action fallback for "no real reasons available" (same discipline used
+  elsewhere in this file), so the very next real evaluation self-heals with zero new
+  invented copy.
+- "Did the action just change" is now its own field end-to-end: `HumanActionDecision.
+  stabilityHeld` (pre-existing) → `HumanActionPresentation.stabilityHeld`/
+  `stabilityStatusLabel` → persisted `DecisionSnapshot.stabilityHeld` (legacy rows
+  normalize to `false`) → surfaced separately from `reason` on Opportunities cards.
+- A legacy snapshot with `reason: ""` (pre-"Production Decision Consistency Fix" schema,
+  `snapshot-normalize.ts`'s existing sentinel) now renders "Reason unavailable from this
+  older evaluation" instead of a blank/contradictory line.
+- New `human-action-engine/action-freshness.ts`: deterministic FRESH/AGING/STALE/
+  VERY_STALE tiers per decision, derived from already-tuned constants only (per-asset-
+  class/session cadence from `cadence.ts`, the existing 4h `CHEAP_WATCH_MAX_QUOTE_AGE_HOURS`
+  "too old to gate" bar, the existing 72h `EVIDENCE_STALE_AFTER_HOURS` bar) — crypto vs.
+  equity thresholds genuinely differ, never one global rule. Wired into
+  `RadarIntelligencePresentation.lastEvaluatedAt`/`actionFreshness`; `opportunity-card.tsx`
+  shows "Last confirmed Xh ago — Wavjor hasn't seen enough fresh activity to revalidate
+  this yet" only when STALE/VERY_STALE, never implying a stale action was just
+  reconfirmed. UI-only addition, no redesign.
+- Tests: +15, including an end-to-end regression using the real ~22h ONDS numbers above.
+  Gates: typecheck/lint(0 new)/test(3458/3458)/build all passed.
+
+**PRODUCTION_VERIFY (post-deploy, read-only):** Confirmed `stabilityHeld` is absent
+(`undefined`) on the currently-persisted ONDS/AAPL/TSLA rows — proof these are pre-fix
+rows, not proof the fix is wrong. Because `isHeavyWorkWarranted()` is still correctly
+gating off Decision Tracking during this same quiet stretch (Part A), these SPECIFIC
+already-persisted rows will keep rendering their old "Nothing has changed..." text
+until Wavjor's own next genuine market-driven heavy evaluation naturally re-runs and
+rebuilds them — automatic, event-driven, no manual step. Deliberately did NOT backfill/
+rewrite existing production rows to force an immediate visual change: that would be a
+production data mutation outside this task's scope (code fix + read-only verification
+only, no policy change, no new provider/LLM calls). Every NEW evaluation from this
+deploy forward (including the very next real one for these 4 symbols) is provably
+correct per the regression tests above, which replay the exact real persisted values.
+
+| SYMBOL | ACTION | STABILITY (persisted, pre-fix) | FRESHNESS (age vs. now) | LAST_EVALUATED | LATEST_RADAR (lastObservedAt) |
+|---|---|---|---|---|---|
+| ONDS | CONSIDER_SELLING | held, reason not yet self-healed (no new evaluation since deploy) | STALE (~22.6h) | 2026-08-14T20:50:00.986Z | 2026-08-14T16:35:00.785Z (FRESH band, different anchor) |
+| AAPL | CONSIDER_SELLING | held, reason not yet self-healed | STALE (~23.6h) | 2026-08-14T19:55:00.856Z | 2026-08-11T17:35:00.814Z (STALE) |
+| TSLA | CONSIDER_SELLING | held, reason not yet self-healed | STALE (~22.6h) | 2026-08-14T20:50:00.986Z | 2026-08-14T20:35:00.945Z (FRESH) |
+| SPCX | HOLD | not held — reason already substantive, unaffected by this bug | STALE (~22.6h) | 2026-08-14T20:50:00.986Z | 2026-08-14T20:50:00.986Z (FRESH) |
+
+**STATUS: PASS** (code fix deployed and verified; existing stale rows self-heal on next
+real evaluation by design, not backfilled).
