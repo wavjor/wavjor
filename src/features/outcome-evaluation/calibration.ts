@@ -20,6 +20,30 @@ import type {
  * calibration against.
  */
 
+/** Research Gap Closure (Pre-Phase-31 pass) — below this, `hitRatePercent` must never be presented as a settled number (same 5-sample bar Controlled Learning/the Experiment Framework each independently established — deliberately duplicated, not imported, same cross-module-tuning-isolation discipline as `radar-engine/freshness.ts`'s own constants). */
+export const MIN_RELIABLE_SAMPLE_SIZE = 5;
+
+const WILSON_Z_95 = 1.96;
+
+/**
+ * A real 95% Wilson score interval (not a normal approximation, which
+ * breaks down exactly where it matters most — small `n` or `p` near 0/1).
+ * Returns bounds in percent (0-100), clamped to that range for float
+ * safety. `null` when there's no directional sample at all.
+ */
+function wilsonConfidenceInterval95Percent(correctCount: number, directionalTotal: number): [number, number] | null {
+  if (directionalTotal === 0) return null;
+  const n = directionalTotal;
+  const phat = correctCount / n;
+  const z2 = WILSON_Z_95 * WILSON_Z_95;
+  const denominator = 1 + z2 / n;
+  const center = (phat + z2 / (2 * n)) / denominator;
+  const margin = (WILSON_Z_95 * Math.sqrt((phat * (1 - phat)) / n + z2 / (4 * n * n))) / denominator;
+  const lower = Math.max(0, center - margin) * 100;
+  const upper = Math.min(1, center + margin) * 100;
+  return [lower, upper];
+}
+
 function aggregateSlice(key: string, evaluations: OutcomeEvaluation[]): CalibrationSlice {
   let correctCount = 0;
   let incorrectCount = 0;
@@ -60,6 +84,8 @@ function aggregateSlice(key: string, evaluations: OutcomeEvaluation[]): Calibrat
     unknownCount,
     hitRatePercent: directionalTotal > 0 ? (correctCount / directionalTotal) * 100 : null,
     averageRealizedReturnPercent: returnCount > 0 ? returnSum / returnCount : null,
+    hitRateConfidenceInterval95Percent: wilsonConfidenceInterval95Percent(correctCount, directionalTotal),
+    isReliableSampleSize: directionalTotal >= MIN_RELIABLE_SAMPLE_SIZE,
   };
 }
 

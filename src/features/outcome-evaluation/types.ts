@@ -86,6 +86,22 @@ export type CalibrationSlice = {
   /** `correct / (correct + incorrect)` — `flat`/`unknown` excluded from the denominator (neither confirms nor refutes direction). `null` when that denominator is 0. */
   hitRatePercent: number | null;
   averageRealizedReturnPercent: number | null;
+  /**
+   * Research Gap Closure (Pre-Phase-31 completion pass) — a real 95%
+   * Wilson score interval around `hitRatePercent` (in percentage points),
+   * so "70% over 6 evaluations" and "70% over 600" are never presented as
+   * equally trustworthy. `null` under the exact same condition as
+   * `hitRatePercent` (no directional sample to bound).
+   */
+  hitRateConfidenceInterval95Percent: [number, number] | null;
+  /**
+   * `true` once the directional sample (`correctCount + incorrectCount`)
+   * reaches `MIN_RELIABLE_SAMPLE_SIZE` (`calibration.ts`). A caller (the
+   * admin UI) must gate "worth trusting" language behind this — never
+   * present a bare percentage from a handful of evaluations as if it were
+   * a settled number.
+   */
+  isReliableSampleSize: boolean;
 };
 
 export type CalibrationDimension = "SETUP_QUALITY" | "CAUSE_CLASSIFICATION" | "HORIZON";

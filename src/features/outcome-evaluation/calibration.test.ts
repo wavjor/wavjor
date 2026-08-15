@@ -101,4 +101,36 @@ describe("outcome-evaluation/calibration — buildCalibrationReport", () => {
       buildCalibrationReport(evaluations, "2026-08-13T00:00:00.000Z"),
     );
   });
+
+  it("9. Research Gap Closure — a tiny sample is flagged unreliable and gets a wide confidence interval", () => {
+    const evaluations = [
+      evaluation({ directionOutcome: "CORRECT" }),
+      evaluation({ directionOutcome: "CORRECT" }),
+    ];
+    const report = buildCalibrationReport(evaluations, "2026-08-13T00:00:00.000Z");
+    expect(report.overall.hitRatePercent).toBe(100);
+    expect(report.overall.isReliableSampleSize).toBe(false);
+    const interval = report.overall.hitRateConfidenceInterval95Percent!;
+    // A 2-of-2 record could honestly be anywhere from ~34% to 100% —
+    // the interval must be wide, not a false-precision 100%.
+    expect(interval[0]).toBeLessThan(50);
+    expect(interval[1]).toBeLessThanOrEqual(100);
+  });
+
+  it("10. a large, consistent sample is flagged reliable with a tight confidence interval", () => {
+    const evaluations = Array.from({ length: 40 }, (_, i) =>
+      evaluation({ directionOutcome: i < 30 ? "CORRECT" : "INCORRECT" }),
+    );
+    const report = buildCalibrationReport(evaluations, "2026-08-13T00:00:00.000Z");
+    expect(report.overall.hitRatePercent).toBeCloseTo(75);
+    expect(report.overall.isReliableSampleSize).toBe(true);
+    const interval = report.overall.hitRateConfidenceInterval95Percent!;
+    expect(interval[1] - interval[0]).toBeLessThan(30); // meaningfully tighter than the n=2 case
+  });
+
+  it("11. no directional sample -> null confidence interval, never a fabricated range", () => {
+    const report = buildCalibrationReport([evaluation({ directionOutcome: "FLAT" })], "2026-08-13T00:00:00.000Z");
+    expect(report.overall.hitRateConfidenceInterval95Percent).toBeNull();
+    expect(report.overall.isReliableSampleSize).toBe(false);
+  });
 });

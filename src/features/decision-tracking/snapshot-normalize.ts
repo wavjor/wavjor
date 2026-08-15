@@ -44,5 +44,9 @@ export function normalizeDecisionSnapshotPayload(raw: unknown): DecisionSnapshot
     // field never recorded whether it was a stability hold; `false` is the
     // honest default (never claims a hold that wasn't actually observed).
     stabilityHeld: payload.stabilityHeld ?? false,
+    // Research Gap Closure (Pre-Phase-31 pass) — 1 is the only engine
+    // version that has ever run in production, so this is an honest
+    // backfill for legacy rows, never a guess.
+    engineVersion: payload.engineVersion ?? 1,
   } as DecisionSnapshot;
 }

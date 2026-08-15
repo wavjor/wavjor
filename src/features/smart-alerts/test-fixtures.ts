@@ -50,6 +50,7 @@ export function buildSnapshotFixture(overrides: Partial<DecisionSnapshot> = {}):
     criticalOverrideApplied: false,
     decisionBasis: "MARKET_THESIS",
     stabilityHeld: false,
+    engineVersion: 1,
     evidenceAgreementBand: "MIXED",
     evidenceAgreementScore: 55,
     evidenceCoverageFamilyCount: 3,

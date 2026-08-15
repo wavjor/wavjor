@@ -1,6 +1,7 @@
 import "server-only";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { getCalibrationReport } from "@/features/outcome-evaluation/service";
+import { MIN_RELIABLE_SAMPLE_SIZE } from "@/features/outcome-evaluation/calibration";
 import { getOrchestrationDiagnostics } from "@/features/admin/orchestration-diagnostics";
 import type { CalibrationReport, OutcomeEvaluation } from "@/features/outcome-evaluation/types";
 
@@ -162,6 +163,36 @@ export async function getSymbolReplayTimeline(symbol: string): Promise<OutcomeEv
 // Failure Analysis (Phase 26) — worst wrong-direction calls, real data only
 // ---------------------------------------------------------------------------
 
+/**
+ * Research Gap Closure (Pre-Phase-31 completion pass) — a small, deliberately
+ * conservative taxonomy. `OutcomeEvaluation` doesn't persist enough
+ * dimensions to distinguish "evidence error" from "stale information" from
+ * "provider data-quality issue" (a real, honest gap — see
+ * WAVJOR_PRE_PHASE_31_COMPLETION_REPORT.md) — only the two categories the
+ * REAL persisted fields (`invalidationTimingTradingDays`, `windowTradingDays`)
+ * genuinely support get a specific label; everything else stays
+ * `UNCATEGORIZED` rather than a forced, unsupported guess.
+ */
+export type FailureCategory = "THESIS_ERROR" | "TIMING_ERROR" | "UNCATEGORIZED";
+
+/** A thesis invalidated within this fraction of its own window read as an early-warning-fired-but-still-called-a-miss case — a timing/exit judgment issue, not necessarily a wrong thesis. */
+const EARLY_INVALIDATION_WINDOW_FRACTION = 0.25;
+
+export function classifyFailureCategory(evaluation: OutcomeEvaluation): FailureCategory {
+  if (evaluation.invalidationTimingTradingDays === null) {
+    // Never invalidated — the thesis simply played out wrong for the whole
+    // window, with no earlier signal that could have warned about it.
+    return "THESIS_ERROR";
+  }
+  if (
+    evaluation.windowTradingDays !== null &&
+    evaluation.invalidationTimingTradingDays <= evaluation.windowTradingDays * EARLY_INVALIDATION_WINDOW_FRACTION
+  ) {
+    return "TIMING_ERROR";
+  }
+  return "UNCATEGORIZED";
+}
+
 export type FailureAnalysisEntry = {
   radarSituationId: string;
   symbol: string;
@@ -171,6 +202,7 @@ export type FailureAnalysisEntry = {
   setupQualityBand: string | null;
   causeClassification: string | null;
   evaluatedAt: string;
+  failureCategory: FailureCategory;
 };
 
 export type FailureAnalysisReport = {
@@ -178,6 +210,7 @@ export type FailureAnalysisReport = {
   worstFailures: FailureAnalysisEntry[];
   byCauseClassification: Record<string, number>;
   bySetupQualityBand: Record<string, number>;
+  byFailureCategory: Record<FailureCategory, number>;
 };
 
 const EMPTY_FAILURE_ANALYSIS: FailureAnalysisReport = {
@@ -185,6 +218,7 @@ const EMPTY_FAILURE_ANALYSIS: FailureAnalysisReport = {
   worstFailures: [],
   byCauseClassification: {},
   bySetupQualityBand: {},
+  byFailureCategory: { THESIS_ERROR: 0, TIMING_ERROR: 0, UNCATEGORIZED: 0 },
 };
 
 /**
@@ -203,11 +237,13 @@ export async function getFailureAnalysis(): Promise<FailureAnalysisReport> {
 
     const byCauseClassification: Record<string, number> = {};
     const bySetupQualityBand: Record<string, number> = {};
+    const byFailureCategory: Record<FailureCategory, number> = { THESIS_ERROR: 0, TIMING_ERROR: 0, UNCATEGORIZED: 0 };
     for (const evaluation of incorrect) {
       const cause = evaluation.causeClassification ?? "none";
       const quality = evaluation.setupQualityBand ?? "none";
       byCauseClassification[cause] = (byCauseClassification[cause] ?? 0) + 1;
       bySetupQualityBand[quality] = (bySetupQualityBand[quality] ?? 0) + 1;
+      byFailureCategory[classifyFailureCategory(evaluation)] += 1;
     }
 
     const worstFailures = [...incorrect]
@@ -223,10 +259,11 @@ export async function getFailureAnalysis(): Promise<FailureAnalysisReport> {
           setupQualityBand: evaluation.setupQualityBand,
           causeClassification: evaluation.causeClassification,
           evaluatedAt: evaluation.evaluatedAt,
+          failureCategory: classifyFailureCategory(evaluation),
         }),
       );
 
-    return { totalIncorrect: incorrect.length, worstFailures, byCauseClassification, bySetupQualityBand };
+    return { totalIncorrect: incorrect.length, worstFailures, byCauseClassification, bySetupQualityBand, byFailureCategory };
   } catch (error) {
     console.error("[admin/research-data] getFailureAnalysis failed — degrading to empty", error);
     return EMPTY_FAILURE_ANALYSIS;
@@ -247,6 +284,37 @@ export type PerformanceScorecard = {
   decisionMemory: DecisionMemoryStats;
   outcomeMemory: OutcomeMemoryStats;
   pipelineHealthy: boolean;
+  /** Research Gap Closure (Pre-Phase-31 completion pass) — see `PerformanceCategoryResult`'s own doc comment. Additive: every pre-existing field above is unchanged, so no existing caller needs to change. */
+  categories: PerformanceCategoryResult[];
+};
+
+/**
+ * Research Gap Closure (Pre-Phase-31 completion pass) — "upgrade Phase 30's
+ * scorecard so it distinguishes readiness/health/volume/resolution/
+ * calibration/accuracy/return-like/drawdown-like/benchmark metrics, and
+ * NEVER substitutes zero for unknown." Every category below is computed
+ * from data that genuinely exists; a category this app cannot honestly
+ * measure yet is `NOT_IMPLEMENTED`, never a fabricated number.
+ */
+export type PerformanceCategory =
+  | "DATA_READINESS"
+  | "SYSTEM_HEALTH"
+  | "DECISION_VOLUME"
+  | "OUTCOME_RESOLUTION"
+  | "CALIBRATION"
+  | "ACCURACY"
+  | "RETURN_LIKE"
+  | "DRAWDOWN_LIKE"
+  | "BENCHMARK_COMPARISON";
+
+export type PerformanceMetricStatus = "MEASURED" | "NOT_ENOUGH_DATA" | "NOT_YET_MEASURABLE" | "NOT_IMPLEMENTED";
+
+export type PerformanceCategoryResult = {
+  category: PerformanceCategory;
+  status: PerformanceMetricStatus;
+  /** Display-ready value — always `null` unless `status === "MEASURED"`. Never a "0" standing in for "unknown." */
+  value: string | null;
+  note: string;
 };
 
 // ---------------------------------------------------------------------------
@@ -262,6 +330,8 @@ export type PerformanceScorecard = {
 // ---------------------------------------------------------------------------
 
 const BUY_FAMILY_ACTIONS = new Set(["CONSIDER_BUYING", "CONSIDER_ADDING"]);
+/** Research Gap Closure — the "concerned" half of a user's own book, for the conflicting-recommendations check below. */
+const SELL_FAMILY_ACTIONS = new Set(["CONSIDER_SELLING", "CONSIDER_REDUCING"]);
 
 export type PortfolioResearchReport = {
   buySignalCount: number;
@@ -270,6 +340,19 @@ export type PortfolioResearchReport = {
   unfavorableCount: number;
   /** `favorable / matched` — `null` when nothing matched yet. */
   favorableRatePercent: number | null;
+  /**
+   * Research Gap Closure (Pre-Phase-31 completion pass) — "conflicting
+   * simultaneous recommendations": how many distinct users currently have
+   * BOTH a buy-family AND a sell-family `DecisionSnapshot` at once (across
+   * different symbols in their own book). A real, honestly-computable
+   * signal from data that already exists — never a fabricated portfolio-
+   * return metric (concentration/correlation/drawdown/risk-adjusted
+   * contribution/cash utilization all need historical portfolio-value
+   * snapshots this app doesn't persist — see
+   * WAVJOR_PRE_PHASE_31_COMPLETION_REPORT.md's own honest gap list).
+   */
+  usersWithConflictingRecommendations: number;
+  distinctUsersWithAnySignal: number;
 };
 
 const EMPTY_PORTFOLIO_RESEARCH: PortfolioResearchReport = {
@@ -278,15 +361,35 @@ const EMPTY_PORTFOLIO_RESEARCH: PortfolioResearchReport = {
   favorableCount: 0,
   unfavorableCount: 0,
   favorableRatePercent: null,
+  usersWithConflictingRecommendations: 0,
+  distinctUsersWithAnySignal: 0,
 };
 
 export async function getPortfolioResearchReport(): Promise<PortfolioResearchReport> {
   try {
     const supabase = createAdminClient();
     const [{ data: snapshots }, evaluations] = await Promise.all([
-      supabase.from("decision_snapshots").select("symbol, action").limit(MAX_BOUNDED_ROWS),
+      supabase.from("decision_snapshots").select("user_id, symbol, action").limit(MAX_BOUNDED_ROWS),
       listOutcomeEvaluations(),
     ]);
+
+    const buyFamilyUsers = new Set<string>();
+    const sellFamilyUsers = new Set<string>();
+    const anySignalUsers = new Set<string>();
+    for (const row of snapshots ?? []) {
+      if (BUY_FAMILY_ACTIONS.has(row.action)) {
+        buyFamilyUsers.add(row.user_id);
+        anySignalUsers.add(row.user_id);
+      }
+      if (SELL_FAMILY_ACTIONS.has(row.action)) {
+        sellFamilyUsers.add(row.user_id);
+        anySignalUsers.add(row.user_id);
+      }
+    }
+    let usersWithConflictingRecommendations = 0;
+    for (const userId of buyFamilyUsers) {
+      if (sellFamilyUsers.has(userId)) usersWithConflictingRecommendations += 1;
+    }
 
     const buySignals = (snapshots ?? []).filter((row) => BUY_FAMILY_ACTIONS.has(row.action));
     const outcomeBySymbol = new Map<string, OutcomeEvaluation>();
@@ -313,6 +416,8 @@ export async function getPortfolioResearchReport(): Promise<PortfolioResearchRep
       favorableCount,
       unfavorableCount: matchedToOutcome - favorableCount,
       favorableRatePercent: matchedToOutcome > 0 ? (favorableCount / matchedToOutcome) * 100 : null,
+      usersWithConflictingRecommendations,
+      distinctUsersWithAnySignal: anySignalUsers.size,
     };
   } catch (error) {
     console.error("[admin/research-data] getPortfolioResearchReport failed — degrading to empty", error);
@@ -374,17 +479,162 @@ export function deriveLearningObservations(report: CalibrationReport): LearningO
   return observations;
 }
 
+function average(values: number[]): number | null {
+  if (values.length === 0) return null;
+  return values.reduce((sum, v) => sum + v, 0) / values.length;
+}
+
+function buildPerformanceCategories(params: {
+  calibration: CalibrationReport;
+  decisionMemory: DecisionMemoryStats;
+  outcomeMemory: OutcomeMemoryStats;
+  pipelineHealthy: boolean;
+  resolvedEvaluations: OutcomeEvaluation[];
+}): PerformanceCategoryResult[] {
+  const { calibration, decisionMemory, outcomeMemory, pipelineHealthy, resolvedEvaluations } = params;
+  const overall = calibration.overall;
+
+  const dataReadiness: PerformanceCategoryResult =
+    decisionMemory.totalSnapshots > 0
+      ? {
+          category: "DATA_READINESS",
+          status: "MEASURED",
+          value: `${decisionMemory.totalSnapshots} decisions, ${outcomeMemory.totalEvaluations} evaluations`,
+          note: "Real counts from decision_snapshots/outcome_evaluations.",
+        }
+      : { category: "DATA_READINESS", status: "NOT_ENOUGH_DATA", value: null, note: "No decisions recorded yet." };
+
+  const systemHealth: PerformanceCategoryResult = {
+    category: "SYSTEM_HEALTH",
+    status: "MEASURED",
+    value: pipelineHealthy ? "Healthy" : "Stale or unknown",
+    note: "Background orchestration pipeline's own last-run staleness check (Phase 15's 30-minute rule).",
+  };
+
+  const decisionVolume: PerformanceCategoryResult =
+    decisionMemory.totalSnapshots > 0
+      ? {
+          category: "DECISION_VOLUME",
+          status: "MEASURED",
+          value: `${decisionMemory.totalSnapshots} across ${decisionMemory.distinctUsers} user(s), ${decisionMemory.distinctSymbols} symbol(s)`,
+          note: "Real decision_snapshots count.",
+        }
+      : { category: "DECISION_VOLUME", status: "NOT_ENOUGH_DATA", value: null, note: "No decisions recorded yet." };
+
+  const outcomeResolution: PerformanceCategoryResult =
+    outcomeMemory.totalEvaluations > 0
+      ? {
+          category: "OUTCOME_RESOLUTION",
+          status: "MEASURED",
+          value: `${outcomeMemory.resolved}/${outcomeMemory.totalEvaluations} resolved`,
+          note: `${outcomeMemory.pending} pending, ${outcomeMemory.insufficientData} insufficient data.`,
+        }
+      : { category: "OUTCOME_RESOLUTION", status: "NOT_ENOUGH_DATA", value: null, note: "No evaluations exist yet." };
+
+  const calibrationCategory: PerformanceCategoryResult = {
+    category: "CALIBRATION",
+    status: "NOT_IMPLEMENTED",
+    value: null,
+    note:
+      "True confidence calibration (do stated confidence levels resolve at that real frequency) needs outcomes " +
+      "sliced by confidence band — CalibrationReport only slices by setup quality/cause/horizon today. A real, " +
+      "named gap, not fabricated. See ACCURACY for the real overall hit rate this app does measure.",
+  };
+
+  const accuracy: PerformanceCategoryResult =
+    overall.hitRatePercent === null
+      ? { category: "ACCURACY", status: "NOT_ENOUGH_DATA", value: null, note: "No resolved directional evaluations yet." }
+      : !overall.isReliableSampleSize
+        ? {
+            category: "ACCURACY",
+            status: "NOT_ENOUGH_DATA",
+            value: null,
+            note: `Only ${overall.correctCount + overall.incorrectCount} resolved directional evaluations — below the ${MIN_RELIABLE_SAMPLE_SIZE}-sample reliability bar.`,
+          }
+        : {
+            category: "ACCURACY",
+            status: "MEASURED",
+            value: overall.hitRateConfidenceInterval95Percent
+              ? `${overall.hitRatePercent.toFixed(0)}% (95% CI ${overall.hitRateConfidenceInterval95Percent[0].toFixed(0)}–${overall.hitRateConfidenceInterval95Percent[1].toFixed(0)}%)`
+              : `${overall.hitRatePercent.toFixed(0)}%`,
+            note: `Real hit rate over ${overall.correctCount + overall.incorrectCount} resolved directional evaluations.`,
+          };
+
+  const realizedReturns = resolvedEvaluations
+    .map((e) => e.realizedReturnPercent)
+    .filter((v): v is number => v !== null);
+  const returnLike: PerformanceCategoryResult =
+    realizedReturns.length >= MIN_RELIABLE_SAMPLE_SIZE
+      ? {
+          category: "RETURN_LIKE",
+          status: "MEASURED",
+          value: `${average(realizedReturns)!.toFixed(2)}% avg`,
+          note: `Average realized return of ${realizedReturns.length} evaluated SITUATIONS, not a portfolio-level return — this app doesn't persist historical portfolio value.`,
+        }
+      : {
+          category: "RETURN_LIKE",
+          status: "NOT_ENOUGH_DATA",
+          value: null,
+          note: `Only ${realizedReturns.length} resolved evaluations with a real return — below the ${MIN_RELIABLE_SAMPLE_SIZE}-sample bar.`,
+        };
+
+  const maeValues = resolvedEvaluations.map((e) => e.maePercent).filter((v): v is number => v !== null);
+  const drawdownLike: PerformanceCategoryResult =
+    maeValues.length >= MIN_RELIABLE_SAMPLE_SIZE
+      ? {
+          category: "DRAWDOWN_LIKE",
+          status: "MEASURED",
+          value: `${average(maeValues)!.toFixed(2)}% avg MAE`,
+          note: `Average Max Adverse Excursion across ${maeValues.length} resolved evaluations — a real, already-persisted field, per-situation not per-portfolio.`,
+        }
+      : {
+          category: "DRAWDOWN_LIKE",
+          status: "NOT_ENOUGH_DATA",
+          value: null,
+          note: `Only ${maeValues.length} resolved evaluations with a real MAE — below the ${MIN_RELIABLE_SAMPLE_SIZE}-sample bar.`,
+        };
+
+  const benchmarkComparison: PerformanceCategoryResult = {
+    category: "BENCHMARK_COMPARISON",
+    status: "NOT_IMPLEMENTED",
+    value: null,
+    note: "No benchmark-relative outcome computation exists yet (Market Regime Lab fetches SPX for regime classification, not for a return comparison).",
+  };
+
+  return [
+    dataReadiness,
+    systemHealth,
+    decisionVolume,
+    outcomeResolution,
+    calibrationCategory,
+    accuracy,
+    returnLike,
+    drawdownLike,
+    benchmarkComparison,
+  ];
+}
+
 export async function getPerformanceScorecard(): Promise<PerformanceScorecard> {
-  const [calibration, decisionMemory, outcomeMemory, orchestration] = await Promise.all([
+  const [calibration, decisionMemory, outcomeMemory, orchestration, evaluations] = await Promise.all([
     getCalibrationReport(),
     getDecisionMemoryStats(),
     getOutcomeMemoryStats(),
     getOrchestrationDiagnostics(),
+    listOutcomeEvaluations().catch(() => [] as OutcomeEvaluation[]),
   ]);
 
   const pipelineHealthy =
     orchestration.lastRunAt !== null &&
     Date.now() - new Date(orchestration.lastRunAt).getTime() <= 30 * 60_000;
 
-  return { calibration, decisionMemory, outcomeMemory, pipelineHealthy };
+  const resolvedEvaluations = evaluations.filter((e) => e.status === "RESOLVED");
+  const categories = buildPerformanceCategories({
+    calibration,
+    decisionMemory,
+    outcomeMemory,
+    pipelineHealthy,
+    resolvedEvaluations,
+  });
+
+  return { calibration, decisionMemory, outcomeMemory, pipelineHealthy, categories };
 }

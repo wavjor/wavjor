@@ -1,4 +1,5 @@
 import type { DecisionUserProfile } from "@/features/investment-profile/types";
+import { HUMAN_ACTION_ENGINE_VERSION } from "@/features/human-action-engine/builder";
 import type { HumanActionDecision, HumanActionDecisionSnapshot } from "@/features/human-action-engine/types";
 import type { ThesisHealthComparisonInput } from "@/features/evidence-engine/health-types";
 import type { DecisionEventReasonCode, DecisionSnapshot } from "@/features/decision-tracking/types";
@@ -95,6 +96,7 @@ export function buildDecisionSnapshot(params: {
         ? observedAt
         : (previous?.positionContextChangedAt ?? observedAt),
     primaryReasonCode: derivePrimaryReasonCode(decision),
+    engineVersion: HUMAN_ACTION_ENGINE_VERSION,
   };
 }
 

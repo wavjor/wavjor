@@ -184,6 +184,20 @@ export type DecisionSnapshot = {
   positionContextChangedAt: string;
 
   primaryReasonCode: DecisionEventReasonCode | null;
+
+  /**
+   * Research Gap Closure (Pre-Phase-31 completion pass) — mirrors
+   * `HUMAN_ACTION_ENGINE_VERSION` (`human-action-engine/builder.ts`)
+   * verbatim at snapshot-build time. A real gap: without this, a future
+   * policy-version change (Phase 24's Experiment Framework will eventually
+   * need exactly this) couldn't tell a decision made under the old logic
+   * apart from one made under the new logic just by looking at the
+   * snapshot. No migration needed — lives only in the existing `payload
+   * jsonb` column. Legacy rows predating this field normalize to `1`
+   * (`snapshot-normalize.ts`) — the only version that has ever run in
+   * production, an honest backfill, not a guess.
+   */
+  engineVersion: number;
 };
 
 /**

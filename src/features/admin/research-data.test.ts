@@ -8,6 +8,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { getCalibrationReport } from "@/features/outcome-evaluation/service";
 import { getOrchestrationDiagnostics } from "@/features/admin/orchestration-diagnostics";
 import {
+  classifyFailureCategory,
   deriveLearningObservations,
   getDecisionMemoryStats,
   getFailureAnalysis,
@@ -16,6 +17,7 @@ import {
   getPortfolioResearchReport,
   getSymbolReplayTimeline,
 } from "@/features/admin/research-data";
+import type { OutcomeEvaluation } from "@/features/outcome-evaluation/types";
 
 function mockClient(tables: {
   decisionSnapshots?: { user_id: string; symbol: string; action: string; observed_at: string }[];
@@ -201,12 +203,54 @@ describe("getFailureAnalysis", () => {
   });
 });
 
+describe("classifyFailureCategory — Research Gap Closure taxonomy", () => {
+  function baseEvaluation(overrides: Partial<OutcomeEvaluation> = {}): OutcomeEvaluation {
+    return {
+      radarSituationId: "r1",
+      symbol: "AAPL",
+      expectedDirection: "POSITIVE",
+      horizon: "SWING",
+      anchorAt: "2026-08-01",
+      anchorPrice: 100,
+      windowTradingDays: 20,
+      elapsedTradingDays: 20,
+      status: "RESOLVED",
+      realizedReturnPercent: -3,
+      directionOutcome: "INCORRECT",
+      mfePercent: null,
+      maePercent: null,
+      invalidationTimingTradingDays: null,
+      setupQualityBand: null,
+      causeClassification: null,
+      evaluatedAt: "2026-08-25T00:00:00.000Z",
+      reasonCodes: [],
+      ...overrides,
+    };
+  }
+
+  it("never-invalidated (no early warning ever fired) -> THESIS_ERROR", () => {
+    expect(classifyFailureCategory(baseEvaluation({ invalidationTimingTradingDays: null }))).toBe("THESIS_ERROR");
+  });
+
+  it("invalidated early in the window (a real warning fired, still called a miss) -> TIMING_ERROR", () => {
+    expect(
+      classifyFailureCategory(baseEvaluation({ windowTradingDays: 20, invalidationTimingTradingDays: 3 })),
+    ).toBe("TIMING_ERROR");
+  });
+
+  it("invalidated late in the window -> UNCATEGORIZED, never forced into either specific bucket", () => {
+    expect(
+      classifyFailureCategory(baseEvaluation({ windowTradingDays: 20, invalidationTimingTradingDays: 18 })),
+    ).toBe("UNCATEGORIZED");
+  });
+});
+
 describe("getPerformanceScorecard", () => {
   const CALIBRATION = {
     generatedAt: "2026-08-15T00:00:00.000Z",
     totalEvaluations: 10,
     resolvedEvaluations: 8,
-    overall: { key: "overall", sampleSize: 8, correctCount: 6, incorrectCount: 2, flatCount: 0, unknownCount: 0, hitRatePercent: 75, averageRealizedReturnPercent: 1.2 },
+    overall: { key: "overall", sampleSize: 8, correctCount: 6, incorrectCount: 2, flatCount: 0, unknownCount: 0, hitRatePercent: 75, averageRealizedReturnPercent: 1.2, hitRateConfidenceInterval95Percent: null, isReliableSampleSize: true },
     bySetupQuality: [],
     byCauseClassification: [],
     byHorizon: [],
@@ -242,6 +286,99 @@ describe("getPerformanceScorecard", () => {
 
     expect(result.pipelineHealthy).toBe(false);
   });
+
+  it("Research Gap Closure — with zero decisions/evaluations, every data-dependent category is NOT_ENOUGH_DATA, never a fabricated zero", async () => {
+    vi.mocked(createAdminClient).mockReturnValue(mockClient({}));
+    vi.mocked(getCalibrationReport).mockResolvedValue({
+      generatedAt: "2026-08-15T00:00:00.000Z",
+      totalEvaluations: 0,
+      resolvedEvaluations: 0,
+      overall: {
+        key: "overall",
+        sampleSize: 0,
+        correctCount: 0,
+        incorrectCount: 0,
+        flatCount: 0,
+        unknownCount: 0,
+        hitRatePercent: null,
+        averageRealizedReturnPercent: null,
+        hitRateConfidenceInterval95Percent: null,
+        isReliableSampleSize: false,
+      },
+      bySetupQuality: [],
+      byCauseClassification: [],
+      byHorizon: [],
+    });
+    vi.mocked(getOrchestrationDiagnostics).mockResolvedValue({
+      lastRunAt: new Date().toISOString(),
+      last24h: { succeeded: 1, failed: 0, skipped: 0 },
+      jobBacklog: { pending: 0, running: 0 },
+      recentFailures: [],
+    });
+
+    const result = await getPerformanceScorecard();
+
+    const byCategory = Object.fromEntries(result.categories.map((c) => [c.category, c]));
+    expect(byCategory.DATA_READINESS.status).toBe("NOT_ENOUGH_DATA");
+    expect(byCategory.DECISION_VOLUME.status).toBe("NOT_ENOUGH_DATA");
+    expect(byCategory.OUTCOME_RESOLUTION.status).toBe("NOT_ENOUGH_DATA");
+    expect(byCategory.ACCURACY.status).toBe("NOT_ENOUGH_DATA");
+    expect(byCategory.RETURN_LIKE.status).toBe("NOT_ENOUGH_DATA");
+    expect(byCategory.DRAWDOWN_LIKE.status).toBe("NOT_ENOUGH_DATA");
+    // Every not-measured category has value: null -- never "0" standing in for unknown.
+    for (const category of result.categories) {
+      if (category.status !== "MEASURED") expect(category.value).toBeNull();
+    }
+    // System health is still genuinely measurable even with zero decisions.
+    expect(byCategory.SYSTEM_HEALTH.status).toBe("MEASURED");
+    // These two are honestly not built yet, regardless of data volume.
+    expect(byCategory.CALIBRATION.status).toBe("NOT_IMPLEMENTED");
+    expect(byCategory.BENCHMARK_COMPARISON.status).toBe("NOT_IMPLEMENTED");
+  });
+
+  it("Research Gap Closure — a real, reliable sample produces MEASURED accuracy/return-like/drawdown-like values", async () => {
+    const resolvedRows = Array.from({ length: 6 }, (_, i) => ({
+      status: "RESOLVED",
+      directionOutcome: i < 5 ? "CORRECT" : "INCORRECT",
+      realizedReturnPercent: 2,
+      maePercent: -1.5,
+    }));
+    vi.mocked(createAdminClient).mockReturnValue(mockClient({ outcomeEvaluations: resolvedRows }));
+    vi.mocked(getCalibrationReport).mockResolvedValue({
+      generatedAt: "2026-08-15T00:00:00.000Z",
+      totalEvaluations: 6,
+      resolvedEvaluations: 6,
+      overall: {
+        key: "overall",
+        sampleSize: 6,
+        correctCount: 5,
+        incorrectCount: 1,
+        flatCount: 0,
+        unknownCount: 0,
+        hitRatePercent: (5 / 6) * 100,
+        averageRealizedReturnPercent: 2,
+        hitRateConfidenceInterval95Percent: [45, 98],
+        isReliableSampleSize: true,
+      },
+      bySetupQuality: [],
+      byCauseClassification: [],
+      byHorizon: [],
+    });
+    vi.mocked(getOrchestrationDiagnostics).mockResolvedValue({
+      lastRunAt: new Date().toISOString(),
+      last24h: { succeeded: 1, failed: 0, skipped: 0 },
+      jobBacklog: { pending: 0, running: 0 },
+      recentFailures: [],
+    });
+
+    const result = await getPerformanceScorecard();
+
+    const byCategory = Object.fromEntries(result.categories.map((c) => [c.category, c]));
+    expect(byCategory.ACCURACY.status).toBe("MEASURED");
+    expect(byCategory.ACCURACY.value).toContain("83%");
+    expect(byCategory.RETURN_LIKE.status).toBe("MEASURED");
+    expect(byCategory.DRAWDOWN_LIKE.status).toBe("MEASURED");
+  });
 });
 
 describe("getPortfolioResearchReport", () => {
@@ -271,6 +408,27 @@ describe("getPortfolioResearchReport", () => {
     expect(result.favorableCount).toBe(1);
     expect(result.unfavorableCount).toBe(1);
     expect(result.favorableRatePercent).toBe(50);
+    // u1 only has a buy-family (AAPL) and an unrelated STAY_AWAY (MSFT) --
+    // STAY_AWAY isn't sell-family, so this is not a real conflict.
+    expect(result.usersWithConflictingRecommendations).toBe(0);
+  });
+
+  it("Research Gap Closure — counts a user with BOTH a buy-family and a sell-family signal as conflicting", async () => {
+    vi.mocked(createAdminClient).mockReturnValue(
+      mockClient({
+        decisionSnapshots: [
+          { user_id: "u1", symbol: "AAPL", action: "CONSIDER_BUYING", observed_at: "2026-08-10T00:00:00.000Z" },
+          { user_id: "u1", symbol: "TSLA", action: "CONSIDER_REDUCING", observed_at: "2026-08-10T00:00:00.000Z" },
+          { user_id: "u2", symbol: "MSFT", action: "CONSIDER_ADDING", observed_at: "2026-08-10T00:00:00.000Z" },
+        ],
+        outcomeEvaluations: [],
+      }),
+    );
+
+    const result = await getPortfolioResearchReport();
+
+    expect(result.usersWithConflictingRecommendations).toBe(1);
+    expect(result.distinctUsersWithAnySignal).toBe(2);
   });
 
   it("degrades to the honest empty shape on a query failure", async () => {
@@ -279,6 +437,7 @@ describe("getPortfolioResearchReport", () => {
     const result = await getPortfolioResearchReport();
 
     expect(result.favorableRatePercent).toBeNull();
+    expect(result.usersWithConflictingRecommendations).toBe(0);
   });
 });
 
@@ -287,12 +446,12 @@ describe("deriveLearningObservations", () => {
     generatedAt: "2026-08-15T00:00:00.000Z",
     totalEvaluations: 30,
     resolvedEvaluations: 30,
-    overall: { key: "overall", sampleSize: 30, correctCount: 15, incorrectCount: 15, flatCount: 0, unknownCount: 0, hitRatePercent: 50, averageRealizedReturnPercent: 0 },
+    overall: { key: "overall", sampleSize: 30, correctCount: 15, incorrectCount: 15, flatCount: 0, unknownCount: 0, hitRatePercent: 50, averageRealizedReturnPercent: 0, hitRateConfidenceInterval95Percent: null, isReliableSampleSize: true },
     bySetupQuality: [
-      { key: "HIGH_QUALITY", sampleSize: 10, correctCount: 8, incorrectCount: 2, flatCount: 0, unknownCount: 0, hitRatePercent: 80, averageRealizedReturnPercent: 2 },
-      { key: "WATCHING", sampleSize: 8, correctCount: 2, incorrectCount: 6, flatCount: 0, unknownCount: 0, hitRatePercent: 25, averageRealizedReturnPercent: -1 },
+      { key: "HIGH_QUALITY", sampleSize: 10, correctCount: 8, incorrectCount: 2, flatCount: 0, unknownCount: 0, hitRatePercent: 80, averageRealizedReturnPercent: 2, hitRateConfidenceInterval95Percent: null, isReliableSampleSize: true },
+      { key: "WATCHING", sampleSize: 8, correctCount: 2, incorrectCount: 6, flatCount: 0, unknownCount: 0, hitRatePercent: 25, averageRealizedReturnPercent: -1, hitRateConfidenceInterval95Percent: null, isReliableSampleSize: true },
       // Below the minimum sample size -- must not produce an observation.
-      { key: "EARLY_SETUP", sampleSize: 2, correctCount: 0, incorrectCount: 2, flatCount: 0, unknownCount: 0, hitRatePercent: 0, averageRealizedReturnPercent: -3 },
+      { key: "EARLY_SETUP", sampleSize: 2, correctCount: 0, incorrectCount: 2, flatCount: 0, unknownCount: 0, hitRatePercent: 0, averageRealizedReturnPercent: -3, hitRateConfidenceInterval95Percent: null, isReliableSampleSize: true },
     ],
     byCauseClassification: [],
     byHorizon: [],
