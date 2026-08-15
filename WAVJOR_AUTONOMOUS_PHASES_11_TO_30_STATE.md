@@ -71,8 +71,16 @@ Report: `SMART_ALERTS_V3_REPORT.md`. Summary:
 | 11 — Smart Alerts V3 | **DEPLOYED** | be647cc |
 | 12 — i18n | **PASS** (migration application DEFERRED — see below) | 922369a |
 | 13 — Mobile/Accessibility/Trust | **PASS** | 87db3fd |
-| 14 — Settings/Account/User Data | **PASS** (account deletion DEFERRED) | (about to commit) |
-| 15–30 | Not started | — |
+| 14 — Settings/Account/User Data | **PASS** (account deletion DEFERRED) | d70d497 |
+| 15 — Internal Admin/Diagnostics | **PASS** | (about to commit) |
+| 16–30 | Not started | — |
+
+## PHASE 15 — Internal Admin/Diagnostics (about to commit/push)
+
+Report: `INTERNAL_ADMIN_DIAGNOSTICS_V1_REPORT.md`. Summary:
+- Audit found zero visibility into the pg_cron background orchestration pipeline itself (only user/traffic/FMP/AI health existed) — a cron job silently stopping would be invisible without a direct DB query.
+- Built `getOrchestrationDiagnostics()` (last run time, 24h succeeded/failed/skipped, job backlog, recent failures) + `PipelineDiagnosticsCard`, wired into the existing `/admin` overview page. Flags "Stale" past 30 minutes since last run.
+- Tests: +3. Gates: typecheck/lint(0 new)/test(3413/3413)/build all passed.
 
 ## PHASE 14 — Settings/Account/User Data (about to commit/push)
 

@@ -3,21 +3,19 @@ import { Gauge, ShieldCheck, Users } from "lucide-react";
 import { SectionHeader } from "@/components/ui/section-header";
 import { StatCard } from "@/components/ui/stat-card";
 import { getAdminOverviewStats } from "@/features/admin/data";
+import { getOrchestrationDiagnostics } from "@/features/admin/orchestration-diagnostics";
 import { formatCompactNumber } from "@/lib/utils";
 import { TrafficAnalyticsCard } from "@/components/admin/traffic-analytics-card";
 import { SystemHealthCard } from "@/components/admin/system-health-card";
+import { PipelineDiagnosticsCard } from "@/components/admin/pipeline-diagnostics-card";
 
 export const metadata: Metadata = { title: "Admin Overview · Wavjor" };
 
 export default async function AdminOverviewPage() {
-  const {
-    totalUsers,
-    planDistribution,
-    staffCount,
-    fmpDailyUsage,
-    marketDataHealth,
-    aiProviderStatus,
-  } = await getAdminOverviewStats();
+  const [
+    { totalUsers, planDistribution, staffCount, fmpDailyUsage, marketDataHealth, aiProviderStatus },
+    orchestrationDiagnostics,
+  ] = await Promise.all([getAdminOverviewStats(), getOrchestrationDiagnostics()]);
 
   return (
     <div className="flex flex-col gap-8">
@@ -71,6 +69,17 @@ export default async function AdminOverviewPage() {
             icon={ShieldCheck}
           />
           <SystemHealthCard health={marketDataHealth} aiProviderStatus={aiProviderStatus} />
+        </div>
+      </section>
+
+      <section className="flex flex-col gap-4">
+        <SectionHeader
+          eyebrow="Diagnostics"
+          title="Background orchestration pipeline"
+          description="pg_cron -> pg_net -> the internal orchestration run endpoint — real run history, not a synthetic ping."
+        />
+        <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+          <PipelineDiagnosticsCard diagnostics={orchestrationDiagnostics} />
         </div>
       </section>
     </div>
