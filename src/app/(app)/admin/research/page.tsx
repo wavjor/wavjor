@@ -13,6 +13,10 @@ import { ResearchLabPanels } from "@/components/admin/research-lab-panels";
 import { SymbolReplayPanel } from "@/components/admin/symbol-replay-panel";
 import { ExperimentsPanel } from "@/components/admin/experiments-panel";
 import { getExperimentsOverview } from "@/features/experiments/actions";
+import { MarketRegimePanel } from "@/components/admin/market-regime-panel";
+import { getRegimeSnapshotsAdmin } from "@/features/market-regime/actions";
+import { getRetroactiveRegimeReport } from "@/features/market-regime/retroactive";
+import { requirePanelAdmin } from "@/lib/admin/guard";
 
 export const metadata: Metadata = { title: "Admin · Research Lab · Wavjor" };
 
@@ -29,16 +33,28 @@ export default async function AdminResearchPage({
   searchParams: Promise<{ symbol?: string }>;
 }) {
   const { symbol } = await searchParams;
-  const [decisionMemory, outcomeMemory, failureAnalysis, scorecard, portfolioResearch, replayTimeline, experimentsOverview] =
-    await Promise.all([
-      getDecisionMemoryStats(),
-      getOutcomeMemoryStats(),
-      getFailureAnalysis(),
-      getPerformanceScorecard(),
-      getPortfolioResearchReport(),
-      symbol ? getSymbolReplayTimeline(symbol) : Promise.resolve(null),
-      getExperimentsOverview(),
-    ]);
+  const admin = await requirePanelAdmin();
+  const [
+    decisionMemory,
+    outcomeMemory,
+    failureAnalysis,
+    scorecard,
+    portfolioResearch,
+    replayTimeline,
+    experimentsOverview,
+    regimeSnapshots,
+    retroactiveRegime,
+  ] = await Promise.all([
+    getDecisionMemoryStats(),
+    getOutcomeMemoryStats(),
+    getFailureAnalysis(),
+    getPerformanceScorecard(),
+    getPortfolioResearchReport(),
+    symbol ? getSymbolReplayTimeline(symbol) : Promise.resolve(null),
+    getExperimentsOverview(),
+    getRegimeSnapshotsAdmin(),
+    getRetroactiveRegimeReport(),
+  ]);
   const learningObservations = deriveLearningObservations(scorecard.calibration);
 
   return (
@@ -55,6 +71,11 @@ export default async function AdminResearchPage({
         scorecard={scorecard}
         portfolioResearch={portfolioResearch}
         learningObservations={learningObservations}
+      />
+      <MarketRegimePanel
+        snapshots={regimeSnapshots}
+        retroactive={retroactiveRegime}
+        isSuperAdmin={admin.adminRole === "super_admin"}
       />
       <ExperimentsPanel overview={experimentsOverview} />
       <SymbolReplayPanel symbol={symbol ?? ""} timeline={replayTimeline} />
