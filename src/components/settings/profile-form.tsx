@@ -1,18 +1,21 @@
 "use client";
 
-import { useTransition } from "react";
+import { useState, useTransition } from "react";
+import { useRouter } from "next/navigation";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { Camera } from "lucide-react";
 import { toast } from "sonner";
 import { updateProfileSchema, type UpdateProfileInput } from "@/features/settings/schema";
-import { updateProfile } from "@/features/settings/actions";
+import { updateProfile, updateLocalePreference } from "@/features/settings/actions";
+import { SUPPORTED_LOCALES, type Locale } from "@/i18n/locales";
 import { useUIStore } from "@/stores/ui-store";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { DataExportCard } from "@/components/settings/data-export-card";
 import {
   Select,
   SelectContent,
@@ -44,14 +47,24 @@ function initialsFrom(name: string) {
     .join("");
 }
 
+const LOCALE_LABEL: Record<Locale, string> = {
+  en: "English",
+  tr: "Türkçe",
+};
+
 export function ProfileForm({
   defaultFullName = "",
   email = "",
+  defaultLocale = "en",
 }: {
   defaultFullName?: string;
   email?: string;
+  defaultLocale?: Locale;
 }) {
+  const router = useRouter();
   const [isPending, startTransition] = useTransition();
+  const [isLocalePending, startLocaleTransition] = useTransition();
+  const [locale, setLocale] = useState<Locale>(defaultLocale);
   const timezone = useUIStore((state) => state.timezone);
   const setTimezone = useUIStore((state) => state.setTimezone);
   const {
@@ -69,6 +82,22 @@ export function ProfileForm({
     if (!value) return;
     setTimezone(value);
     toast.success("Time zone updated.");
+  }
+
+  function handleLocaleChange(value: string | null) {
+    if (!value || !SUPPORTED_LOCALES.includes(value as Locale)) return;
+    const next = value as Locale;
+    setLocale(next);
+    startLocaleTransition(async () => {
+      const result = await updateLocalePreference({ locale: next });
+      if ("error" in result) {
+        toast.error(result.error);
+        setLocale(defaultLocale);
+        return;
+      }
+      toast.success("Language updated.");
+      router.refresh();
+    });
   }
 
   function onSubmit(data: UpdateProfileInput) {
@@ -143,12 +172,32 @@ export function ProfileForm({
                 Saved locally on this device — applies to timestamps across Wavjor.
               </p>
             </div>
+            <div className="flex flex-col gap-2">
+              <Label htmlFor="locale">Language</Label>
+              <Select value={locale} onValueChange={handleLocaleChange} disabled={isLocalePending}>
+                <SelectTrigger id="locale">
+                  <SelectValue>{(value: Locale) => LOCALE_LABEL[value]}</SelectValue>
+                </SelectTrigger>
+                <SelectContent>
+                  {SUPPORTED_LOCALES.map((code) => (
+                    <SelectItem key={code} value={code}>
+                      {LOCALE_LABEL[code]}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+              <p className="text-muted-foreground text-xs">
+                Applies across Wavjor once saved — always wins over your browser&apos;s language.
+              </p>
+            </div>
             <Button type="submit" disabled={isPending} className="w-fit">
               {isPending ? "Saving..." : "Save changes"}
             </Button>
           </form>
         </CardContent>
       </Card>
+
+      <DataExportCard />
     </div>
   );
 }

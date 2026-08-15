@@ -70,8 +70,17 @@ Report: `SMART_ALERTS_V3_REPORT.md`. Summary:
 | P0 hotfix | **DEPLOYED** | 75ab824 |
 | 11 — Smart Alerts V3 | **DEPLOYED** | be647cc |
 | 12 — i18n | **PASS** (migration application DEFERRED — see below) | 922369a |
-| 13 — Mobile/Accessibility/Trust | **PASS** | (about to commit) |
-| 14–30 | Not started | — |
+| 13 — Mobile/Accessibility/Trust | **PASS** | 87db3fd |
+| 14 — Settings/Account/User Data | **PASS** (account deletion DEFERRED) | (about to commit) |
+| 15–30 | Not started | — |
+
+## PHASE 14 — Settings/Account/User Data (about to commit/push)
+
+Report: `SETTINGS_ACCOUNT_USER_DATA_V1_REPORT.md`. Summary:
+- Wired Phase 12's locale preference into a real Settings UI control (Profile page, next to Time zone) — still blocked on the same pending migration approval to actually persist.
+- Audit found zero existing account-management functionality (no export, no deletion) — built real data export (`buildUserDataExport()` + `exportUserData()` action + `DataExportCard` UI, "Download my data").
+- Account deletion DEFERRED — requires a retention/grace-period policy decision (or a second pending migration), not an engineering call.
+- Tests: +3. Gates: typecheck/lint(0 new)/test(3410/3410)/build all passed.
 
 ## PHASE 13 — Mobile/Accessibility/Trust (about to commit/push)
 

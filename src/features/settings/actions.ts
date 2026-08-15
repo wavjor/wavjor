@@ -4,6 +4,7 @@ import { cookies } from "next/headers";
 import { revalidatePath } from "next/cache";
 import { resolveSession } from "@/lib/session";
 import { LOCALE_COOKIE_NAME } from "@/i18n/locales";
+import { buildUserDataExport } from "@/features/settings/export";
 import {
   changePasswordSchema,
   updateLocalePreferenceSchema,
@@ -156,4 +157,21 @@ export async function updateLocalePreference(
 
   revalidatePath("/", "layout");
   return { success: true };
+}
+
+/**
+ * Settings/Account/User Data V1 (Phase 14) — data portability. Returns the
+ * user's own data as a JSON string for client-side download; never accepts
+ * a client-supplied user id (same discipline as every other action here).
+ * Dev-preview has no real rows to export, so it returns an honest error
+ * rather than fabricating a sample file.
+ */
+export async function exportUserData(): Promise<{ error: string } | { success: true; json: string }> {
+  const { user, isPreview, supabase } = await resolveSession();
+  if (!user) {
+    return { error: isPreview ? "Data export isn't available in preview mode." : "Not authenticated." };
+  }
+
+  const data = await buildUserDataExport(user.id, supabase);
+  return { success: true, json: JSON.stringify(data, null, 2) };
 }
