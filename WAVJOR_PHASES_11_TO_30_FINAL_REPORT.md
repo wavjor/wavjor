@@ -65,4 +65,4 @@ Every phase that touched code ran the full gate sequence (`tsc --noEmit`, `eslin
 
 Phase 31 ($5,000 Shadow Portfolio) and everything after it (Design System, redesign, private beta, public launch) — not started, per the standing instruction to stop before Phase 31.
 
-**One item needs you specifically before further phases would be unblocked:** a decision on whether/when to apply the pending `db push` for the locale migration (and any future migration this run or a later one proposes) — the `supabase db push` step itself is blocked by the Claude Code permission classifier as a live production DB write, regardless of how safe the migration content is.
+The locale migration (`20260815010000_locale_preference.sql`) was reviewed, approved, applied, and production-verified on 2026-08-15 — no items remain open from this run. Any future migration will still need the same explicit approval, since `supabase db push` is blocked by the Claude Code permission classifier as a live production DB write regardless of how safe the migration content is.

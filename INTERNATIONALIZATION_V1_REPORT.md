@@ -25,12 +25,16 @@ Real i18n infrastructure — not a UI redesign, not a `[locale]` route-segment r
 - `vitest run`: 3407/3407 passed (full suite, including the +17 new).
 - `next build`: succeeds, all 33 routes generated, no new warnings.
 
-## DEFERRED — migration not yet applied to production
+## Migration applied — 2026-08-15, user-approved
 
-`20260815010000_locale_preference.sql` exists in the repo and is committed, but **`supabase db push` against the live linked project (`tirgsclrmsififkhbtso`) was blocked by the Claude Code permission classifier** as a live production database write requiring explicit user confirmation (this is a stricter gate than the broader autonomy grant for code changes — it falls under "hard-to-reverse, affects shared production systems" in my own standing operating rules). I surfaced this to the user directly and am not retrying/working around it.
+`20260815010000_locale_preference.sql` was initially DEFERRED: `supabase db push` was blocked by the Claude Code permission classifier as a live production database write requiring explicit user confirmation. The user reviewed a full decision report (schema changes, risk, rollback difficulty) and explicitly approved application.
 
-Practical consequence: `updateLocalePreference()` is built, gate-tested, and correct, but will return a Postgres error at runtime until the migration is applied (the column doesn't exist in prod yet). This is harmless today — the action has no caller yet (Phase 14 wires the Settings UI control that invokes it). The locale-resolution path itself (cookie → Accept-Language → default) works today with zero DB dependency, so `next-intl` is fully live in production the moment this deploys, independent of the migration.
+Applied via `supabase db push` (`node_modules/.bin/supabase db push`) and verified directly against production:
+- `supabase migration list` shows `20260815010000` matched local↔remote.
+- Both existing `user_settings` rows backfilled to `locale = 'en'`.
+- Check constraint enforced: an out-of-range value (`'fr'`) was rejected with `user_settings_locale_check` violation.
+- `updateLocalePreference()`'s underlying write path verified end-to-end for the controlled test user: wrote `'tr'`, wrote back `'en'`, confirmed via a full-row diff that no other `user_settings` column changed.
+- RLS unaffected: an anonymous (unauthenticated) client still receives an empty result set (`data: []`, no error) reading `user_settings`, same as before the migration — the migration issued no policy-related DDL.
+- Controlled test user's locale was already `'en'` before this test and is `'en'` after — no state left behind.
 
-**STOP_CONDITION: MISSING_CREDENTIAL / awaiting explicit user permission for a production DB write, not a missing credential per se — closest standing category is `DESTRUCTIVE_CHANGE_REQUIRED`'s spirit (any live prod schema write), even though the change itself is additive/safe.** Marked DEFERRED; all independent Phase 12 work completed and continuing to Phase 13.
-
-## Status: PASS (migration application DEFERRED pending user go-ahead)
+## Status: PASS (migration applied and production-verified)

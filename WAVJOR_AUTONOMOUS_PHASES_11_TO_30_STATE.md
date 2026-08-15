@@ -76,7 +76,7 @@ Report: `SMART_ALERTS_V3_REPORT.md`. Summary:
 |---|---|---|
 | P0 hotfix | **DEPLOYED** | 75ab824 |
 | 11 — Smart Alerts V3 | **DEPLOYED** | be647cc |
-| 12 — i18n | **PASS** (migration application DEFERRED — see below) | 922369a |
+| 12 — i18n | **PASS** (migration applied + verified 2026-08-15, user-approved) | 922369a |
 | 13 — Mobile/Accessibility/Trust | **PASS** | 87db3fd |
 | 14 — Settings/Account/User Data | **PASS** (account deletion DEFERRED) | d70d497 |
 | 15 — Internal Admin/Diagnostics | **PASS** | 5261745 |
@@ -201,7 +201,7 @@ Report: `INTERNATIONALIZATION_V1_REPORT.md`. Summary:
 - `next-intl` wired, cookie-based locale resolution (no `[locale]` URL segment — navigation architecture unchanged), English canonical + Turkish translation across 5 namespaces (common/humanAction/glossary/riskAlignment/thesisState).
 - `src/i18n/format.ts`: new locale-aware formatters, additive alongside the existing `en-US`-pinned ones in `lib/utils.ts` (not replaced — much larger/riskier retrofit than this phase's scope).
 - `updateLocalePreference()` server action built (Phase 12.7) — persists `user_settings.locale` + sets the resolution cookie in one step. Not yet wired to any UI control (Phase 14's job, 14.6).
-- **DEFERRED:** `supabase db push` for `20260815010000_locale_preference.sql` was blocked by the Claude Code permission classifier as a live production DB write requiring explicit user confirmation — surfaced to user directly, not worked around. The migration file is committed and ready; locale resolution itself has zero DB dependency and is fully live regardless.
+- **APPLIED 2026-08-15:** `supabase db push` for `20260815010000_locale_preference.sql` was initially blocked by the Claude Code permission classifier (live production DB write) and DEFERRED pending explicit user approval. User reviewed a full decision report and approved. Applied and production-verified: both existing rows backfilled to `'en'`, check constraint rejects out-of-range values, `updateLocalePreference()`'s write path confirmed (wrote `'tr'`, wrote back `'en'`, zero unrelated-field diff), RLS unaffected (anon client still denied), controlled test user's locale unchanged from before the test (`'en'`).
 - Tests: +17 (`locales.test.ts`, `format.test.ts`). Gates: typecheck/lint(0 new)/test(3407/3407)/build all passed.
 
 ## NEXT_TASK
