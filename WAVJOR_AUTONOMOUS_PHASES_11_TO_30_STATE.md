@@ -69,7 +69,7 @@ Report: `SMART_ALERTS_V3_REPORT.md`. Summary:
 |---|---|---|
 | P0 hotfix | **DEPLOYED** | 75ab824 |
 | 11 — Smart Alerts V3 | **DEPLOYED** | be647cc |
-| 12 — i18n | **PASS** (migration application DEFERRED — see below) | (about to commit) |
+| 12 — i18n | **PASS** (migration application DEFERRED — see below) | 922369a |
 | 13–30 | Not started | — |
 
 ## PHASE 12 — Internationalization (about to commit/push)
