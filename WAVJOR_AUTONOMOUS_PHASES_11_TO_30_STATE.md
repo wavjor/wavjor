@@ -76,8 +76,15 @@ Report: `SMART_ALERTS_V3_REPORT.md`. Summary:
 | 16 — Observability/Reliability | **PASS** | 9105d61 |
 | 17 — Security | **PASS** (CSP DEFERRED) | 644f2dd |
 | 18 — Analytics/Release Control | **PASS** | a1c063d |
-| 19 — Legal/Compliance Infrastructure | **PASS** (content DEFERRED) | (about to commit) |
-| 20–30 | Not started | — |
+| 19 — Legal/Compliance Infrastructure | **PASS** (content DEFERRED) | 9423d1a |
+| 20 — Billing/Business Model Readiness | **DEFERRED** (audit-only) | (about to commit) |
+| 21–30 | Not started | — |
+
+## PHASE 20 — Billing/Business Model Readiness (about to commit/push)
+
+Report: `BILLING_BUSINESS_MODEL_READINESS_V1_REPORT.md`. Summary:
+- Audited existing billing UI (simulated upgrade, honest "demo"/"no provider connected" labeling, no fake persistence) — already correctly scoped, no gap to close.
+- Real Stripe integration DEFERRED: `PAYMENT_PROVIDER_REQUIRED` + `PRICING_DECISION_REQUIRED`, both explicit stop conditions. No code changes this phase (audit-only, nothing speculative built).
 
 ## PHASE 19 — Legal/Compliance Infrastructure (about to commit/push)
 
