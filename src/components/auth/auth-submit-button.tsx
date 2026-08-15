@@ -12,13 +12,16 @@ export function AuthSubmitButton({
   isPending,
   pendingLabel,
   children,
+  disabled = false,
 }: {
   isPending: boolean;
   pendingLabel: string;
   children: React.ReactNode;
+  /** Additive (signup's consent checkbox) — every pre-existing call site omits this and keeps its exact prior behavior (`disabled` only tracks `isPending`). */
+  disabled?: boolean;
 }) {
   return (
-    <Button type="submit" disabled={isPending} className={AUTH_SUBMIT_BUTTON_CLASS}>
+    <Button type="submit" disabled={isPending || disabled} className={AUTH_SUBMIT_BUTTON_CLASS}>
       {!isPending && (
         <span
           aria-hidden="true"

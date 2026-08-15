@@ -9,6 +9,7 @@ import {
   resendVerificationEmailSchema,
   signupSchema,
 } from "@/features/auth/schema";
+import { getCurrentLegalDocumentVersion, recordLegalAcceptanceAdmin } from "@/features/legal/repository";
 
 const CALLBACK_URL = `${env.NEXT_PUBLIC_APP_URL}/api/auth/callback`;
 
@@ -34,7 +35,7 @@ export async function signUp(input: unknown): Promise<{ error: string }> {
   }
 
   const supabase = await createClient();
-  const { error } = await supabase.auth.signUp({
+  const { data, error } = await supabase.auth.signUp({
     email: parsed.data.email,
     password: parsed.data.password,
     options: {
@@ -44,6 +45,26 @@ export async function signUp(input: unknown): Promise<{ error: string }> {
   });
   if (error) {
     return { error: error.message };
+  }
+
+  // Legal/Compliance Technical Completion (Pre-Phase-31 pass) — the
+  // checkbox above already required `acceptedLegalTerms === true`; this
+  // records WHICH real, currently-live version they acknowledged. Uses the
+  // admin client (`recordLegalAcceptanceAdmin`) because no session/cookie
+  // exists yet when email confirmation is pending — `data.user.id` is
+  // Supabase's own trusted signup response, never client input. Best-effort:
+  // a failure here must never block a real signup that otherwise succeeded.
+  if (data.user) {
+    for (const documentType of ["privacy", "terms"] as const) {
+      try {
+        const current = await getCurrentLegalDocumentVersion(supabase, documentType);
+        if (current) {
+          await recordLegalAcceptanceAdmin({ userId: data.user.id, documentType, version: current.version });
+        }
+      } catch (acceptanceError) {
+        console.error(`[auth/actions] recording ${documentType} acceptance at signup failed`, acceptanceError);
+      }
+    }
   }
 
   redirect(`/verify-email?email=${encodeURIComponent(parsed.data.email)}`);

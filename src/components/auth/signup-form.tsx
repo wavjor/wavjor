@@ -9,6 +9,7 @@ import { signUp } from "@/features/auth/actions";
 import { Input } from "@/components/ui/input";
 import { PasswordInput } from "@/components/ui/password-input";
 import { Label } from "@/components/ui/label";
+import { Checkbox } from "@/components/ui/checkbox";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { OAuthButtons } from "@/components/auth/oauth-buttons";
 import { AuthAlert } from "@/components/auth/auth-alert";
@@ -19,16 +20,33 @@ import { AUTH_CARD_CLASS, AUTH_FIELD_CLASS, AUTH_LABEL_CLASS } from "@/component
 export function SignupForm() {
   const [isPending, startTransition] = useTransition();
   const [formError, setFormError] = useState<string | null>(null);
+  // Legal/Compliance Technical Completion (Pre-Phase-31 pass) — plain local
+  // state, not RHF `register()`: Base UI's `Checkbox.Root` isn't a native
+  // `<input>`, so it doesn't participate in RHF's ref-based registration
+  // the same way `Input`/`PasswordInput` do (same reason `Select`/`Switch`
+  // elsewhere in this codebase are always driven by their own controlled
+  // state, never `register()`). Never pre-checked (no dark pattern) — the
+  // real enforcement is server-side (`signupSchema`'s `z.literal(true)`);
+  // this is just the client-side affordance that prevents an accidental
+  // empty submit.
+  const [acceptedTerms, setAcceptedTerms] = useState(false);
   const {
     register,
     handleSubmit,
     formState: { errors },
-  } = useForm<SignupInput>({ resolver: zodResolver(signupSchema) });
+  } = useForm<SignupInput>({
+    resolver: zodResolver(signupSchema),
+    // A placeholder so RHF's own schema check on THIS field never blocks
+    // submit — the checkbox's real value is substituted in below, and the
+    // real enforcement is the server action's own `signupSchema.safeParse`.
+    // Client-side, the actual gate is the disabled submit button.
+    defaultValues: { acceptedLegalTerms: true },
+  });
 
   function onSubmit(data: SignupInput) {
     setFormError(null);
     startTransition(async () => {
-      const result = await signUp(data);
+      const result = await signUp({ ...data, acceptedLegalTerms: acceptedTerms });
       if (result?.error) {
         setFormError(result.error);
       }
@@ -100,7 +118,26 @@ export function SignupForm() {
               <p className="text-destructive text-sm">{errors.confirmPassword.message}</p>
             )}
           </div>
-          <AuthSubmitButton isPending={isPending} pendingLabel="Creating account...">
+          <div className="flex items-start gap-2">
+            <Checkbox
+              id="acceptedLegalTerms"
+              checked={acceptedTerms}
+              onCheckedChange={(checked) => setAcceptedTerms(checked === true)}
+              className="mt-0.5"
+            />
+            <Label htmlFor="acceptedLegalTerms" className="text-muted-foreground text-xs font-normal">
+              I acknowledge the{" "}
+              <Link href="/privacy" target="_blank" className="text-foreground underline underline-offset-4">
+                Privacy Policy
+              </Link>{" "}
+              and{" "}
+              <Link href="/terms" target="_blank" className="text-foreground underline underline-offset-4">
+                Terms of Service
+              </Link>{" "}
+              — currently pending final legal review.
+            </Label>
+          </div>
+          <AuthSubmitButton isPending={isPending} pendingLabel="Creating account..." disabled={!acceptedTerms}>
             Create account
           </AuthSubmitButton>
         </form>

@@ -6,6 +6,7 @@ import { ProfileForm } from "@/components/settings/profile-form";
 import { DEFAULT_LOCALE, isSupportedLocale } from "@/i18n/locales";
 import { getAccountDeletionState } from "@/features/account-deletion/repository";
 import type { AccountDeletionState } from "@/features/account-deletion/types";
+import { getUserLegalAcceptanceStatus } from "@/features/legal/repository";
 
 export const metadata: Metadata = { title: "Profile settings" };
 
@@ -28,15 +29,17 @@ export default async function ProfileSettingsPage() {
         email={DEV_PREVIEW_USER.email ?? ""}
         defaultLocale={locale}
         deletionState={INACTIVE_DELETION_STATE}
+        legalStatuses={[]}
       />
     );
   }
 
   if (!user) return null;
 
-  const [{ data: profile }, deletionState] = await Promise.all([
+  const [{ data: profile }, deletionState, legalStatuses] = await Promise.all([
     supabase.from("profiles").select("full_name").eq("id", user.id).single(),
     getAccountDeletionState(supabase, user.id),
+    getUserLegalAcceptanceStatus(supabase, user.id),
   ]);
 
   return (
@@ -45,6 +48,7 @@ export default async function ProfileSettingsPage() {
       email={user.email ?? ""}
       defaultLocale={locale}
       deletionState={deletionState}
+      legalStatuses={legalStatuses}
     />
   );
 }

@@ -10,7 +10,10 @@ import { SystemHealthCard } from "@/components/admin/system-health-card";
 import { PipelineDiagnosticsCard } from "@/components/admin/pipeline-diagnostics-card";
 import { AccountDeletionAdminCard } from "@/components/admin/account-deletion-admin-card";
 import { getAccountDeletionAdminOverview } from "@/features/account-deletion/actions";
+import { LegalDocumentsAdminCard } from "@/components/admin/legal-documents-admin-card";
+import { listCurrentLegalDocumentVersions } from "@/features/legal/repository";
 import { requirePanelAdmin } from "@/lib/admin/guard";
+import { createAdminClient } from "@/lib/supabase/admin";
 
 export const metadata: Metadata = { title: "Admin Overview · Wavjor" };
 
@@ -20,10 +23,12 @@ export default async function AdminOverviewPage() {
     { totalUsers, planDistribution, staffCount, fmpDailyUsage, marketDataHealth, aiProviderStatus },
     orchestrationDiagnostics,
     accountDeletionOverview,
+    legalDocumentVersions,
   ] = await Promise.all([
     getAdminOverviewStats(),
     getOrchestrationDiagnostics(),
     getAccountDeletionAdminOverview(),
+    listCurrentLegalDocumentVersions(createAdminClient()),
   ]);
 
   return (
@@ -92,6 +97,10 @@ export default async function AdminOverviewPage() {
           <AccountDeletionAdminCard
             pending={accountDeletionOverview.pending}
             history={accountDeletionOverview.history}
+            isSuperAdmin={admin.adminRole === "super_admin"}
+          />
+          <LegalDocumentsAdminCard
+            versions={legalDocumentVersions}
             isSuperAdmin={admin.adminRole === "super_admin"}
           />
         </div>

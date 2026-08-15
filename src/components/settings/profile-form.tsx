@@ -18,6 +18,8 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { DataExportCard } from "@/components/settings/data-export-card";
 import { AccountDeletionCard } from "@/components/settings/account-deletion-card";
 import type { AccountDeletionState } from "@/features/account-deletion/types";
+import { LegalAcceptanceCard } from "@/components/settings/legal-acceptance-card";
+import type { UserLegalAcceptanceStatus } from "@/features/legal/types";
 import {
   Select,
   SelectContent,
@@ -59,11 +61,13 @@ export function ProfileForm({
   email = "",
   defaultLocale = "en",
   deletionState,
+  legalStatuses,
 }: {
   defaultFullName?: string;
   email?: string;
   defaultLocale?: Locale;
   deletionState: AccountDeletionState;
+  legalStatuses: UserLegalAcceptanceStatus[];
 }) {
   const router = useRouter();
   const [isPending, startTransition] = useTransition();
@@ -202,6 +206,7 @@ export function ProfileForm({
       </Card>
 
       <DataExportCard />
+      <LegalAcceptanceCard statuses={legalStatuses} />
       <AccountDeletionCard email={email} initialState={deletionState} />
     </div>
   );
