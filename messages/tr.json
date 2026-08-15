@@ -1,0 +1,61 @@
+{
+  "common": {
+    "save": "Kaydet",
+    "cancel": "İptal",
+    "close": "Kapat",
+    "loading": "Yükleniyor…",
+    "tryAgain": "Tekrar dene",
+    "clearFilters": "Filtreleri temizle",
+    "viewAsset": "Varlığı görüntüle",
+    "unknown": "Bilinmiyor",
+    "notApplicable": "Geçerli değil",
+    "unavailable": "Kullanılamıyor",
+    "stale": "Güncel değil"
+  },
+  "humanAction": {
+    "CONSIDER_BUYING": "Almayı değerlendirin",
+    "WAIT": "Bekleyin",
+    "HOLD": "Tutun",
+    "CONSIDER_ADDING": "Eklemeyi değerlendirin",
+    "CONSIDER_REDUCING": "Azaltmayı değerlendirin",
+    "CONSIDER_SELLING": "Satmayı değerlendirin",
+    "STAY_AWAY": "Uzak durun",
+    "NO_ACTION_NEEDED": "Eyleme gerek yok"
+  },
+  "glossary": {
+    "thesis": "Tez",
+    "catalyst": "Katalizör",
+    "drawdown": "Düşüş",
+    "concentration": "Yoğunlaşma",
+    "riskFit": "Risk uyumu",
+    "setupQuality": "Kurulum kalitesi",
+    "humanActionConfidence": "Eylem güveni",
+    "deployableCapital": "Kullanılabilir sermaye",
+    "positionSizing": "Pozisyon büyüklüğü",
+    "evidence": "Kanıt",
+    "contradiction": "Çelişki",
+    "recovery": "Toparlanma",
+    "invalidation": "Geçersizleşme",
+    "opportunity": "Fırsat",
+    "portfolio": "Portföy",
+    "watchlist": "İzleme listesi",
+    "holding": "Pozisyon",
+    "alert": "Uyarı",
+    "activity": "Etkinlik",
+    "settings": "Ayarlar",
+    "onboarding": "Başlangıç"
+  },
+  "riskAlignment": {
+    "ALIGNED": "Risk profilinizle uyumlu",
+    "NOT_ALIGNED_WITH_YOUR_RISK_PROFILE": "Risk profilinizle uyumlu değil",
+    "UNKNOWN": "Risk uyumu bilinmiyor"
+  },
+  "thesisState": {
+    "EARLY_SETUP": "Erken kurulum",
+    "CONFIRMING": "Doğrulanıyor",
+    "CONFIRMED": "Doğrulandı",
+    "WEAKENING": "Zayıflıyor",
+    "INVALIDATED": "Geçersiz",
+    "RESOLVED": "Sonuçlandı"
+  }
+}

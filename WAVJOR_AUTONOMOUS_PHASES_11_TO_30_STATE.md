@@ -39,6 +39,9 @@ Starting Phase 11 (Smart Alerts V3).
 **PRODUCTION_VERIFY:** Deployed (`75ab824`). Could not visually confirm in a live browser (no credentials/extension). If the crash recurs, it will now render the scoped fallback instead of the generic page, and `error.digest`/console output will make the next investigation much faster.
 **STATUS: PARTIAL** — symptom contained, underlying trigger (if one still exists beyond what's fixed below) not independently confirmed.
 
+**2026-08-15 re-investigation (user confirmed live crash persists, error.tsx now correctly catching it — "Opportunities couldn't load" — but underlying failure not fixed):** Ran a second, deeper production-data-driven reproduction against the real `getOpportunitiesFeedForUser` pipeline for the controlled user (`4f5b9b43-6bd1-4b7f-89ad-a2d0be944c15`, service-role reads, real `radar_situations`/`decision_snapshots`): 220 real active situations, full scope×sort matrix (16 combos) plus every individual filter option plus 3 realistic multi-filter combinations plus full cursor pagination to exhaustion within each (62 total query executions) — zero throws. Additionally deep-scanned every returned `OpportunityItem`/`featured` object tree for anything that would break passing a value from a Server Component to a Client Component (functions, Symbols, non-plain-object class instances) — zero found. Manually re-read `opportunity-card.tsx`, `opportunities-feed.tsx`, `opportunity-filters.tsx`, `radar-intelligence-drawer.tsx`, `url-params.ts` line by line for unguarded property access, bad Select values, and unsafe date/array handling — nothing found; every risky access is already `?.`/`??`/`&&`-guarded, and URL param parsing fails closed to defaults rather than throwing.
+**BLOCKED — cannot proceed further without one of:** (a) live browser access (Claude-in-Chrome extension not connected in this environment), (b) Vercel deployment/function logs (no CLI installed, no API token in env), or (c) the actual browser console error / network response the user is seeing. Every reproduction path available to this environment (server-side pipeline execution against real prod data, RSC-serialization-safety scan, manual component review) has come back clean. Continuing to guess at this point without new signal would violate the "do NOT guess" instruction. Surfaced to user directly, requesting one of the above.
+
 ### P0_ACTION_REASON_REGRESSION
 **ROOT_CAUSE:** CONFIRMED. `recent-transitions.ts`'s `recentTransitionsBySymbol` lookback is 7 DAYS. `radar-intelligence-presentation.ts`'s existing "not superseded" guard only checked that `recentTransition.toAction` still equals the current action — never WHEN the transition happened. A position that transitions once and then holds steady (very common — hysteresis/stability naturally produces "Nothing has changed meaningfully since the last check" on every subsequent quiet tick) kept showing "Changed from Hold" for up to a week after the real transition, alongside a reason that explicitly says nothing changed. Verified directly against live production data: ONDS/TSLA/AAPL all show `actionChangedAt !== observedAt` (action changed 45min–2.5hr ago, not at the current tick) combined with the exact "Nothing has changed meaningfully..." fallback reason — precisely the reported bug.
 **FIX:** For the canonical `DecisionSnapshot`-sourced path (`humanActionSource === "SNAPSHOT"` — the path every real owned-position card takes), `recentTransition` is now additionally gated on `latestSnapshot.actionChangedAt === latestSnapshot.observedAt` (the action must have changed AT this evaluation, not an earlier one). The rarer `FALLBACK_COMPUTED` path (no snapshot available to check) is untouched — preserves exact pre-existing behavior there.
@@ -65,9 +68,19 @@ Report: `SMART_ALERTS_V3_REPORT.md`. Summary:
 | Phase | Status | SHA(s) |
 |---|---|---|
 | P0 hotfix | **DEPLOYED** | 75ab824 |
-| 11 — Smart Alerts V3 | **DEPLOYED** (pending push — see below) | (local, about to push) |
-| 12–30 | Not started | — |
+| 11 — Smart Alerts V3 | **DEPLOYED** | be647cc |
+| 12 — i18n | **PASS** (migration application DEFERRED — see below) | (about to commit) |
+| 13–30 | Not started | — |
+
+## PHASE 12 — Internationalization (about to commit/push)
+
+Report: `INTERNATIONALIZATION_V1_REPORT.md`. Summary:
+- `next-intl` wired, cookie-based locale resolution (no `[locale]` URL segment — navigation architecture unchanged), English canonical + Turkish translation across 5 namespaces (common/humanAction/glossary/riskAlignment/thesisState).
+- `src/i18n/format.ts`: new locale-aware formatters, additive alongside the existing `en-US`-pinned ones in `lib/utils.ts` (not replaced — much larger/riskier retrofit than this phase's scope).
+- `updateLocalePreference()` server action built (Phase 12.7) — persists `user_settings.locale` + sets the resolution cookie in one step. Not yet wired to any UI control (Phase 14's job, 14.6).
+- **DEFERRED:** `supabase db push` for `20260815010000_locale_preference.sql` was blocked by the Claude Code permission classifier as a live production DB write requiring explicit user confirmation — surfaced to user directly, not worked around. The migration file is committed and ready; locale resolution itself has zero DB dependency and is fully live regardless.
+- Tests: +17 (`locales.test.ts`, `format.test.ts`). Gates: typecheck/lint(0 new)/test(3407/3407)/build all passed.
 
 ## NEXT_TASK
-1. Push Phase 11 commit, verify `LOCAL_HEAD == ORIGIN_HEAD`.
-2. Begin Phase 12 — Internationalization: string inventory, i18n architecture, English canonical, Turkish translation, glossary, locale formatting, user language preference, tests, deploy.
+1. Commit + push Phase 12, verify `LOCAL_HEAD == ORIGIN_HEAD`.
+2. Begin Phase 13 — Mobile Functionality + Accessibility + Trust.

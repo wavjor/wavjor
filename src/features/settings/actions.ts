@@ -1,9 +1,12 @@
 "use server";
 
+import { cookies } from "next/headers";
 import { revalidatePath } from "next/cache";
 import { resolveSession } from "@/lib/session";
+import { LOCALE_COOKIE_NAME } from "@/i18n/locales";
 import {
   changePasswordSchema,
+  updateLocalePreferenceSchema,
   updateProfileSchema,
   updateRiskProfileSchema,
   updateSecurityPreferencesSchema,
@@ -114,5 +117,43 @@ export async function updateRiskProfile(
 
   revalidatePath("/settings");
   revalidatePath("/dashboard");
+  return { success: true };
+}
+
+/**
+ * Internationalization V1 (Phase 12.7) — persists the user's explicit
+ * language choice and sets the resolution cookie in the same action, so
+ * `src/i18n/request.ts` picks it up on the very next request without a DB
+ * round trip. Once a user sets this, it always wins over Accept-Language.
+ */
+export async function updateLocalePreference(
+  input: unknown,
+): Promise<{ error: string } | { success: true }> {
+  const parsed = updateLocalePreferenceSchema.safeParse(input);
+  if (!parsed.success) {
+    return { error: parsed.error.issues[0]?.message ?? "Invalid input." };
+  }
+
+  const { user, isPreview, supabase } = await resolveSession();
+  if (!user) {
+    if (!isPreview) return { error: "Not authenticated." };
+  } else {
+    const { error } = await supabase.from("user_settings").upsert(
+      { user_id: user.id, locale: parsed.data.locale },
+      { onConflict: "user_id" },
+    );
+    if (error) {
+      return { error: error.message };
+    }
+  }
+
+  const cookieStore = await cookies();
+  cookieStore.set(LOCALE_COOKIE_NAME, parsed.data.locale, {
+    maxAge: 60 * 60 * 24 * 365,
+    sameSite: "lax",
+    path: "/",
+  });
+
+  revalidatePath("/", "layout");
   return { success: true };
 }

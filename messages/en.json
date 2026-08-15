@@ -1,0 +1,61 @@
+{
+  "common": {
+    "save": "Save",
+    "cancel": "Cancel",
+    "close": "Close",
+    "loading": "Loading…",
+    "tryAgain": "Try again",
+    "clearFilters": "Clear filters",
+    "viewAsset": "View asset",
+    "unknown": "Unknown",
+    "notApplicable": "Not applicable",
+    "unavailable": "Unavailable",
+    "stale": "Stale"
+  },
+  "humanAction": {
+    "CONSIDER_BUYING": "Consider buying",
+    "WAIT": "Wait",
+    "HOLD": "Hold",
+    "CONSIDER_ADDING": "Consider adding",
+    "CONSIDER_REDUCING": "Consider reducing",
+    "CONSIDER_SELLING": "Consider selling",
+    "STAY_AWAY": "Stay away",
+    "NO_ACTION_NEEDED": "No action needed"
+  },
+  "glossary": {
+    "thesis": "Thesis",
+    "catalyst": "Catalyst",
+    "drawdown": "Drawdown",
+    "concentration": "Concentration",
+    "riskFit": "Risk fit",
+    "setupQuality": "Setup quality",
+    "humanActionConfidence": "Action confidence",
+    "deployableCapital": "Deployable capital",
+    "positionSizing": "Position sizing",
+    "evidence": "Evidence",
+    "contradiction": "Contradiction",
+    "recovery": "Recovery",
+    "invalidation": "Invalidation",
+    "opportunity": "Opportunity",
+    "portfolio": "Portfolio",
+    "watchlist": "Watchlist",
+    "holding": "Holding",
+    "alert": "Alert",
+    "activity": "Activity",
+    "settings": "Settings",
+    "onboarding": "Onboarding"
+  },
+  "riskAlignment": {
+    "ALIGNED": "Aligned with your risk profile",
+    "NOT_ALIGNED_WITH_YOUR_RISK_PROFILE": "Not aligned with your risk profile",
+    "UNKNOWN": "Risk fit unknown"
+  },
+  "thesisState": {
+    "EARLY_SETUP": "Early setup",
+    "CONFIRMING": "Confirming",
+    "CONFIRMED": "Confirmed",
+    "WEAKENING": "Weakening",
+    "INVALIDATED": "Invalidated",
+    "RESOLVED": "Resolved"
+  }
+}

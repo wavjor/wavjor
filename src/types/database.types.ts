@@ -29,6 +29,9 @@ export type SmartAlertCategoryRow =
   | "PROFILE_OR_PORTFOLIO_RISK"
   | "SYSTEM_STATUS";
 export type PreferredCurrency = "USD" | "TRY";
+// Hand-added ahead of codegen — Internationalization V1 (Phase 12.7), mirrors
+// SUPPORTED_LOCALES in src/i18n/locales.ts.
+export type LocaleDb = "en" | "tr";
 export type InvestmentInterest = "stocks" | "etfs" | "crypto" | "forex" | "commodities" | "indices";
 // Market Intelligence V2 Phase 5 — see supabase/migrations/20260813000000_personal_relevance_profile.sql
 export type RiskProfileDb = "CONSERVATIVE" | "BALANCED" | "AGGRESSIVE";
@@ -363,6 +366,8 @@ export type Database = {
           excluded_asset_classes: InvestmentInterest[];
           investment_profile_completed_at: string | null;
           investment_profile_version: number;
+          // Hand-added ahead of codegen — Internationalization V1 (Phase 12.7).
+          locale: LocaleDb;
           created_at: string;
           updated_at: string;
         };
@@ -399,6 +404,7 @@ export type Database = {
           excluded_asset_classes?: InvestmentInterest[];
           investment_profile_completed_at?: string | null;
           investment_profile_version?: number;
+          locale?: LocaleDb;
           created_at?: string;
           updated_at?: string;
         };
@@ -435,6 +441,7 @@ export type Database = {
           excluded_asset_classes?: InvestmentInterest[];
           investment_profile_completed_at?: string | null;
           investment_profile_version?: number;
+          locale?: LocaleDb;
           created_at?: string;
           updated_at?: string;
         };
