@@ -36,15 +36,27 @@ export const STABILITY_UNCHANGED_LABEL = "No meaningful change since the last ev
  */
 export const REASON_UNAVAILABLE_TEXT = "Reason unavailable from this older evaluation.";
 
-/** Exported (Dashboard Intelligence Consolidation V2) so the Dashboard "Today" composer can derive tone directly from a persisted `DecisionSnapshot.action` without recomputing a full `HumanActionDecision` — same single source of truth, never a second copy of this table. */
+/**
+ * Exported (Dashboard Intelligence Consolidation V2) so the Dashboard "Today"
+ * composer can derive tone directly from a persisted `DecisionSnapshot.action`
+ * without recomputing a full `HumanActionDecision` — same single source of
+ * truth, never a second copy of this table.
+ *
+ * Final Design Implementation Pass — bucket assignments per the design
+ * spec's explicit action-color grouping (BUY/ADD = emerald, SELL/REDUCE =
+ * coral, WAIT/STAY_AWAY = amber, HOLD/NO_ACTION_NEEDED = slate). Presentation-
+ * only: the underlying `HumanAction` decision itself is completely
+ * unchanged — this only decides which of the 4 tone buckets renders which
+ * color (see `globals.css`'s `--action-*` tokens).
+ */
 export const TONE_BY_ACTION: Record<HumanAction, HumanActionTone> = {
   CONSIDER_BUYING: "positive",
   CONSIDER_ADDING: "positive",
   HOLD: "neutral",
-  WAIT: "neutral",
   NO_ACTION_NEEDED: "neutral",
-  CONSIDER_REDUCING: "caution",
+  WAIT: "caution",
   STAY_AWAY: "caution",
+  CONSIDER_REDUCING: "negative",
   CONSIDER_SELLING: "negative",
 };
 

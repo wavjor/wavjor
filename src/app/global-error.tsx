@@ -34,7 +34,7 @@ export default function GlobalError({
           justifyContent: "center",
           gap: "1rem",
           fontFamily: "system-ui, -apple-system, sans-serif",
-          backgroundColor: "#0a0e14",
+          backgroundColor: "#1a1a1c",
           color: "#f5f5f5",
           textAlign: "center",
           padding: "2rem",

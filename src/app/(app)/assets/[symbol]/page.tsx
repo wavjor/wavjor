@@ -68,6 +68,12 @@ export default async function AssetDetailPage({ params }: PageParams) {
         </TabsList>
 
         <TabsContent value="overview" className="flex flex-col gap-6">
+          {/* Final Design Implementation Pass — decision-first: Wavjor's
+              analysis leads the page, the price chart follows rather than
+              opening with a giant chart. Same components, same data, just
+              reordered. */}
+          <AssetAiAnalysis analysis={analysis} />
+
           <Card className="bg-card/70 shadow-md backdrop-blur-xl transition-shadow duration-300 hover:shadow-lg">
             <CardHeader>
               <CardTitle>Price chart</CardTitle>
@@ -118,7 +124,6 @@ export default async function AssetDetailPage({ params }: PageParams) {
             />
           </div>
 
-          <AssetAiAnalysis analysis={analysis} />
           <AssetCompanyInfo detail={detail} />
 
           <Card className="bg-card/70 shadow-md backdrop-blur-xl transition-shadow duration-300 hover:shadow-lg">

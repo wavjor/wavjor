@@ -2,7 +2,6 @@ import type { Metadata } from "next";
 import { PageHeader } from "@/components/ui/page-header";
 import { Badge } from "@/components/ui/badge";
 import { OpportunityScopeTabs } from "@/components/opportunities/opportunity-scope-tabs";
-import { OpportunityFilters } from "@/components/opportunities/opportunity-filters";
 import { OpportunitiesFeed } from "@/components/opportunities/opportunities-feed";
 import { getOpportunitiesFeedAction } from "@/features/opportunities/actions";
 import {
@@ -94,10 +93,7 @@ export default async function OpportunitiesPage({
 
       {result.status === "OK" && (
         <>
-          <div className="flex flex-col gap-4">
-            <OpportunityScopeTabs state={state} />
-            <OpportunityFilters state={state} />
-          </div>
+          <OpportunityScopeTabs state={state} />
 
           <OpportunitiesFeed
             items={result.items}

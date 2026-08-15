@@ -86,23 +86,23 @@ export function HoldingsTable() {
                       <p className="truncate text-sm font-semibold">{holding.symbol}</p>
                       <p className="text-muted-foreground truncate text-xs">{holding.name}</p>
                     </TableCell>
-                    <TableCell className="hidden text-right md:table-cell">
+                    <TableCell className="hidden text-right tabular-nums md:table-cell">
                       {formatShares(holding.shares)}
                     </TableCell>
-                    <TableCell className="hidden text-right md:table-cell">
+                    <TableCell className="hidden text-right tabular-nums md:table-cell">
                       {formatCurrency(holding.avgPrice, { currency: holding.currency })}
                     </TableCell>
-                    <TableCell className="text-right">
+                    <TableCell className="text-right tabular-nums">
                       {formatCurrency(holding.currentPrice, { currency: holding.currency })}
                     </TableCell>
-                    <TableCell className="hidden text-right font-medium md:table-cell">
+                    <TableCell className="hidden text-right font-medium tabular-nums md:table-cell">
                       {formatCurrency(holding.totalValue, { currency: holding.currency })}
                     </TableCell>
-                    <TableCell className={cn("text-right font-medium", trendClass)}>
+                    <TableCell className={cn("text-right font-medium tabular-nums", trendClass)}>
                       {formatCurrency(holding.totalReturn, { currency: holding.currency })} (
                       {formatPercent(holding.totalReturnPercent)})
                     </TableCell>
-                    <TableCell className="text-muted-foreground hidden text-right md:table-cell">
+                    <TableCell className="text-muted-foreground hidden text-right tabular-nums md:table-cell">
                       {totalBalance > 0
                         ? ((usdValue(holding) / totalBalance) * 100).toFixed(1)
                         : "0.0"}

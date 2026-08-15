@@ -163,7 +163,7 @@ export function WatchlistTable() {
                           {quote?.name ?? "—"}
                         </p>
                       </TableCell>
-                      <TableCell className="text-right font-medium">
+                      <TableCell className="text-right font-medium tabular-nums">
                         {quote ? formatCurrency(quote.price, { currency: quote.currency }) : "—"}
                         {quote?.isSimulated && (
                           <span
@@ -174,7 +174,7 @@ export function WatchlistTable() {
                           </span>
                         )}
                       </TableCell>
-                      <TableCell className={cn("text-right font-medium", trendClass)}>
+                      <TableCell className={cn("text-right font-medium tabular-nums", trendClass)}>
                         {quote ? formatPercent(quote.changePercent) : "—"}
                       </TableCell>
                       <TableCell className="hidden md:table-cell">

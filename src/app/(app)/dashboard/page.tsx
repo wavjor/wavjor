@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { cn } from "@/lib/utils";
 import { DEV_PREVIEW_PROFILE } from "@/lib/dev-preview";
 import { resolveSession } from "@/lib/session";
 import { getMarketIndices } from "@/lib/market-data";
@@ -12,14 +13,13 @@ import { DashboardHeader } from "@/components/dashboard/dashboard-header";
 import { PortfolioCommand } from "@/components/dashboard/portfolio-command";
 import { TodaySection } from "@/components/dashboard/today-section";
 import {
-  buildDecisionEventTimeline,
   buildWatchSummary,
   composeDashboardToday,
   selectImportantOpportunities,
 } from "@/components/dashboard/today-composer";
 import { ImportantOpportunities } from "@/components/dashboard/important-opportunities";
 import { WavjorStatus } from "@/components/dashboard/wavjor-status";
-import { WhileYouWereAway } from "@/components/dashboard/while-you-were-away";
+import { SmartAlertsSummaryCard } from "@/components/dashboard/smart-alerts-summary-card";
 import { InvestmentProfileCta } from "@/components/dashboard/investment-profile-cta";
 import { AskWavjorFloatingButton } from "@/components/ai/ask-wavjor-floating-button";
 import {
@@ -87,10 +87,6 @@ export default async function DashboardPage() {
     excludeSymbols: todaySymbols,
     presentations: backgroundIntelligence.radarPresentations,
   });
-  const decisionEventRows = buildDecisionEventTimeline({
-    recentTransitions: decisionData.recentTransitions,
-    excludeSymbols: todaySymbols,
-  });
   const watchSummary = buildWatchSummary({
     monitoredCount: backgroundIntelligence.monitoringStatus.monitoredAssetCount,
     today,
@@ -134,30 +130,34 @@ export default async function DashboardPage() {
     <div className="relative">
       <DashboardAmbient />
 
-      <div className="relative mx-auto flex w-full max-w-[1180px] flex-col gap-14">
-        {/* Greeting -> Portfolio Right Now: deliberately tighter than the
-            rhythm below — these two read as one opening beat, not two
-            separate sections. */}
-        <div className="flex flex-col gap-8">
-          <div className={REVEAL}>
-            <DashboardHeader name={displayName} subtitle={subtitle} activityStatus={activityStatus} />
-          </div>
-
-          <div style={{ animationDelay: "100ms" }} className={REVEAL}>
-            <PortfolioCommand
-              monitoringStatus={backgroundIntelligence.monitoringStatus}
-              deployableCapitalContext={investmentProfileBundle.decisionUserProfile.deployableCapitalContext}
-            />
-          </div>
-
-          {!decisionReady && !hasUrgentToday && (
-            <div style={{ animationDelay: "120ms" }} className={REVEAL}>
-              <InvestmentProfileCta decisionReady={decisionReady} />
-            </div>
-          )}
+      {/* Final Design Implementation Pass — a balanced grid, not one giant
+          hero decision card and not a long single-column scroll of full-
+          width sections. Portfolio Right Now + Smart Alerts sit side by
+          side as two medium-density cards; Today and Important Opportunities
+          (the two priority-ranked lists) stay full-width below, where a
+          list reads best. "While You Were Away" was removed as a dedicated
+          Dashboard module per the design spec — that history now belongs on
+          /activity. */}
+      <div className="relative flex w-full flex-col gap-10">
+        <div className={REVEAL}>
+          <DashboardHeader name={displayName} subtitle={subtitle} activityStatus={activityStatus} />
         </div>
 
-        <div style={{ animationDelay: "140ms" }} className={REVEAL}>
+        <div style={{ animationDelay: "80ms" }} className={cn("grid grid-cols-1 gap-4 lg:grid-cols-2", REVEAL)}>
+          <PortfolioCommand
+            monitoringStatus={backgroundIntelligence.monitoringStatus}
+            deployableCapitalContext={investmentProfileBundle.decisionUserProfile.deployableCapitalContext}
+          />
+          <SmartAlertsSummaryCard />
+        </div>
+
+        {!decisionReady && !hasUrgentToday && (
+          <div style={{ animationDelay: "120ms" }} className={REVEAL}>
+            <InvestmentProfileCta decisionReady={decisionReady} />
+          </div>
+        )}
+
+        <div style={{ animationDelay: "160ms" }} className={REVEAL}>
           <TodaySection
             today={today}
             presentations={backgroundIntelligence.radarPresentations}
@@ -166,30 +166,23 @@ export default async function DashboardPage() {
         </div>
 
         {!decisionReady && hasUrgentToday && (
-          <div style={{ animationDelay: "160ms" }} className={REVEAL}>
+          <div style={{ animationDelay: "180ms" }} className={REVEAL}>
             <InvestmentProfileCta decisionReady={decisionReady} />
           </div>
         )}
 
         <div style={{ animationDelay: "220ms" }} className={REVEAL}>
-          <WhileYouWereAway
-            items={backgroundIntelligence.whileYouWereAway}
-            monitoringStatus={backgroundIntelligence.monitoringStatus}
-            presentations={backgroundIntelligence.radarPresentations}
-            decisionEvents={decisionEventRows}
-          />
-        </div>
-
-        <div style={{ animationDelay: "260ms" }} className={REVEAL}>
           <ImportantOpportunities
             opportunities={importantOpportunities}
             presentations={backgroundIntelligence.radarPresentations}
           />
         </div>
 
-        <div style={{ animationDelay: "300ms" }} className={REVEAL}>
-          <WavjorStatus activityStatus={activityStatus} watchSummary={watchSummary} />
-        </div>
+        {watchSummary.needsAttentionCount > 0 && (
+          <div style={{ animationDelay: "260ms" }} className={REVEAL}>
+            <WavjorStatus activityStatus={activityStatus} watchSummary={watchSummary} />
+          </div>
+        )}
       </div>
 
       <AskWavjorFloatingButton />

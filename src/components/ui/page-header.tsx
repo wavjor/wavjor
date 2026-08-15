@@ -16,7 +16,7 @@ export function PageHeader({
   return (
     <div className={cn("flex items-start justify-between gap-4", className)}>
       <div className="flex flex-col gap-1.5">
-        <h1 className="animate-in fade-in slide-in-from-bottom-1 font-heading text-3xl font-bold tracking-tight duration-700">
+        <h1 className="animate-in fade-in slide-in-from-bottom-1 font-heading text-2xl font-semibold tracking-tight duration-500">
           {title}
         </h1>
         {description && (

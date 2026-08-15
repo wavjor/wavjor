@@ -1,7 +1,14 @@
 import { describe, expect, it } from "vitest";
 import { buildConfidenceDisplay, buildHumanActionPresentation } from "@/features/human-action-engine/presentation";
 import { buildHumanActionDecision } from "@/features/human-action-engine/builder";
-import { buildHumanActionInput, buildThesisContext, buildThesisHealth } from "@/features/human-action-engine/test-fixtures";
+import {
+  buildDecisionProfile,
+  buildHumanActionInput,
+  buildPersonalContext,
+  buildPositionContext,
+  buildThesisContext,
+  buildThesisHealth,
+} from "@/features/human-action-engine/test-fixtures";
 import { HUMAN_ACTIONS } from "@/features/human-action-engine/types";
 
 describe("buildHumanActionPresentation", () => {
@@ -30,13 +37,39 @@ describe("buildHumanActionPresentation", () => {
     expect(buildHumanActionPresentation(decision).tone).toBe("negative");
   });
 
-  it("maps HOLD/WAIT/NO_ACTION_NEEDED to neutral tone", () => {
+  it("maps HOLD/NO_ACTION_NEEDED to neutral tone", () => {
+    const decision = buildHumanActionDecision(
+      buildHumanActionInput({
+        isHeld: true,
+        position: { quantity: 1, averageCost: 1, costBasisEstimated: false, currentPrice: 1, positionValue: 1, portfolioWeightPercent: 5, unrealizedPLPercent: 1, unrealizedPLAbsolute: 1, holdingAgeDays: null },
+      }),
+    );
+    expect(decision.action).toBe("HOLD");
+    expect(buildHumanActionPresentation(decision).tone).toBe("neutral");
+  });
+
+  it("maps WAIT/STAY_AWAY to caution tone (design pass — visually distinct from HOLD's neutral slate)", () => {
     const decision = buildHumanActionDecision(
       buildHumanActionInput({ personalContext: { personalRelevance: null, decisionProfile: null, hasDeployableCapital: null, assetExcluded: false } }),
     );
     // With no decision profile, an unowned strong setup falls back to WAIT.
     expect(decision.action).toBe("WAIT");
-    expect(buildHumanActionPresentation(decision).tone).toBe("neutral");
+    expect(buildHumanActionPresentation(decision).tone).toBe("caution");
+  });
+
+  it("maps CONSIDER_REDUCING to negative tone (design pass — grouped visually with CONSIDER_SELLING, per spec)", () => {
+    const decision = buildHumanActionDecision(
+      buildHumanActionInput({
+        isHeld: true,
+        position: buildPositionContext({ unrealizedPLPercent: 6, portfolioWeightPercent: 10 }),
+        thesisContext: buildThesisContext({
+          health: buildThesisHealth({ state: "FRAGILE", trend: "DETERIORATING", materiality: "MEANINGFUL" }),
+        }),
+        personalContext: buildPersonalContext({ decisionProfile: buildDecisionProfile({ profitProtectionStyle: "PROTECT_EARLY" }) }),
+      }),
+    );
+    expect(decision.action).toBe("CONSIDER_REDUCING");
+    expect(buildHumanActionPresentation(decision).tone).toBe("negative");
   });
 
   it("confidencePercent is the real underlying score, never a fixed per-band constant", () => {

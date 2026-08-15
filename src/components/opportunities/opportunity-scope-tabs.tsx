@@ -35,7 +35,7 @@ export function OpportunityScopeTabs({ state }: { state: OpportunitiesUrlState }
           >
             {label}
             {isActive && (
-              <span className="bg-intelligence absolute right-3 bottom-0 left-3 h-0.5 rounded-full" />
+              <span className="bg-primary absolute right-3 bottom-0 left-3 h-0.5 rounded-full" />
             )}
           </Link>
         );

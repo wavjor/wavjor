@@ -14,15 +14,21 @@ export function NavList({
   onNavigate,
   isAdmin = false,
   className,
+  excludeHrefs,
 }: {
   collapsed?: boolean;
   onNavigate?: () => void;
   /** Appends the Admin Panel link — only ever true for `profiles.admin_role IN ('admin', 'super_admin')`, decided server-side in `(app)/layout.tsx`, never derived client-side. */
   isAdmin?: boolean;
   className?: string;
+  /** Mobile "More" sheet — hides the destinations the bottom nav already shows, so nothing appears twice. */
+  excludeHrefs?: string[];
 }) {
   const pathname = usePathname();
-  const visibleItems = isAdmin ? [...navItems, ADMIN_NAV_ITEM] : navItems;
+  const withAdmin = isAdmin ? [...navItems, ADMIN_NAV_ITEM] : navItems;
+  const visibleItems = excludeHrefs
+    ? withAdmin.filter((item) => !excludeHrefs.includes(item.href))
+    : withAdmin;
 
   const items = visibleItems.map((item) => {
     const isActive = !item.comingSoon && pathname.startsWith(item.href);
@@ -69,8 +75,13 @@ export function NavList({
         aria-current={isActive ? "page" : undefined}
         className={cn(
           sharedClassName,
-          "text-sidebar-foreground/60 hover:bg-sidebar-accent hover:text-sidebar-accent-foreground focus-visible:ring-sidebar-ring focus-visible:ring-3",
-          isActive && "bg-sidebar-accent text-sidebar-accent-foreground",
+          "text-sidebar-foreground/65 hover:bg-sidebar-accent hover:text-sidebar-accent-foreground focus-visible:ring-sidebar-ring focus-visible:ring-3",
+          // Final Design Implementation Pass — champagne/gold is the one
+          // accent reserved for selection/CTA/focus (never a semantic
+          // action color); the current-page indicator bar above already
+          // uses `bg-primary`, this keeps the row background/text in the
+          // same family instead of the old neutral sidebar-accent tint.
+          isActive && "bg-primary/10 text-primary",
         )}
       >
         {content}

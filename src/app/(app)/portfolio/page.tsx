@@ -27,12 +27,16 @@ export default function PortfolioPage() {
         }
       />
       <PortfolioMetrics />
+      {/* Final Design Implementation Pass — position-health/risk-first:
+          concentration/risk observations lead, ahead of the raw holdings
+          list and the allocation/AI-optimizer row below. No new data, just
+          reordered relative to the previous value-first layout. */}
+      <PortfolioIntelligenceInsights />
       <HoldingsTable />
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
         <AllocationBar />
         <PortfolioInsightsPanel />
       </div>
-      <PortfolioIntelligenceInsights />
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
         <Card className="bg-card/70 shadow-md backdrop-blur-xl">
           <CardHeader>

@@ -3,6 +3,7 @@ import { DEV_PREVIEW_USER } from "@/lib/dev-preview";
 import { resolveSession } from "@/lib/session";
 import { AppSidebar } from "@/components/layout/app-sidebar";
 import { AppTopbar } from "@/components/layout/app-topbar";
+import { BottomNav } from "@/components/layout/bottom-nav";
 import { AddPositionModal } from "@/components/portfolio/add-position-modal";
 import { SellPositionModal } from "@/components/portfolio/sell-position-modal";
 import { RemovePositionDialog } from "@/components/portfolio/remove-position-dialog";
@@ -53,10 +54,14 @@ export default async function AppLayout({ children }: { children: React.ReactNod
       <AppSidebar isAdmin={isAdmin} />
       <div className="flex min-w-0 flex-1 flex-col">
         <AppTopbar email={email} isPreview={isPreview} isAdmin={isAdmin} />
-        <main id="main-content" className="flex-1 overflow-y-auto p-4 md:p-6">
-          {children}
+        <main
+          id="main-content"
+          className="flex-1 overflow-y-auto p-4 pb-20 md:p-6 md:pb-6"
+        >
+          <div className="mx-auto w-full max-w-6xl">{children}</div>
         </main>
       </div>
+      <BottomNav />
       <AddPositionModal />
       <SellPositionModal />
       <RemovePositionDialog />

@@ -251,13 +251,13 @@ export function AssetExplorer() {
                           <p className="truncate text-sm font-semibold">{asset.symbol}</p>
                           <p className="text-muted-foreground truncate text-xs">{asset.name}</p>
                         </TableCell>
-                        <TableCell className="text-right font-medium">
+                        <TableCell className="text-right font-medium tabular-nums">
                           {formatPrice(asset)}
                         </TableCell>
-                        <TableCell className={cn("text-right font-medium", trendClass)}>
+                        <TableCell className={cn("text-right font-medium tabular-nums", trendClass)}>
                           {formatPercent(asset.changePercent)}
                         </TableCell>
-                        <TableCell className="text-muted-foreground hidden text-right md:table-cell">
+                        <TableCell className="text-muted-foreground hidden text-right tabular-nums md:table-cell">
                           {asset.marketCap > 0 ? formatCompactNumber(asset.marketCap) : "—"}
                         </TableCell>
                         <TableCell className="text-muted-foreground hidden text-right md:table-cell">

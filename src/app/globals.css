@@ -10,11 +10,14 @@
   --font-sans: var(--font-geist-sans), ui-sans-serif, system-ui, sans-serif;
   --font-mono: var(--font-geist-mono), ui-monospace, monospace;
   --font-heading: var(--font-sans);
-  --font-serif: var(--font-instrument-serif), serif;
   --color-gold: var(--gold);
   --color-gold-foreground: var(--gold-foreground);
   --color-gain: var(--gain);
   --color-loss: var(--loss);
+  --color-action-buy: var(--action-buy);
+  --color-action-sell: var(--action-sell);
+  --color-action-wait: var(--action-wait);
+  --color-action-hold: var(--action-hold);
   --color-intelligence: var(--intelligence);
   --color-intelligence-foreground: var(--intelligence-foreground);
   --color-opportunity: var(--opportunity);
@@ -184,110 +187,134 @@
 }
 
 /*
- * Wavjor brand palette.
+ * Wavjor brand palette — Final Design Implementation Pass.
+ * "Calm premium finance / modern wealth product / warm, high-end, serious."
  * Dark is the primary, default brand identity (see `defaultTheme="dark"` on
  * the ThemeProvider in layout.tsx — light/system remain fully supported via
- * the theme toggle). A deep midnight-navy ground (hue 258) carries an
- * electric-blue primary (same hue family, pushed brighter/more saturated —
- * so buttons/links/focus read as "the same blue, turned up") plus a
- * distinct cyan/teal accent (hue ~192) for hover/highlight surfaces, a gold
- * tier for AI moments, and green/red financial semantics. Light tokens stay
- * coherent (same hue families, not neutral gray) as a fallback, not the
- * featured look. `--ring`/`--sidebar-ring` are derived from primary via
- * `color-mix()` instead of duplicated literals, so focus rings can never
- * drift out of sync with the brand color.
+ * the theme toggle). A cool charcoal/graphite ground (hue ~255, low chroma —
+ * deliberately NOT navy-saturated, NOT pure black) carries a muted
+ * champagne/gold primary (hue ~80) for CTAs, selection, and focus — the one
+ * accent that reads as "premium," never repurposed as an action-severity
+ * color. `--gold` is the SAME value as `--primary` (one champagne identity,
+ * not two competing golds) — kept as a separate token name only because
+ * ~15 existing call sites already reference `gold`/`text-glow-gold` for
+ * AI-touch moments. A muted cyan/teal `--intelligence`/`--accent` stays as a
+ * secondary, restrained informational tone (Wavjor Intelligence surfaces),
+ * deliberately toned down from its previous brighter cyan.
+ *
+ * Semantic ACTION colors are structurally separate from the gold accent —
+ * deep premium emerald (buy/add), coral (sell/reduce), amber (wait/stay
+ * away), slate blue-gray (hold/neutral) — see `--action-*` below and
+ * `human-action-tone.ts`'s tone→token mapping. `--gain`/`--loss` (P&L
+ * direction) intentionally share the same hue family as
+ * `--action-buy`/`--action-sell` — both represent "the same real-world
+ * positive/negative," so a doubled, drifting green/red pair would be a
+ * false distinction. `--destructive` remains the strongest red in the
+ * system, reserved for genuinely critical/error states.
+ *
+ * `--ring`/`--sidebar-ring` are derived from primary via `color-mix()`
+ * instead of duplicated literals, so focus rings can never drift out of
+ * sync with the brand color.
  */
 :root {
-  --background: oklch(0.98 0.006 258);
-  --foreground: oklch(0.2 0.03 258);
+  --background: oklch(0.985 0.003 255);
+  --foreground: oklch(0.22 0.012 255);
   --card: oklch(1 0 0);
-  --card-foreground: oklch(0.2 0.03 258);
+  --card-foreground: oklch(0.22 0.012 255);
   --popover: oklch(1 0 0);
-  --popover-foreground: oklch(0.2 0.03 258);
-  --primary: oklch(0.55 0.22 260);
-  --primary-foreground: oklch(0.98 0.012 260);
-  --secondary: oklch(0.94 0.01 258);
-  --secondary-foreground: oklch(0.28 0.03 258);
-  --muted: oklch(0.94 0.01 258);
-  --muted-foreground: oklch(0.5 0.02 258);
-  --accent: oklch(0.9 0.05 192);
-  --accent-foreground: oklch(0.3 0.09 192);
-  --destructive: oklch(0.58 0.21 24);
-  --border: oklch(0.9 0.01 258);
-  --input: oklch(0.9 0.01 258);
+  --popover-foreground: oklch(0.22 0.012 255);
+  --primary: oklch(0.58 0.1 82);
+  --primary-foreground: oklch(0.19 0.02 82);
+  --secondary: oklch(0.95 0.004 255);
+  --secondary-foreground: oklch(0.3 0.012 255);
+  --muted: oklch(0.95 0.004 255);
+  --muted-foreground: oklch(0.5 0.012 255);
+  --accent: oklch(0.9 0.035 200);
+  --accent-foreground: oklch(0.32 0.06 200);
+  --destructive: oklch(0.56 0.2 25);
+  --border: oklch(0.9 0.006 255);
+  --input: oklch(0.9 0.006 255);
   --ring: color-mix(in oklch, var(--primary) 50%, transparent);
-  --chart-1: oklch(0.58 0.18 155);
-  --chart-2: oklch(0.58 0.21 24);
-  --chart-3: oklch(0.55 0.12 195);
-  --chart-4: oklch(0.65 0.13 85);
-  --chart-5: oklch(0.55 0.025 258);
-  --gold: oklch(0.74 0.16 76);
-  --gold-foreground: oklch(0.22 0.04 76);
-  --gain: oklch(0.58 0.18 155);
-  --loss: oklch(0.58 0.21 24);
-  --intelligence: oklch(0.75 0.14 200);
-  --intelligence-foreground: oklch(0.22 0.04 200);
-  --opportunity: oklch(0.68 0.15 305);
-  --opportunity-foreground: oklch(0.22 0.05 305);
-  --radius: 0.5rem;
-  --sidebar: oklch(0.96 0.008 258);
-  --sidebar-foreground: oklch(0.22 0.03 258);
-  --sidebar-primary: oklch(0.55 0.22 260);
-  --sidebar-primary-foreground: oklch(0.98 0.012 260);
-  --sidebar-accent: oklch(0.9 0.05 192);
-  --sidebar-accent-foreground: oklch(0.3 0.09 192);
-  --sidebar-border: oklch(0.9 0.01 258);
+  --chart-1: oklch(0.52 0.11 155);
+  --chart-2: oklch(0.54 0.14 25);
+  --chart-3: oklch(0.55 0.08 200);
+  --chart-4: oklch(0.62 0.11 70);
+  --chart-5: oklch(0.5 0.015 255);
+  --gold: oklch(0.58 0.1 82);
+  --gold-foreground: oklch(0.19 0.02 82);
+  --gain: oklch(0.5 0.11 155);
+  --loss: oklch(0.54 0.14 25);
+  --action-buy: oklch(0.5 0.11 155);
+  --action-sell: oklch(0.54 0.14 25);
+  --action-wait: oklch(0.6 0.12 70);
+  --action-hold: oklch(0.45 0.02 250);
+  --intelligence: oklch(0.62 0.08 200);
+  --intelligence-foreground: oklch(0.24 0.03 200);
+  --opportunity: oklch(0.62 0.11 305);
+  --opportunity-foreground: oklch(0.24 0.04 305);
+  --radius: 0.75rem;
+  --sidebar: oklch(0.97 0.004 255);
+  --sidebar-foreground: oklch(0.24 0.012 255);
+  --sidebar-primary: oklch(0.58 0.1 82);
+  --sidebar-primary-foreground: oklch(0.19 0.02 82);
+  --sidebar-accent: oklch(0.94 0.006 255);
+  --sidebar-accent-foreground: oklch(0.24 0.012 255);
+  --sidebar-border: oklch(0.9 0.006 255);
   --sidebar-ring: color-mix(in oklch, var(--sidebar-primary) 50%, transparent);
   --elevation-md:
-    0 4px 16px -4px oklch(0.2 0.03 258 / 0.12), 0 2px 6px -3px oklch(0.2 0.03 258 / 0.08);
+    0 4px 16px -4px oklch(0.22 0.012 255 / 0.1), 0 2px 6px -3px oklch(0.22 0.012 255 / 0.07);
   --elevation-lg:
-    0 12px 32px -8px oklch(0.2 0.03 258 / 0.16), 0 4px 12px -6px oklch(0.2 0.03 258 / 0.1);
-  --glow: 0 0 90px -30px color-mix(in oklch, var(--primary) 30%, transparent);
+    0 12px 32px -8px oklch(0.22 0.012 255 / 0.14), 0 4px 12px -6px oklch(0.22 0.012 255 / 0.09);
+  --glow: 0 0 90px -30px color-mix(in oklch, var(--primary) 25%, transparent);
 }
 
 .dark {
-  --background: oklch(0.15 0.026 258);
-  --foreground: oklch(0.96 0.008 258);
-  --card: oklch(0.19 0.028 258);
-  --card-foreground: oklch(0.96 0.008 258);
-  --popover: oklch(0.19 0.028 258);
-  --popover-foreground: oklch(0.96 0.008 258);
-  --primary: oklch(0.64 0.21 260);
-  --primary-foreground: oklch(0.98 0.012 260);
-  --secondary: oklch(0.26 0.024 258);
-  --secondary-foreground: oklch(0.93 0.01 258);
-  --muted: oklch(0.23 0.02 258);
-  --muted-foreground: oklch(0.64 0.018 258);
-  --accent: oklch(0.26 0.06 192);
-  --accent-foreground: oklch(0.9 0.09 192);
-  --destructive: oklch(0.64 0.19 24);
-  --border: oklch(1 0 0 / 10%);
-  --input: oklch(1 0 0 / 14%);
+  --background: oklch(0.17 0.005 255);
+  --foreground: oklch(0.94 0.004 255);
+  --card: oklch(0.21 0.006 255);
+  --card-foreground: oklch(0.94 0.004 255);
+  --popover: oklch(0.21 0.006 255);
+  --popover-foreground: oklch(0.94 0.004 255);
+  --primary: oklch(0.76 0.1 82);
+  --primary-foreground: oklch(0.17 0.02 82);
+  --secondary: oklch(0.27 0.006 255);
+  --secondary-foreground: oklch(0.9 0.004 255);
+  --muted: oklch(0.25 0.005 255);
+  --muted-foreground: oklch(0.66 0.008 255);
+  --accent: oklch(0.28 0.03 200);
+  --accent-foreground: oklch(0.85 0.06 200);
+  --destructive: oklch(0.62 0.19 25);
+  --border: oklch(1 0 0 / 9%);
+  --input: oklch(1 0 0 / 13%);
   --ring: color-mix(in oklch, var(--primary) 50%, transparent);
-  --chart-1: oklch(0.72 0.18 155);
-  --chart-2: oklch(0.64 0.21 24);
-  --chart-3: oklch(0.7 0.11 195);
-  --chart-4: oklch(0.78 0.12 85);
-  --chart-5: oklch(0.6 0.03 258);
-  --gold: oklch(0.8 0.17 78);
-  --gold-foreground: oklch(0.2 0.04 78);
-  --gain: oklch(0.72 0.18 155);
-  --loss: oklch(0.64 0.21 24);
-  --intelligence: oklch(0.82 0.14 200);
-  --intelligence-foreground: oklch(0.15 0.03 200);
-  --opportunity: oklch(0.74 0.15 305);
-  --opportunity-foreground: oklch(0.18 0.05 305);
-  --sidebar: oklch(0.12 0.026 258);
-  --sidebar-foreground: oklch(0.93 0.01 258);
-  --sidebar-primary: oklch(0.64 0.21 260);
-  --sidebar-primary-foreground: oklch(0.98 0.012 260);
-  --sidebar-accent: oklch(0.22 0.06 192);
-  --sidebar-accent-foreground: oklch(0.9 0.09 192);
-  --sidebar-border: oklch(1 0 0 / 8%);
+  --chart-1: oklch(0.66 0.13 155);
+  --chart-2: oklch(0.6 0.15 25);
+  --chart-3: oklch(0.68 0.08 200);
+  --chart-4: oklch(0.72 0.11 70);
+  --chart-5: oklch(0.6 0.02 255);
+  --gold: oklch(0.76 0.1 82);
+  --gold-foreground: oklch(0.17 0.02 82);
+  --gain: oklch(0.66 0.13 155);
+  --loss: oklch(0.6 0.15 25);
+  --action-buy: oklch(0.66 0.13 155);
+  --action-sell: oklch(0.6 0.15 25);
+  --action-wait: oklch(0.72 0.12 70);
+  --action-hold: oklch(0.68 0.02 250);
+  --intelligence: oklch(0.72 0.09 200);
+  --intelligence-foreground: oklch(0.18 0.03 200);
+  --opportunity: oklch(0.68 0.11 305);
+  --opportunity-foreground: oklch(0.18 0.04 305);
+  --sidebar: oklch(0.14 0.006 255);
+  --sidebar-foreground: oklch(0.9 0.004 255);
+  --sidebar-primary: oklch(0.76 0.1 82);
+  --sidebar-primary-foreground: oklch(0.17 0.02 82);
+  --sidebar-accent: oklch(0.24 0.006 255);
+  --sidebar-accent-foreground: oklch(0.94 0.004 255);
+  --sidebar-border: oklch(1 0 0 / 7%);
   --sidebar-ring: color-mix(in oklch, var(--sidebar-primary) 50%, transparent);
-  --elevation-md: 0 4px 16px -4px oklch(0 0 0 / 0.4), 0 2px 6px -3px oklch(0 0 0 / 0.3);
-  --elevation-lg: 0 12px 32px -8px oklch(0 0 0 / 0.5), 0 4px 12px -6px oklch(0 0 0 / 0.35);
-  --glow: 0 0 140px -35px color-mix(in oklch, var(--primary) 45%, transparent);
+  --elevation-md: 0 4px 16px -4px oklch(0 0 0 / 0.36), 0 2px 6px -3px oklch(0 0 0 / 0.26);
+  --elevation-lg: 0 12px 32px -8px oklch(0 0 0 / 0.46), 0 4px 12px -6px oklch(0 0 0 / 0.3);
+  --glow: 0 0 140px -35px color-mix(in oklch, var(--primary) 35%, transparent);
 }
 
 @layer base {
