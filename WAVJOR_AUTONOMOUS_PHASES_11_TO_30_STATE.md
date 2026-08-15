@@ -74,8 +74,16 @@ Report: `SMART_ALERTS_V3_REPORT.md`. Summary:
 | 14 — Settings/Account/User Data | **PASS** (account deletion DEFERRED) | d70d497 |
 | 15 — Internal Admin/Diagnostics | **PASS** | 5261745 |
 | 16 — Observability/Reliability | **PASS** | 9105d61 |
-| 17 — Security | **PASS** (CSP DEFERRED) | (about to commit) |
-| 18–30 | Not started | — |
+| 17 — Security | **PASS** (CSP DEFERRED) | 644f2dd |
+| 18 — Analytics/Release Control | **PASS** | (about to commit) |
+| 19–30 | Not started | — |
+
+## PHASE 18 — Analytics/Release Control (about to commit/push)
+
+Report: `ANALYTICS_RELEASE_CONTROL_V1_REPORT.md`. Summary:
+- Analytics already covered (Vercel Analytics + TrafficAnalyticsCard, Phase 15).
+- Real gap closed: the feature-flag engine already existed and gated a real rollout, but there was no way to create/view/edit a flag row except direct SQL — `keys.ts`'s own doc comment confirms a missing flag silently evaluates to disabled. Built `getFeatureFlags()`/`upsertFeatureFlag()` (two-step create-or-update, preserves `created_by` on edit) + `/admin/feature-flags` UI.
+- Tests: +4. Gates: typecheck/lint(0 new errors)/test(3423/3423)/build all passed.
 
 ## PHASE 17 — Security (about to commit/push)
 

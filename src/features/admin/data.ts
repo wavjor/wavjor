@@ -59,6 +59,42 @@ export async function getUsersWithProfiles(): Promise<AdminUserRow[]> {
     .sort((a, b) => (a.createdAt < b.createdAt ? 1 : -1));
 }
 
+export type AdminFeatureFlagRow = {
+  key: string;
+  description: string | null;
+  isEnabled: boolean;
+  rolloutPercentage: number;
+  targetPlans: string[];
+  targetUserIds: string[];
+  updatedAt: string;
+};
+
+/**
+ * Analytics/Release Control V1 (Phase 18) — every `feature_flags` row.
+ * Before this, the only way to see (let alone create) a flag was direct SQL
+ * against production — `feature-flags/keys.ts`'s own doc comment notes a
+ * flag key evaluates to `false` (safe default) until an operator explicitly
+ * creates+enables its row; this is the one place that's now possible from
+ * inside the app.
+ */
+export async function getFeatureFlags(): Promise<AdminFeatureFlagRow[]> {
+  const supabase = createAdminClient();
+  const { data } = await supabase
+    .from("feature_flags")
+    .select("key, description, is_enabled, rollout_percentage, target_plans, target_user_ids, updated_at")
+    .order("key", { ascending: true });
+
+  return (data ?? []).map((row) => ({
+    key: row.key,
+    description: row.description,
+    isEnabled: row.is_enabled,
+    rolloutPercentage: row.rollout_percentage,
+    targetPlans: row.target_plans ?? [],
+    targetUserIds: row.target_user_ids ?? [],
+    updatedAt: row.updated_at,
+  }));
+}
+
 export type AdminOverviewStats = {
   totalUsers: number;
   planDistribution: Record<SubscriptionPlan, number>;

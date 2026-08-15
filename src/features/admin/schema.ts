@@ -26,3 +26,20 @@ export const updateUserStatusSchema = z.object({
   userId: z.string().uuid(),
   status: profileStatusSchema,
 });
+
+// Analytics/Release Control V1 (Phase 18) — the write side of the existing
+// feature_flags table / evaluator.ts. `key` is a stable, once-created
+// identifier (not renamed here); everything else is editable.
+export const upsertFeatureFlagSchema = z.object({
+  key: z
+    .string()
+    .trim()
+    .min(1, "Key is required.")
+    .max(100)
+    .regex(/^[a-z0-9_]+$/, "Use lowercase letters, numbers, and underscores only."),
+  description: z.string().trim().max(500).optional(),
+  isEnabled: z.boolean(),
+  rolloutPercentage: z.number().int().min(0).max(100),
+  targetPlans: z.array(z.enum(["free", "pro", "enterprise"])),
+  targetUserIds: z.array(z.string().uuid()),
+});
