@@ -78,16 +78,16 @@ Report: `SMART_ALERTS_V3_REPORT.md`. Summary:
 | 18 — Analytics/Release Control | **PASS** | a1c063d |
 | 19 — Legal/Compliance Infrastructure | **PASS** (content DEFERRED) | 9423d1a |
 | 20 — Billing/Business Model Readiness | **DEFERRED** (audit-only) | 481094b |
-| 21 — Decision Memory V1 | **PASS** | (about to commit) |
-| 22 — Outcome Memory V1 | **PASS** | (about to commit) |
-| 23 — Historical Replay Engine | **PASS** | (about to commit) |
-| 24 — Research Experiment Framework | **DEFERRED** (audit-only) | (about to commit) |
-| 25 — Calibration Lab | **PASS** | (about to commit) |
-| 26 — Failure Analysis Lab | **PASS** | (about to commit) |
-| 27 — Market Regime Lab | **DEFERRED** (audit-only) | (about to commit) |
-| 28 — Portfolio Research Lab | **PASS** | (about to commit) |
-| 29 — Controlled Learning | **PASS** | (about to commit) |
-| 30 — Performance Validation Engine | **PASS** | (about to commit) |
+| 21 — Decision Memory V1 | **PASS** | d0de9d3 |
+| 22 — Outcome Memory V1 | **PASS** | d0de9d3 |
+| 23 — Historical Replay Engine | **PASS** | d0de9d3 |
+| 24 — Research Experiment Framework | **DEFERRED** (audit-only) | d0de9d3 |
+| 25 — Calibration Lab | **PASS** | d0de9d3 |
+| 26 — Failure Analysis Lab | **PASS** | d0de9d3 |
+| 27 — Market Regime Lab | **DEFERRED** (audit-only) | d0de9d3 |
+| 28 — Portfolio Research Lab | **PASS** | d0de9d3 |
+| 29 — Controlled Learning | **PASS** | d0de9d3 |
+| 30 — Performance Validation Engine | **PASS** | d0de9d3 |
 
 ## PHASES 21–30 — Research Lab (about to commit/push, single combined delivery)
 
