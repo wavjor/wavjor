@@ -3,6 +3,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "@/types/database.types";
 import type { DecisionTrackingRepository } from "@/features/decision-tracking/in-memory-repository";
 import type { DecisionEventSeverity, DecisionSnapshot, DecisionTransition } from "@/features/decision-tracking/types";
+import { normalizeDecisionSnapshotPayload } from "@/features/decision-tracking/snapshot-normalize";
 
 /**
  * The production `DecisionTrackingRepository` (interface in
@@ -61,7 +62,7 @@ export function createSupabaseDecisionTrackingRepository(
         .eq("symbol", symbol)
         .maybeSingle();
       if (error) throw new Error(`decision_snapshots getLatestSnapshot failed: ${error.message}`);
-      return data ? (data.payload as DecisionSnapshot) : null;
+      return data ? normalizeDecisionSnapshotPayload(data.payload) : null;
     },
 
     async listLatestSnapshots(userId, symbols) {
@@ -75,7 +76,7 @@ export function createSupabaseDecisionTrackingRepository(
         .limit(MAX_BOUNDED_ROWS);
       if (error) throw new Error(`decision_snapshots listLatestSnapshots failed: ${error.message}`);
       for (const row of data ?? []) {
-        result.set(row.symbol, row.payload as DecisionSnapshot);
+        result.set(row.symbol, normalizeDecisionSnapshotPayload(row.payload));
       }
       return result;
     },
@@ -88,7 +89,7 @@ export function createSupabaseDecisionTrackingRepository(
         .order("symbol", { ascending: true })
         .limit(MAX_BOUNDED_ROWS);
       if (error) throw new Error(`decision_snapshots listSnapshotsForUser failed: ${error.message}`);
-      return (data ?? []).map((row) => row.payload as DecisionSnapshot);
+      return (data ?? []).map((row) => normalizeDecisionSnapshotPayload(row.payload));
     },
 
     async saveSnapshot(userId, snapshot) {
