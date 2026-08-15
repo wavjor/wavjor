@@ -16,6 +16,8 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { DataExportCard } from "@/components/settings/data-export-card";
+import { AccountDeletionCard } from "@/components/settings/account-deletion-card";
+import type { AccountDeletionState } from "@/features/account-deletion/types";
 import {
   Select,
   SelectContent,
@@ -56,10 +58,12 @@ export function ProfileForm({
   defaultFullName = "",
   email = "",
   defaultLocale = "en",
+  deletionState,
 }: {
   defaultFullName?: string;
   email?: string;
   defaultLocale?: Locale;
+  deletionState: AccountDeletionState;
 }) {
   const router = useRouter();
   const [isPending, startTransition] = useTransition();
@@ -198,6 +202,7 @@ export function ProfileForm({
       </Card>
 
       <DataExportCard />
+      <AccountDeletionCard email={email} initialState={deletionState} />
     </div>
   );
 }

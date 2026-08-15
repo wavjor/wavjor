@@ -8,14 +8,23 @@ import { formatCompactNumber } from "@/lib/utils";
 import { TrafficAnalyticsCard } from "@/components/admin/traffic-analytics-card";
 import { SystemHealthCard } from "@/components/admin/system-health-card";
 import { PipelineDiagnosticsCard } from "@/components/admin/pipeline-diagnostics-card";
+import { AccountDeletionAdminCard } from "@/components/admin/account-deletion-admin-card";
+import { getAccountDeletionAdminOverview } from "@/features/account-deletion/actions";
+import { requirePanelAdmin } from "@/lib/admin/guard";
 
 export const metadata: Metadata = { title: "Admin Overview · Wavjor" };
 
 export default async function AdminOverviewPage() {
+  const admin = await requirePanelAdmin();
   const [
     { totalUsers, planDistribution, staffCount, fmpDailyUsage, marketDataHealth, aiProviderStatus },
     orchestrationDiagnostics,
-  ] = await Promise.all([getAdminOverviewStats(), getOrchestrationDiagnostics()]);
+    accountDeletionOverview,
+  ] = await Promise.all([
+    getAdminOverviewStats(),
+    getOrchestrationDiagnostics(),
+    getAccountDeletionAdminOverview(),
+  ]);
 
   return (
     <div className="flex flex-col gap-8">
@@ -80,6 +89,11 @@ export default async function AdminOverviewPage() {
         />
         <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
           <PipelineDiagnosticsCard diagnostics={orchestrationDiagnostics} />
+          <AccountDeletionAdminCard
+            pending={accountDeletionOverview.pending}
+            history={accountDeletionOverview.history}
+            isSuperAdmin={admin.adminRole === "super_admin"}
+          />
         </div>
       </section>
     </div>

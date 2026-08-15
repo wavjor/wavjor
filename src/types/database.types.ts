@@ -6,6 +6,16 @@
 export type AdminRole = "support" | "billing_admin" | "admin" | "super_admin";
 export type ProfileStatus = "active" | "suspended";
 export type SubscriptionPlan = "free" | "pro" | "enterprise";
+// Pre-Phase-31 completion pass — see supabase/migrations/20260815020000_account_deletion_v1.sql
+export type AccountDeletionStatus = "active" | "pending_deletion" | "deleted";
+// see supabase/migrations/20260815030000_legal_infrastructure_v1.sql
+export type LegalDocumentType = "privacy" | "terms" | "cookies";
+// see supabase/migrations/20260815040000_research_experiment_framework_v1.sql
+export type ExperimentStatus = "DRAFT" | "READY" | "RUNNING" | "PAUSED" | "COMPLETE" | "CANCELLED";
+export type ExperimentVariantKind = "CONTROL" | "CANDIDATE";
+// see supabase/migrations/20260815050000_market_regime_lab_v1.sql
+export type MarketTrendRegime = "TREND_UP" | "TREND_DOWN" | "RANGE";
+export type MarketVolatilityRegime = "LOW_VOL" | "NORMAL_VOL" | "HIGH_VOL";
 export type AssetType = "equity" | "crypto" | "commodity" | "cash";
 // "background-intelligence" is hand-added ahead of codegen: migration
 // 20260810030000_background_intelligence_notifications.sql adds this enum
@@ -166,6 +176,11 @@ export type Database = {
           admin_role: AdminRole | null;
           status: ProfileStatus;
           onboarding_complete: boolean;
+          // Pre-Phase-31 completion pass — see 20260815020000_account_deletion_v1.sql
+          deletion_status: AccountDeletionStatus;
+          deletion_requested_at: string | null;
+          deletion_effective_at: string | null;
+          deletion_cancelled_at: string | null;
           created_at: string;
           updated_at: string;
         };
@@ -178,6 +193,10 @@ export type Database = {
           admin_role?: AdminRole | null;
           status?: ProfileStatus;
           onboarding_complete?: boolean;
+          deletion_status?: AccountDeletionStatus;
+          deletion_requested_at?: string | null;
+          deletion_effective_at?: string | null;
+          deletion_cancelled_at?: string | null;
           created_at?: string;
           updated_at?: string;
         };
@@ -190,8 +209,246 @@ export type Database = {
           admin_role?: AdminRole | null;
           status?: ProfileStatus;
           onboarding_complete?: boolean;
+          deletion_status?: AccountDeletionStatus;
+          deletion_requested_at?: string | null;
+          deletion_effective_at?: string | null;
+          deletion_cancelled_at?: string | null;
           created_at?: string;
           updated_at?: string;
+        };
+        Relationships: [];
+      };
+      account_deletion_audit: {
+        Row: {
+          id: string;
+          user_id: string;
+          email: string;
+          requested_at: string;
+          effective_at: string;
+          cancelled_at: string | null;
+          deleted_at: string | null;
+          created_at: string;
+        };
+        Insert: {
+          id?: string;
+          user_id: string;
+          email: string;
+          requested_at: string;
+          effective_at: string;
+          cancelled_at?: string | null;
+          deleted_at?: string | null;
+          created_at?: string;
+        };
+        Update: {
+          id?: string;
+          user_id?: string;
+          email?: string;
+          requested_at?: string;
+          effective_at?: string;
+          cancelled_at?: string | null;
+          deleted_at?: string | null;
+          created_at?: string;
+        };
+        Relationships: [];
+      };
+      legal_documents: {
+        Row: {
+          document_type: LegalDocumentType;
+          version: string;
+          effective_date: string;
+          updated_at: string;
+        };
+        Insert: {
+          document_type: LegalDocumentType;
+          version: string;
+          effective_date: string;
+          updated_at?: string;
+        };
+        Update: {
+          document_type?: LegalDocumentType;
+          version?: string;
+          effective_date?: string;
+          updated_at?: string;
+        };
+        Relationships: [];
+      };
+      legal_acceptances: {
+        Row: {
+          id: string;
+          user_id: string;
+          document_type: LegalDocumentType;
+          version: string;
+          accepted_at: string;
+        };
+        Insert: {
+          id?: string;
+          user_id: string;
+          document_type: LegalDocumentType;
+          version: string;
+          accepted_at?: string;
+        };
+        Update: {
+          id?: string;
+          user_id?: string;
+          document_type?: LegalDocumentType;
+          version?: string;
+          accepted_at?: string;
+        };
+        Relationships: [];
+      };
+      experiments: {
+        Row: {
+          id: string;
+          name: string;
+          hypothesis: string;
+          status: ExperimentStatus;
+          owner_note: string | null;
+          created_by: string | null;
+          created_at: string;
+          started_at: string | null;
+          ended_at: string | null;
+        };
+        Insert: {
+          id?: string;
+          name: string;
+          hypothesis: string;
+          status?: ExperimentStatus;
+          owner_note?: string | null;
+          created_by?: string | null;
+          created_at?: string;
+          started_at?: string | null;
+          ended_at?: string | null;
+        };
+        Update: {
+          id?: string;
+          name?: string;
+          hypothesis?: string;
+          status?: ExperimentStatus;
+          owner_note?: string | null;
+          created_by?: string | null;
+          created_at?: string;
+          started_at?: string | null;
+          ended_at?: string | null;
+        };
+        Relationships: [];
+      };
+      experiment_variants: {
+        Row: {
+          id: string;
+          experiment_id: string;
+          kind: ExperimentVariantKind;
+          label: string;
+          description: string | null;
+          config_snapshot: unknown;
+          config_hash: string;
+          created_at: string;
+        };
+        Insert: {
+          id?: string;
+          experiment_id: string;
+          kind: ExperimentVariantKind;
+          label: string;
+          description?: string | null;
+          config_snapshot?: unknown;
+          config_hash: string;
+          created_at?: string;
+        };
+        Update: {
+          id?: string;
+          experiment_id?: string;
+          kind?: ExperimentVariantKind;
+          label?: string;
+          description?: string | null;
+          config_snapshot?: unknown;
+          config_hash?: string;
+          created_at?: string;
+        };
+        Relationships: [];
+      };
+      experiment_assignments: {
+        Row: {
+          id: string;
+          experiment_id: string;
+          variant_id: string;
+          subject_key: string;
+          assigned_at: string;
+        };
+        Insert: {
+          id?: string;
+          experiment_id: string;
+          variant_id: string;
+          subject_key: string;
+          assigned_at?: string;
+        };
+        Update: {
+          id?: string;
+          experiment_id?: string;
+          variant_id?: string;
+          subject_key?: string;
+          assigned_at?: string;
+        };
+        Relationships: [];
+      };
+      experiment_observations: {
+        Row: {
+          id: string;
+          experiment_id: string;
+          variant_id: string;
+          subject_key: string;
+          decision_ref: unknown;
+          outcome_ref: unknown;
+          observed_at: string;
+          created_at: string;
+        };
+        Insert: {
+          id?: string;
+          experiment_id: string;
+          variant_id: string;
+          subject_key: string;
+          decision_ref: unknown;
+          outcome_ref?: unknown;
+          observed_at: string;
+          created_at?: string;
+        };
+        Update: {
+          id?: string;
+          experiment_id?: string;
+          variant_id?: string;
+          subject_key?: string;
+          decision_ref?: unknown;
+          outcome_ref?: unknown;
+          observed_at?: string;
+          created_at?: string;
+        };
+        Relationships: [];
+      };
+      market_regime_snapshots: {
+        Row: {
+          id: string;
+          computed_at: string;
+          index_symbol: string;
+          window_trading_days: number;
+          trend: MarketTrendRegime;
+          volatility: MarketVolatilityRegime;
+          created_at: string;
+        };
+        Insert: {
+          id?: string;
+          computed_at: string;
+          index_symbol: string;
+          window_trading_days: number;
+          trend: MarketTrendRegime;
+          volatility: MarketVolatilityRegime;
+          created_at?: string;
+        };
+        Update: {
+          id?: string;
+          computed_at?: string;
+          index_symbol?: string;
+          window_trading_days?: number;
+          trend?: MarketTrendRegime;
+          volatility?: MarketVolatilityRegime;
+          created_at?: string;
         };
         Relationships: [];
       };
@@ -1421,6 +1678,12 @@ export type Database = {
       reasoning_result_status: ReasoningResultStatusRow;
       reasoning_confidence_tier: ReasoningConfidenceTierRow;
       reasoning_feedback_type: ReasoningFeedbackTypeRow;
+      account_deletion_status: AccountDeletionStatus;
+      legal_document_type: LegalDocumentType;
+      experiment_status: ExperimentStatus;
+      experiment_variant_kind: ExperimentVariantKind;
+      market_trend_regime: MarketTrendRegime;
+      market_volatility_regime: MarketVolatilityRegime;
     };
     CompositeTypes: Record<string, never>;
   };
