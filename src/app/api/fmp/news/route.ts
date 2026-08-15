@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { searchNews } from "@/lib/news-data";
+import { requireProxySession } from "@/lib/api-auth";
 
 /**
  * Thin proxy over the (server-only) News Service — same shape as
@@ -9,6 +10,9 @@ import { searchNews } from "@/lib/news-data";
 export const revalidate = 150;
 
 export async function GET(request: Request) {
+  const unauthorized = await requireProxySession();
+  if (unauthorized) return unauthorized;
+
   const { searchParams } = new URL(request.url);
   const symbols = (searchParams.get("symbols") ?? "")
     .split(",")

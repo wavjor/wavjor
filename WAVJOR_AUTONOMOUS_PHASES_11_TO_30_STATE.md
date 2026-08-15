@@ -73,8 +73,18 @@ Report: `SMART_ALERTS_V3_REPORT.md`. Summary:
 | 13 — Mobile/Accessibility/Trust | **PASS** | 87db3fd |
 | 14 — Settings/Account/User Data | **PASS** (account deletion DEFERRED) | d70d497 |
 | 15 — Internal Admin/Diagnostics | **PASS** | 5261745 |
-| 16 — Observability/Reliability | **PASS** | (about to commit) |
-| 17–30 | Not started | — |
+| 16 — Observability/Reliability | **PASS** | 9105d61 |
+| 17 — Security | **PASS** (CSP DEFERRED) | (about to commit) |
+| 18–30 | Not started | — |
+
+## PHASE 17 — Security (about to commit/push)
+
+Report: `SECURITY_V1_REPORT.md`. Summary:
+- Real gap closed: all 5 FMP/market-data proxy routes were completely unauthenticated, letting anyone on the internet exhaust the app's shared daily FMP quota directly (middleware only gates page prefixes, not `/api`). Gated all 5 with a new `requireProxySession()`; dropped two now-unsafe `public` CDN cache headers in the same change.
+- Real gap closed: no security response headers at all — added the safe, essentially-never-break subset (X-Content-Type-Options, X-Frame-Options, Referrer-Policy, Permissions-Policy).
+- Audited clean: no `dangerouslySetInnerHTML`, no hardcoded secrets, `.env.local` correctly gitignored, Supabase Auth's own rate limiting covers login/signup.
+- CSP DEFERRED — needs live browser verification not available in this environment (same blocker as the Opportunities crash investigation).
+- Tests: +3. Gates: typecheck/lint(0 new)/test(3419/3419)/build all passed.
 
 ## PHASE 16 — Observability/Reliability (about to commit/push)
 
