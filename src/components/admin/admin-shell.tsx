@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { Flag, LayoutDashboard, ShieldCheck, Users, type LucideIcon } from "lucide-react";
+import { Flag, FlaskConical, LayoutDashboard, ShieldCheck, Users, type LucideIcon } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { PageHeader } from "@/components/ui/page-header";
 import { Badge } from "@/components/ui/badge";
@@ -12,6 +12,7 @@ const tabs: Array<{ label: string; href: string; icon: LucideIcon }> = [
   { label: "Overview", href: "/admin", icon: LayoutDashboard },
   { label: "Users & Subscriptions", href: "/admin/users", icon: Users },
   { label: "Feature Flags", href: "/admin/feature-flags", icon: Flag },
+  { label: "Research Lab", href: "/admin/research", icon: FlaskConical },
 ];
 
 /** Client shell (tab nav needs `usePathname`) wrapped around the Server Component–guarded `/admin` layout. */

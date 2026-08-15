@@ -77,8 +77,56 @@ Report: `SMART_ALERTS_V3_REPORT.md`. Summary:
 | 17 — Security | **PASS** (CSP DEFERRED) | 644f2dd |
 | 18 — Analytics/Release Control | **PASS** | a1c063d |
 | 19 — Legal/Compliance Infrastructure | **PASS** (content DEFERRED) | 9423d1a |
-| 20 — Billing/Business Model Readiness | **DEFERRED** (audit-only) | (about to commit) |
-| 21–30 | Not started | — |
+| 20 — Billing/Business Model Readiness | **DEFERRED** (audit-only) | 481094b |
+| 21 — Decision Memory V1 | **PASS** | (about to commit) |
+| 22 — Outcome Memory V1 | **PASS** | (about to commit) |
+| 23 — Historical Replay Engine | **PASS** | (about to commit) |
+| 24 — Research Experiment Framework | **DEFERRED** (audit-only) | (about to commit) |
+| 25 — Calibration Lab | **PASS** | (about to commit) |
+| 26 — Failure Analysis Lab | **PASS** | (about to commit) |
+| 27 — Market Regime Lab | **DEFERRED** (audit-only) | (about to commit) |
+| 28 — Portfolio Research Lab | **PASS** | (about to commit) |
+| 29 — Controlled Learning | **PASS** | (about to commit) |
+| 30 — Performance Validation Engine | **PASS** | (about to commit) |
+
+## PHASES 21–30 — Research Lab (about to commit/push, single combined delivery)
+
+Reports: `DECISION_MEMORY_V1_REPORT.md`, `OUTCOME_MEMORY_V1_REPORT.md`,
+`HISTORICAL_REPLAY_ENGINE_V1_REPORT.md`, `RESEARCH_EXPERIMENT_FRAMEWORK_V1_REPORT.md`,
+`CALIBRATION_LAB_V1_REPORT.md`, `FAILURE_ANALYSIS_LAB_V1_REPORT.md`,
+`MARKET_REGIME_LAB_V1_REPORT.md`, `PORTFOLIO_RESEARCH_LAB_V1_REPORT.md`,
+`CONTROLLED_LEARNING_V1_REPORT.md`, `PERFORMANCE_VALIDATION_ENGINE_V1_REPORT.md`.
+
+Key discovery: Market Intelligence V2 already built a deep, production-real
+Decision Memory (`decision_snapshots`/`decision_events`, 27/17 rows at audit
+time) and Outcome Memory + Calibration engine (`outcome_evaluations`,
+`getCalibrationReport()`, 38 rows at audit time) — `outcome-evaluation/
+persistence.ts`'s own doc comment claiming its migration was "deliberately
+NOT applied" is STALE; direct production verification confirmed it WAS
+applied and real data is accumulating. All of it had ZERO visibility
+anywhere in the app. Rather than building 6-8 separate/duplicate backend
+engines, built ONE consolidated `/admin/research` "Research Lab" hub +
+`features/admin/research-data.ts` (one fact-table read layer, several
+report/query functions — Decision Memory stats, Outcome Memory stats,
+Historical Replay per-symbol timeline, Failure Analysis (worst wrong-
+direction calls ranked by magnitude), Portfolio Research (buy-signal ->
+outcome join), Controlled Learning (plain-language, sample-size-gated
+observations from calibration data — never auto-applied, matching
+calibration.ts's own explicit constraint), and a Performance Validation
+scorecard composing all of the above + Phase 15's pipeline health). Phase
+25 (Calibration Lab) is entirely "wire the existing `getCalibrationReport()`
+to a screen" — zero new calibration logic.
+
+Two phases genuinely DEFERRED (audited, no code changes): 24 (Experiment
+Framework — needs a product decision about what variant dimension to
+experiment on; existing calibration/feature-flag machinery is reusable once
+one is defined) and 27 (Market Regime Lab — no persisted historical regime
+data exists; would need either a new migration, pending the same approval
+as Phase 12's, or non-trivial retroactive index-close fetching; building a
+weak proxy instead would be manufactured busywork, not real infrastructure).
+
+Tests: +21 (`research-data.test.ts`). Gates: typecheck/lint(0 new)/
+test(3436/3436)/build all passed for the combined delivery.
 
 ## PHASE 20 — Billing/Business Model Readiness (about to commit/push)
 
