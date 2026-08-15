@@ -11,6 +11,8 @@ import {
 } from "@/features/admin/research-data";
 import { ResearchLabPanels } from "@/components/admin/research-lab-panels";
 import { SymbolReplayPanel } from "@/components/admin/symbol-replay-panel";
+import { ExperimentsPanel } from "@/components/admin/experiments-panel";
+import { getExperimentsOverview } from "@/features/experiments/actions";
 
 export const metadata: Metadata = { title: "Admin · Research Lab · Wavjor" };
 
@@ -27,7 +29,7 @@ export default async function AdminResearchPage({
   searchParams: Promise<{ symbol?: string }>;
 }) {
   const { symbol } = await searchParams;
-  const [decisionMemory, outcomeMemory, failureAnalysis, scorecard, portfolioResearch, replayTimeline] =
+  const [decisionMemory, outcomeMemory, failureAnalysis, scorecard, portfolioResearch, replayTimeline, experimentsOverview] =
     await Promise.all([
       getDecisionMemoryStats(),
       getOutcomeMemoryStats(),
@@ -35,6 +37,7 @@ export default async function AdminResearchPage({
       getPerformanceScorecard(),
       getPortfolioResearchReport(),
       symbol ? getSymbolReplayTimeline(symbol) : Promise.resolve(null),
+      getExperimentsOverview(),
     ]);
   const learningObservations = deriveLearningObservations(scorecard.calibration);
 
@@ -53,6 +56,7 @@ export default async function AdminResearchPage({
         portfolioResearch={portfolioResearch}
         learningObservations={learningObservations}
       />
+      <ExperimentsPanel overview={experimentsOverview} />
       <SymbolReplayPanel symbol={symbol ?? ""} timeline={replayTimeline} />
     </div>
   );
