@@ -1,6 +1,8 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { isDevPreviewEnabled } from "@/lib/dev-preview";
 import { updateSession } from "@/lib/supabase/middleware";
+import { buildContentSecurityPolicy, generateNonce } from "@/lib/csp";
+import { env } from "@/lib/env";
 
 const PROTECTED_PREFIXES = [
   "/dashboard",
@@ -21,12 +23,24 @@ const AUTH_ROUTES = ["/login", "/signup"];
 const ONBOARDING_ROUTE = "/onboarding";
 
 export async function middleware(request: NextRequest) {
+  // Security V1 Completion (Pre-Phase-31 pass) — generated once per request,
+  // BEFORE updateSession(), so it can be forwarded as a request header
+  // (`lib/supabase/middleware.ts`'s `extraRequestHeaders`) for the root
+  // layout to read via `headers()` and hand to `next-themes`' ThemeProvider
+  // (its own anti-flash inline script needs a real nonce — Next's automatic
+  // self-nonce-detection only covers Next's OWN framework-injected inline
+  // scripts, not a third-party library's). Production only — see below.
+  const nonce = process.env.NODE_ENV === "production" ? generateNonce() : null;
+
   // Always refresh the real session first — dev-preview only relaxes the
   // "must be logged in" check below when there's genuinely no session; a
   // real user's cookies still get refreshed and their routing (e.g. being
   // bounced off /login once already signed in) still behaves normally even
   // with NEXT_PUBLIC_DEV_PREVIEW=true left on.
-  const { supabaseResponse, user, supabase } = await updateSession(request);
+  const { supabaseResponse, user, supabase } = await updateSession(
+    request,
+    nonce ? new Headers({ "x-nonce": nonce }) : undefined,
+  );
   const pathname = request.nextUrl.pathname;
 
   const isProtectedRoute = PROTECTED_PREFIXES.some((prefix) => pathname.startsWith(prefix));
@@ -87,6 +101,17 @@ export async function middleware(request: NextRequest) {
     const onboardingComplete = profile?.onboarding_complete ?? false;
     return NextResponse.redirect(
       new URL(onboardingComplete ? "/dashboard" : ONBOARDING_ROUTE, request.url),
+    );
+  }
+
+  // Security V1 Completion (Pre-Phase-31 pass) — nonce-based CSP.
+  // Production only: `next dev`'s Fast Refresh relies on eval-based module
+  // evaluation, which a strict script-src would break; dev mode was never
+  // this app's real security boundary anyway.
+  if (nonce) {
+    supabaseResponse.headers.set(
+      "Content-Security-Policy",
+      buildContentSecurityPolicy({ nonce, supabaseUrl: env.NEXT_PUBLIC_SUPABASE_URL }),
     );
   }
 

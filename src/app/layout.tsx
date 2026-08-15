@@ -4,6 +4,7 @@ import { ThemeProvider } from "next-themes";
 import { Analytics } from "@vercel/analytics/next";
 import { NextIntlClientProvider } from "next-intl";
 import { getLocale } from "next-intl/server";
+import { headers } from "next/headers";
 import { Toaster } from "@/components/ui/sonner";
 import { env } from "@/lib/env";
 import "./globals.css";
@@ -44,6 +45,12 @@ export default async function RootLayout({
   // string agree. No `[locale]` URL segment — every route's path is
   // unchanged.
   const locale = await getLocale();
+  // Security V1 Completion (Pre-Phase-31 pass) — `middleware.ts` forwards
+  // the CSP nonce as a request header; `next-themes`' own anti-flash inline
+  // script (a THIRD-PARTY inline script, not one of Next's own) needs it
+  // explicitly — Next's automatic self-nonce-detection only covers scripts
+  // Next itself injects. `undefined` in dev (no CSP applied there at all).
+  const nonce = (await headers()).get("x-nonce") ?? undefined;
 
   return (
     <html
@@ -53,7 +60,13 @@ export default async function RootLayout({
     >
       <body className="flex min-h-full flex-col">
         <NextIntlClientProvider>
-          <ThemeProvider attribute="class" defaultTheme="dark" enableSystem disableTransitionOnChange>
+          <ThemeProvider
+            attribute="class"
+            defaultTheme="dark"
+            enableSystem
+            disableTransitionOnChange
+            nonce={nonce}
+          >
             {children}
             <Toaster />
           </ThemeProvider>
