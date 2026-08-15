@@ -72,8 +72,17 @@ Report: `SMART_ALERTS_V3_REPORT.md`. Summary:
 | 12 — i18n | **PASS** (migration application DEFERRED — see below) | 922369a |
 | 13 — Mobile/Accessibility/Trust | **PASS** | 87db3fd |
 | 14 — Settings/Account/User Data | **PASS** (account deletion DEFERRED) | d70d497 |
-| 15 — Internal Admin/Diagnostics | **PASS** | (about to commit) |
-| 16–30 | Not started | — |
+| 15 — Internal Admin/Diagnostics | **PASS** | 5261745 |
+| 16 — Observability/Reliability | **PASS** | (about to commit) |
+| 17–30 | Not started | — |
+
+## PHASE 16 — Observability/Reliability (about to commit/push)
+
+Report: `OBSERVABILITY_RELIABILITY_V1_REPORT.md`. Summary:
+- Sentry/APM deferred (`PAID_PROVIDER_REQUIRED`); console logging already consistently structured, no shared logger needed.
+- Real gap 1 closed: no root-level `global-error.tsx` (Next's outermost catch-all) — added, self-contained/inline-styled since it can't depend on anything from the root layout.
+- Real gap 2 closed: no `/api/health` endpoint for uptime monitoring — added, unauthenticated, single cheap DB check, never leaks error detail publicly.
+- Tests: +3. Gates: typecheck/lint(0 new)/test(3416/3416)/build all passed.
 
 ## PHASE 15 — Internal Admin/Diagnostics (about to commit/push)
 
