@@ -31,6 +31,16 @@ export default async function AppLayout({ children }: { children: React.ReactNod
 
   return (
     <div className="flex min-h-svh">
+      {/* Mobile/Accessibility/Trust V1 (Phase 13) — WCAG 2.4.1 "Bypass
+          Blocks": lets keyboard users jump past the sidebar/topbar nav
+          straight to page content instead of tabbing through every nav item
+          on every route. Invisible until focused. */}
+      <a
+        href="#main-content"
+        className="bg-background text-foreground focus-visible:ring-ring sr-only rounded-md border px-4 py-2 text-sm font-semibold focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-[100] focus-visible:ring-2 focus-visible:outline-none"
+      >
+        Skip to main content
+      </a>
       <AppDataHydrator
         holdings={holdings}
         cashBalance={cashBalance}
@@ -43,7 +53,9 @@ export default async function AppLayout({ children }: { children: React.ReactNod
       <AppSidebar isAdmin={isAdmin} />
       <div className="flex min-w-0 flex-1 flex-col">
         <AppTopbar email={email} isPreview={isPreview} isAdmin={isAdmin} />
-        <main className="flex-1 overflow-y-auto p-4 md:p-6">{children}</main>
+        <main id="main-content" className="flex-1 overflow-y-auto p-4 md:p-6">
+          {children}
+        </main>
       </div>
       <AddPositionModal />
       <SellPositionModal />

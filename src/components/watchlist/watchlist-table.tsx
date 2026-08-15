@@ -165,6 +165,14 @@ export function WatchlistTable() {
                       </TableCell>
                       <TableCell className="text-right font-medium">
                         {quote ? formatCurrency(quote.price, { currency: quote.currency }) : "—"}
+                        {quote?.isSimulated && (
+                          <span
+                            className="text-muted-foreground/60 ml-1 align-top text-[9px] font-semibold tracking-wide uppercase"
+                            title="Live price temporarily unavailable — showing a simulated estimate"
+                          >
+                            sim
+                          </span>
+                        )}
                       </TableCell>
                       <TableCell className={cn("text-right font-medium", trendClass)}>
                         {quote ? formatPercent(quote.changePercent) : "—"}

@@ -116,6 +116,14 @@ export function DashboardWatchlistCard() {
                       <div className="shrink-0 text-right">
                         <p className="text-sm font-medium tabular-nums">
                           {quote ? formatCurrency(quote.price, { currency: quote.currency }) : "—"}
+                          {quote?.isSimulated && (
+                            <span
+                              className="text-muted-foreground/60 ml-1 align-top text-[9px] font-semibold tracking-wide uppercase"
+                              title="Live price temporarily unavailable — showing a simulated estimate"
+                            >
+                              sim
+                            </span>
+                          )}
                         </p>
                         <p className={cn("text-xs font-medium tabular-nums", trendClass)}>
                           {quote ? formatPercent(quote.changePercent) : "—"}

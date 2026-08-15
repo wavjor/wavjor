@@ -21,6 +21,14 @@ const NAV_LINKS: NavLink[] = [
 export default function MarketingLayout({ children }: { children: React.ReactNode }) {
   return (
     <div className="bg-background flex min-h-svh flex-col">
+      {/* Mobile/Accessibility/Trust V1 (Phase 13) — same "Bypass Blocks"
+          pattern as the authenticated shell; see that layout's comment. */}
+      <a
+        href="#main-content"
+        className="bg-background text-foreground sr-only rounded-md border px-4 py-2 text-sm font-semibold focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-[100] focus-visible:ring-2 focus-visible:outline-none"
+      >
+        Skip to main content
+      </a>
       <header className="sticky top-4 z-50 px-4">
         <div className="border-border/40 bg-background/40 mx-auto flex h-14 max-w-5xl items-center gap-4 rounded-full border px-6 shadow-2xl shadow-black/20 backdrop-blur-xl">
           <WavjorLogo href="/" size="lg" animateIn />
@@ -59,7 +67,9 @@ export default function MarketingLayout({ children }: { children: React.ReactNod
           </div>
         </div>
       </header>
-      <main className="flex-1">{children}</main>
+      <main id="main-content" className="flex-1">
+        {children}
+      </main>
       <footer className="border-t py-8">
         <div className="mx-auto flex max-w-6xl flex-col gap-6 px-6 sm:flex-row sm:items-center sm:justify-between">
           <div className="flex flex-col gap-2">

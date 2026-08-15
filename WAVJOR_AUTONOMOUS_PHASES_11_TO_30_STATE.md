@@ -70,7 +70,16 @@ Report: `SMART_ALERTS_V3_REPORT.md`. Summary:
 | P0 hotfix | **DEPLOYED** | 75ab824 |
 | 11 — Smart Alerts V3 | **DEPLOYED** | be647cc |
 | 12 — i18n | **PASS** (migration application DEFERRED — see below) | 922369a |
-| 13–30 | Not started | — |
+| 13 — Mobile/Accessibility/Trust | **PASS** | (about to commit) |
+| 14–30 | Not started | — |
+
+## PHASE 13 — Mobile/Accessibility/Trust (about to commit/push)
+
+Report: `MOBILE_ACCESSIBILITY_TRUST_V1_REPORT.md`. Summary:
+- Audit: mobile nav, focus trapping, reduced-motion, jsx-a11y lint, AI advice disclaimers, non-disabled pinch-zoom all already mature — no gap.
+- Real gap 1 closed: no skip-to-main-content link on either the app or marketing shell (WCAG 2.4.1) — added to both.
+- Real gap 2 closed: `MarketQuote.isSimulated` (confirmed actually triggering in production, e.g. FMP `402 plan-restricted` on `XU100.IS`/`^NDX` during this session's own build) was surfaced by zero UI components — a silent-fabrication gap against this codebase's own stated discipline. Added a small "sim" indicator to the two components rendering raw quotes directly (`watchlist-table.tsx`, `dashboard-watchlist-card.tsx`); `market-shifts.tsx` deliberately left out of scope (shared translation function, larger change).
+- Gates: typecheck/lint(0 new)/test(3407/3407)/build all passed.
 
 ## PHASE 12 — Internationalization (about to commit/push)
 
