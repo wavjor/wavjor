@@ -2,9 +2,8 @@ import type { Metadata } from "next";
 import { cn } from "@/lib/utils";
 import { DEV_PREVIEW_PROFILE } from "@/lib/dev-preview";
 import { resolveSession } from "@/lib/session";
-import { getMarketIndices, getHistoricalPricesForSymbol } from "@/lib/market-data";
+import { getMarketIndices } from "@/lib/market-data";
 import { buildEnvironmentSignals, strongestEnvironmentSignal } from "@/lib/environment-signals";
-import { computePortfolioMetrics } from "@/lib/portfolio-metrics";
 import {
   getServerMarketStatusForUser,
   getServerWavjorActivityStatus,
@@ -13,7 +12,6 @@ import { DashboardAmbient } from "@/components/dashboard/dashboard-ambient";
 import { DashboardHeader } from "@/components/dashboard/dashboard-header";
 import { PortfolioSummary } from "@/components/dashboard/portfolio-summary";
 import { HoldingsPreview } from "@/components/dashboard/holdings-preview";
-import { PortfolioIntelligenceV2Section } from "@/components/dashboard/portfolio-intelligence-v2";
 import { TodaySection } from "@/components/dashboard/today-section";
 import {
   buildWatchSummary,
@@ -31,12 +29,8 @@ import {
 } from "@/features/alerts/trigger-engine";
 import { getBackgroundIntelligenceAction } from "@/features/background-intelligence/actions";
 import { getWavjorIntelligenceAction } from "@/features/intelligence-engine/actions";
-import type { IntelligenceSignal } from "@/features/intelligence-engine/types";
 import { getServerPersonalInvestmentProfileBundle } from "@/features/investment-profile/service";
 import { getDashboardDecisionDataAction } from "@/features/decision-tracking/actions";
-import { getServerPersonalSummaryInput, getPortfolioIntelligence } from "@/features/personal-intelligence/service";
-import { computePortfolioCorrelation, type HoldingPriceSeries } from "@/features/portfolio-intelligence/correlation";
-import { composePortfolioIntelligenceV2 } from "@/features/portfolio-intelligence/dashboard-composer";
 
 export const metadata: Metadata = { title: "Dashboard" };
 
@@ -50,12 +44,11 @@ export default async function DashboardPage() {
     ,
     ,
     backgroundIntelligence,
-    intelligenceResult,
+    ,
     investmentProfileBundle,
     activityStatus,
     marketStatus,
     decisionData,
-    personalSummaryInput,
   ] = await Promise.all([
     getDisplayName(),
     getMarketIndices(),
@@ -71,77 +64,18 @@ export default async function DashboardPage() {
     // few real opportunities that write updates Ask Wavjor's memory-aware
     // context later reads. Dropping the call would silently reduce Memory
     // Engine observation frequency, an out-of-scope core-engine behavior
-    // change (Phase 47).
-    //
-    // Portfolio Intelligence V2 — its RETURN VALUE is now also bound and
-    // read (`context.signals` for volatile-holding detection,
-    // `context.brain?.conflictFindings` for "conflicting recommendations")
-    // — the same single Intelligence Engine/Brain run this call already
-    // performs, never a second run (see CLAUDE.md: "only ever one
-    // Intelligence Engine/Brain run per request").
+    // change (Phase 47). Its return value is intentionally never bound —
+    // Portfolio Page Redesign moved every deep-intelligence consumer of
+    // this context (`composePortfolioIntelligenceV2`) to `/portfolio`'s own
+    // `getPortfolioPageData()` (`features/portfolio-intelligence/service.ts`),
+    // since the Dashboard no longer renders that detail (Part 1: "Dashboard
+    // Cleanup" — WHAT IS HAPPENING RIGHT NOW, not WHAT DOES IT MEAN).
     getWavjorIntelligenceAction(),
     getServerPersonalInvestmentProfileBundle(),
     getServerWavjorActivityStatus(),
     getServerMarketStatusForUser(),
     getDashboardDecisionDataAction(),
-    // Same DB-backed, session-scoped source `getPortfolioIntelligence`/
-    // `getPersonalSummary` already call independently elsewhere in this
-    // app (`personal-intelligence/service.ts`) — reused here for real
-    // holdings/cash/exchangeRates to compose Portfolio Summary + Portfolio
-    // Intelligence V2, never a client-supplied portfolio object.
-    getServerPersonalSummaryInput(),
   ]);
-
-  const intelligenceContext = "success" in intelligenceResult ? intelligenceResult.context : null;
-  const volatileSymbols = new Set(
-    (intelligenceContext?.signals ?? [])
-      .filter(
-        (s): s is IntelligenceSignal & { entity: { symbol: string } } =>
-          s.evaluator === "historical-volatility" && s.status === "active" && s.entity.symbol !== null,
-      )
-      .map((s) => s.entity.symbol),
-  );
-  const conflictFindings = intelligenceContext?.brain?.conflictFindings ?? [];
-
-  const holdings = personalSummaryInput?.holdings ?? [];
-  const cashBalance = personalSummaryInput?.cashBalance ?? 0;
-  const exchangeRates = personalSummaryInput?.exchangeRates ?? {};
-  const portfolioMetrics = computePortfolioMetrics(holdings, cashBalance, exchangeRates);
-  const portfolioIntelligence = getPortfolioIntelligence({ holdings, cashBalance, exchangeRates });
-
-  // Real per-holding daily-close history, same `getHistoricalPricesForSymbol`
-  // call `fact-builder.ts` already makes for the same holdings inside the
-  // `getWavjorIntelligenceAction()` call above — cached by Next's Data
-  // Cache (`FMP_REVALIDATE_SECONDS`), never a second live provider call in
-  // practice. Correlation needs at least 2 holdings to have anything to pair.
-  const holdingPriceSeries: HoldingPriceSeries[] =
-    holdings.length >= 2
-      ? await Promise.all(
-          holdings.map(async (holding) => ({
-            symbol: holding.symbol,
-            historicalPrices: await getHistoricalPricesForSymbol(holding.symbol),
-          })),
-        )
-      : [];
-  const correlation = computePortfolioCorrelation(holdingPriceSeries);
-
-  const decisionReady = investmentProfileBundle.completeness.decisionReadyProfile;
-  const portfolioIntelligenceV2 = composePortfolioIntelligenceV2({
-    holdings,
-    metrics: portfolioMetrics,
-    exchangeRates,
-    cashBalance,
-    portfolioIntelligence,
-    correlation,
-    volatileSymbols,
-    snapshots: decisionData.snapshots,
-    conflictFindings,
-    deployableCapital: investmentProfileBundle.decisionUserProfile.deployableCapitalContext,
-    // Only a REAL, deliberately-completed profile counts as the user's
-    // stated risk profile here — an incomplete profile's default fallback
-    // value must never be presented as if the user chose it.
-    effectiveRiskProfile: decisionReady ? investmentProfileBundle.decisionUserProfile.effectiveRiskProfile : null,
-  });
 
   // "Today" — Dashboard Intelligence Consolidation V2's ONE consolidated
   // action-first section, replacing "Today's Brief" + "What Matters to You
@@ -167,6 +101,7 @@ export default async function DashboardPage() {
   // outranks the profile-completion nudge visually; the CTA only leads when
   // nothing urgent is already competing for attention.
   const hasUrgentToday = today.items.some((item) => item.tone === "negative" || item.tone === "caution");
+  const decisionReady = investmentProfileBundle.completeness.decisionReadyProfile;
 
   // Real environment signals still feed the greeting's subtitle (a real
   // "markets are trending X" sentence) even though the standalone "What
@@ -250,10 +185,6 @@ export default async function DashboardPage() {
             opportunities={importantOpportunities}
             presentations={backgroundIntelligence.radarPresentations}
           />
-        </div>
-
-        <div style={{ animationDelay: "240ms" }} className={REVEAL}>
-          <PortfolioIntelligenceV2Section intelligence={portfolioIntelligenceV2} />
         </div>
 
         {watchSummary.needsAttentionCount > 0 && (

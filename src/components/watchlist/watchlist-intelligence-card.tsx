@@ -62,10 +62,11 @@ function MoverRow({ mover }: { mover: WatchlistMover }) {
 
 /**
  * Personal Intelligence's Watchlist slice — deliberately laid out
- * differently from `PortfolioIntelligenceInsights` (a single magnitude-
- * sorted mover list + a recent-changes chip row, rather than a two-column
- * contributors/detractors split) so the two cards read as distinct surfaces
- * even though they share the same severity/badge language. Reads
+ * differently from `/portfolio`'s What's Working/Hurting (a single
+ * magnitude-sorted mover list + a recent-changes chip row, rather than a
+ * two-column contributors/detractors split) so the two cards read as
+ * distinct surfaces even though they share the same severity/badge
+ * language. Reads
  * `useWatchlistStore` (existing store, unchanged) and calls
  * `getWatchlistIntelligenceAction`, which fetches live quotes + real
  * `watchlist_items.created_at` server-side — nothing here is client-fetched

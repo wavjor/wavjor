@@ -20,7 +20,7 @@ import type {
   StructureInsight,
   WatchingItem,
   WorkingHurting,
-} from "@/features/portfolio-intelligence/dashboard-types";
+} from "@/features/portfolio-intelligence/v2-types";
 
 /**
  * WAVJOR — Dashboard Portfolio Summary + Portfolio Intelligence V2.
@@ -744,17 +744,23 @@ function healthLabelForSnapshot(snapshot: DecisionSnapshot | undefined): {
   return { label, tone };
 }
 
-export function buildHoldingsPreview(params: {
+/**
+ * The one place a `PortfolioHolding` + its (optional) `DecisionSnapshot`
+ * become one `HoldingsPreviewRow` — used by BOTH the Dashboard's compact
+ * `buildHoldingsPreview()` (below) and the Portfolio page's full Holdings
+ * table (`components/portfolio/holdings-table.tsx`), so a holding's action/
+ * health/concentration reads identically everywhere it's shown ("Do not
+ * maintain two different versions of Portfolio Intelligence logic").
+ */
+export function buildHoldingsRows(params: {
   holdings: PortfolioHolding[];
   metrics: PortfolioMetrics;
   exchangeRates: Record<string, number>;
   snapshots: DecisionSnapshot[];
-  max?: number;
-}): HoldingsPreviewSelection {
-  const max = params.max ?? MAX_HOLDINGS_PREVIEW_ROWS;
+}): HoldingsPreviewRow[] {
   const snapshotBySymbol = ownedSnapshotsBySymbol(params.snapshots);
 
-  const rows: HoldingsPreviewRow[] = params.holdings.map((holding) => {
+  return params.holdings.map((holding) => {
     const snapshot = snapshotBySymbol.get(holding.symbol.toUpperCase());
     const weightPercent = weightPercentFor(holding, params.exchangeRates, params.metrics.totalBalance);
     const usdValue = convertHoldingValueToUsd(holding, holding.totalValue, params.exchangeRates);
@@ -775,6 +781,17 @@ export function buildHoldingsPreview(params: {
       healthTone: tone,
     };
   });
+}
+
+export function buildHoldingsPreview(params: {
+  holdings: PortfolioHolding[];
+  metrics: PortfolioMetrics;
+  exchangeRates: Record<string, number>;
+  snapshots: DecisionSnapshot[];
+  max?: number;
+}): HoldingsPreviewSelection {
+  const max = params.max ?? MAX_HOLDINGS_PREVIEW_ROWS;
+  const rows = buildHoldingsRows(params);
 
   const needsAttention = rows.filter(
     (row) =>

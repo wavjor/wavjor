@@ -15,8 +15,18 @@ export const SEGMENT_COLORS = [
   "var(--chart-5)",
 ];
 
-/** First real use of the --chart-1..5 tokens — reserved for a future chart library, never wired to any component until now. Reused on both /portfolio and the Dashboard. */
-export function AllocationBar() {
+/**
+ * First real use of the --chart-1..5 tokens — reserved for a future chart
+ * library, never wired to any component until now.
+ *
+ * WAVJOR — Portfolio Page Redesign, Part 5 "Asset Allocation / Exposure":
+ * `concentrationSummary` (optional) is the SAME real "largest position +
+ * diversification index" sentence `PortfolioIntelligenceSection`'s
+ * Structure sub-section already composes from `composePortfolioIntelligenceV2()`
+ * — passed down and rendered here instead of re-derived, so the chart and
+ * the prose next to it can never disagree.
+ */
+export function AllocationBar({ concentrationSummary }: { concentrationSummary?: string | null }) {
   const { metrics } = useLivePortfolio();
   const { allocation, diversificationIndex } = metrics;
 
@@ -98,6 +108,11 @@ export function AllocationBar() {
                 </div>
               ))}
             </div>
+            {concentrationSummary && (
+              <p className="text-muted-foreground border-border/30 border-t pt-3 text-xs leading-relaxed">
+                {concentrationSummary}
+              </p>
+            )}
           </div>
         )}
       </CardContent>

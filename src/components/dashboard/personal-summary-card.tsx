@@ -82,7 +82,7 @@ function SummaryItemRow({ item }: { item: PersonalSummaryItem }) {
  * deterministic, prioritized shortlist pulled from all three Personal
  * Intelligence services (Portfolio/Watchlist Intelligence + Personal Market
  * Insights) via one composite server action. Reads `useLivePortfolio()`
- * (same live-priced holdings `PortfolioIntelligenceInsights` uses, so the
+ * (same live-priced holdings `/portfolio`'s Portfolio Overview uses, so the
  * numbers agree) and `useWatchlistStore` — no new client state.
  */
 export function PersonalSummaryCard() {

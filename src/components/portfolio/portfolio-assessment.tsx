@@ -10,15 +10,16 @@ import { analyzePortfolioAction } from "@/features/ai-analysis/actions";
 import type { AiAnalysisResult } from "@/features/ai-analysis/types";
 
 /**
- * Was static `mockPortfolioInsights` (3 hardcoded cards) plus a real
- * health-score line computed inline. Now fully real: goes through the same
- * `AiProvider` abstraction as Asset Detail and the Dashboard's AI Insight
- * card via `analyzePortfolioAction()`, and `keyFactors`/`risks` replace the
- * old mock cards outright. Phase 6: that action derives holdings from the
- * database itself now, so this component no longer reads/passes client-side
- * portfolio state.
+ * "Portfolio Assessment" — Portfolio Page Redesign, Part 6: renamed from
+ * "AI portfolio optimizer," a label the task's own brief called "too
+ * generic and too strong" for what this actually is (a real `AiProvider`
+ * summary/keyFactors/risks read, never an automated optimizer/rebalancer —
+ * nothing here places a trade or claims to manage the portfolio). Copy-only
+ * rename; the underlying `analyzePortfolioAction()`/`AiProvider` call is
+ * unchanged. That action derives holdings from the database itself, so this
+ * component never reads/passes client-side portfolio state.
  */
-export function PortfolioInsightsPanel() {
+export function PortfolioAssessment() {
   const [analysis, setAnalysis] = useState<AiAnalysisResult | null>(null);
   const [hasError, setHasError] = useState(false);
   const [isLoading, setIsLoading] = useState(true);
@@ -63,7 +64,7 @@ export function PortfolioInsightsPanel() {
         <CardHeader>
           <CardTitle className="flex items-center gap-2">
             <HeartPulse className="text-gain size-4 shrink-0" aria-hidden="true" />
-            AI portfolio optimizer
+            Portfolio Assessment
           </CardTitle>
         </CardHeader>
         <CardContent>
@@ -82,7 +83,7 @@ export function PortfolioInsightsPanel() {
       <CardHeader>
         <CardTitle className="flex items-center gap-2">
           <HeartPulse className="text-gain size-4 shrink-0" aria-hidden="true" />
-          AI portfolio optimizer
+          Portfolio Assessment
         </CardTitle>
         <CardDescription>{analysis.summary}</CardDescription>
       </CardHeader>

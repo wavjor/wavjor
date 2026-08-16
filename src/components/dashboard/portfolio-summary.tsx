@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { ArrowRight } from "lucide-react";
 import { cn, formatCurrency, formatPercent } from "@/lib/utils";
 import { useLivePortfolio } from "@/hooks/use-live-portfolio";
 import type { BackgroundMonitoringStatus } from "@/features/background-intelligence/types";
@@ -24,14 +25,14 @@ import type { DeployableCapitalContext } from "@/features/deployable-capital/typ
  * Dashboard surface reads, so numbers always agree.
  *
  * The old inline risk badge/why-sentence (`riskPresentationTier`/
- * `deriveRiskExplanation`) moved to Portfolio Intelligence V2's own "Portfolio
- * Health" section (`portfolio-intelligence-v2.tsx`) — that section already
- * says the same thing with more real evidence behind it (concentration +
- * correlation + thesis health + conflicts, not concentration alone), so
- * showing both here AND there would repeat the same fact twice ("NO
- * DUPLICATION": Portfolio Summary answers "what do I have?", Portfolio
- * Intelligence answers "what does it mean?"). Diversification's raw N/100
- * number moved the same way, into Portfolio Structure.
+ * `deriveRiskExplanation`) and diversification's raw N/100 number both moved
+ * to `/portfolio`'s Portfolio Overview + Portfolio Structure — Portfolio
+ * Page Redesign's Part 1 ("Dashboard Cleanup") removed the Dashboard's own
+ * copy of Portfolio Health/Needs Attention/Structure/Watching entirely
+ * ("NO DUPLICATION": Dashboard answers "what's happening right now?",
+ * `/portfolio` answers "what does it mean and what should I watch?"). This
+ * component only ever shows the four canonical totals + available cash —
+ * never a second, competing health verdict.
  *
  * Deliberately renders NO performance chart: this app doesn't store real
  * historical portfolio snapshots yet, and a prior version's illustrative/
@@ -67,6 +68,13 @@ export function PortfolioSummary({
         <p className="text-muted-foreground max-w-md text-sm leading-relaxed">
           Add a position to start tracking your real portfolio value here.
         </p>
+        <Link
+          href="/portfolio"
+          className="text-intelligence inline-flex w-fit items-center gap-1 text-xs font-semibold"
+        >
+          Open Portfolio
+          <ArrowRight className="size-3 shrink-0" aria-hidden="true" />
+        </Link>
       </section>
     );
   }
@@ -163,6 +171,16 @@ export function PortfolioSummary({
             {monitoringStatus.monitoredAssetCount === 1 ? "" : "s"} monitored
           </span>
         )}
+      </div>
+
+      <div className="flex justify-end text-xs">
+        <Link
+          href="/portfolio"
+          className="text-intelligence inline-flex shrink-0 items-center gap-1 font-semibold"
+        >
+          Open Portfolio for full analysis
+          <ArrowRight className="size-3 shrink-0" aria-hidden="true" />
+        </Link>
       </div>
     </section>
   );

@@ -6,7 +6,11 @@ import { buildDecisionSnapshotFixture } from "@/features/decision-tracking/test-
 import type { DecisionSnapshot } from "@/features/decision-tracking/types";
 import type { ConflictFinding } from "@/features/intelligence-engine/brain/types";
 import type { PortfolioCorrelationResult } from "@/features/portfolio-intelligence/correlation";
-import { buildHoldingsPreview, composePortfolioIntelligenceV2 } from "@/features/portfolio-intelligence/dashboard-composer";
+import {
+  buildHoldingsPreview,
+  buildHoldingsRows,
+  composePortfolioIntelligenceV2,
+} from "@/features/portfolio-intelligence/v2-composer";
 
 const NO_CORRELATION: PortfolioCorrelationResult = { status: "COMPUTED", pairs: [], hiddenOverlapPairs: [] };
 const INSUFFICIENT_CORRELATION: PortfolioCorrelationResult = {
@@ -299,6 +303,35 @@ describe("composePortfolioIntelligenceV2", () => {
     const item = result.needsAttention.find((i) => i.category === "DATA_QUALITY");
     expect(item?.symbols).toEqual(["TSLA"]);
   });
+
+  it("crypto + equity portfolio: asset-class exposure names both real classes, never a fabricated sector", () => {
+    const holdings = [tsla({ shares: 10 }), btc({ shares: 0.1 })];
+    const result = composePortfolioIntelligenceV2(baseInput(holdings));
+    const exposure = result.structure.find((s) => s.topic === "ASSET_CLASS_EXPOSURE");
+    expect(exposure?.description).toMatch(/2 asset classes/);
+    expect(exposure?.description).toMatch(/Sector\/industry exposure isn't available yet/);
+  });
+
+  it("cross-user isolation: the composer trusts only what the caller already session-scoped — it never filters or reads by userId itself", () => {
+    // Real cross-user protection lives at the query layer
+    // (`loadDashboardDecisionDataForUser(user.id)`, RLS) — this composer's
+    // only real contract is "read `symbol`/`owned`, never `userId`," so it
+    // structurally can't leak one user's data into another's composed
+    // result as long as the caller passes correctly-scoped `snapshots`.
+    // This test documents that contract: a snapshot for a DIFFERENT userId
+    // still drives the composed output exactly like any other snapshot
+    // would — proving the composer never does its own (redundant, and
+    // therefore potentially inconsistent) user filtering.
+    const holdings = [tsla()];
+    const otherUserSnapshot = ownedSnapshot({
+      symbol: "TSLA",
+      userId: "00000000-0000-0000-0000-000000000099",
+      thesisHealthState: "WEAK",
+      thesisHealthTrend: "DETERIORATING",
+    });
+    const result = composePortfolioIntelligenceV2(baseInput(holdings, { snapshots: [otherUserSnapshot] }));
+    expect(result.needsAttention.find((i) => i.category === "THESIS_WEAKENING")?.symbols).toEqual(["TSLA"]);
+  });
 });
 
 describe("buildHoldingsPreview", () => {
@@ -346,5 +379,25 @@ describe("buildHoldingsPreview", () => {
     // documented here so a future caller can't assume this module does its own user filtering.
     const preview = buildHoldingsPreview({ holdings, metrics, exchangeRates: {}, snapshots: [otherUserSnapshot] });
     expect(preview.rows[0].action).toBe("CONSIDER_SELLING");
+  });
+});
+
+describe("buildHoldingsRows", () => {
+  it("returns every holding (not a capped preview) — the full Holdings table's own contract", () => {
+    const holdings = [tsla(), onds(), btc()];
+    const metrics = computePortfolioMetrics(holdings, 0, {});
+    const rows = buildHoldingsRows({ holdings, metrics, exchangeRates: {}, snapshots: [] });
+    expect(rows.map((r) => r.symbol).sort()).toEqual(["BTC", "ONDS", "TSLA"]);
+  });
+
+  it("each row's action/health is the exact same derivation `buildHoldingsPreview` uses (no second version of this logic)", () => {
+    const holdings = [tsla(), onds()];
+    const snapshots = [ownedSnapshot({ symbol: "TSLA", action: "CONSIDER_REDUCING", thesisHealthState: "FRAGILE" })];
+    const metrics = computePortfolioMetrics(holdings, 0, {});
+    const rows = buildHoldingsRows({ holdings, metrics, exchangeRates: {}, snapshots });
+    const preview = buildHoldingsPreview({ holdings, metrics, exchangeRates: {}, snapshots, max: 10 });
+    const tslaFromRows = rows.find((r) => r.symbol === "TSLA");
+    const tslaFromPreview = preview.rows.find((r) => r.symbol === "TSLA");
+    expect(tslaFromRows).toEqual(tslaFromPreview);
   });
 });

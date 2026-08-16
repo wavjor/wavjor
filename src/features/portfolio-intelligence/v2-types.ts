@@ -2,14 +2,17 @@ import type { DecisionBasis } from "@/features/human-action-engine/decision-basi
 import type { HumanAction } from "@/features/human-action-engine/types";
 
 /**
- * Dashboard Portfolio Summary + Portfolio Intelligence V2 — the shared
- * output contract for `dashboard-composer.ts`. Every field here traces back
- * to a real, already-computed value (`computePortfolioMetrics`,
- * `getPortfolioIntelligence`, the Portfolio Intelligence V1 modules —
- * correlation/exposure/risk-model/contribution — or a real `DecisionSnapshot`/
- * `ConflictFinding`) — nothing here is a second, independently-invented
- * scoring model. See `dashboard-composer.ts`'s own doc comment for exactly
- * which real inputs feed which output field.
+ * Portfolio Intelligence V2 — the shared output contract for
+ * `v2-composer.ts`, composed once server-side per request
+ * (`features/portfolio-intelligence/service.ts`'s `getPortfolioPageData()`)
+ * and consumed by `/portfolio`'s detailed sections plus the Dashboard's
+ * compact Holdings Preview. Every field here traces back to a real,
+ * already-computed value (`computePortfolioMetrics`, `getPortfolioIntelligence`,
+ * the Portfolio Intelligence V1 modules — correlation/exposure/risk-model/
+ * contribution — or a real `DecisionSnapshot`/`ConflictFinding`) — nothing
+ * here is a second, independently-invented scoring model. See
+ * `v2-composer.ts`'s own doc comment for exactly which real inputs feed
+ * which output field.
  */
 
 export type PortfolioHealthState = "HEALTHY" | "WATCH" | "NEEDS_ATTENTION" | "HIGH_RISK";

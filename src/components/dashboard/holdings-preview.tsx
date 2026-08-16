@@ -7,9 +7,9 @@ import { useLivePortfolio } from "@/hooks/use-live-portfolio";
 import { HUMAN_ACTION_LABEL } from "@/features/human-action-engine/types";
 import { TONE_BY_ACTION } from "@/features/human-action-engine/presentation";
 import { HUMAN_ACTION_TONE_TEXT_CLASS } from "@/components/dashboard/human-action-tone";
-import { buildHoldingsPreview } from "@/features/portfolio-intelligence/dashboard-composer";
+import { buildHoldingsPreview } from "@/features/portfolio-intelligence/v2-composer";
 import type { DecisionSnapshot } from "@/features/decision-tracking/types";
-import type { HoldingsPreviewRow } from "@/features/portfolio-intelligence/dashboard-types";
+import type { HoldingsPreviewRow } from "@/features/portfolio-intelligence/v2-types";
 
 const HEALTH_TONE_CLASS: Record<HoldingsPreviewRow["healthTone"], string> = {
   positive: "text-gain",
@@ -27,7 +27,7 @@ const HEALTH_TONE_CLASS: Record<HoldingsPreviewRow["healthTone"], string> = {
  * role unchanged). Prioritizes positions needing attention (an owned
  * reduce/sell action, or a thesis in caution/negative health) over largest-
  * by-value, falling back to largest only when nothing currently needs
- * attention (`buildHoldingsPreview`, `dashboard-composer.ts`).
+ * attention (`buildHoldingsPreview`, `v2-composer.ts`).
  *
  * `action`/health are read straight from this user's own `DecisionSnapshot`
  * rows (already fetched once by `page.tsx` for "Today") — never a second,
