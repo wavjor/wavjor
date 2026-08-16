@@ -389,6 +389,8 @@ describe("buildMonitoringRows", () => {
           recentTransition: null,
           lastEvaluatedAt: null,
           actionFreshness: null,
+          regimeAlignment: "REGIME_UNKNOWN",
+          regimeAlignmentLabel: "Broader market trend unavailable",
         },
       },
     });

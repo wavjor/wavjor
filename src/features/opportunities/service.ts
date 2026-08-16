@@ -11,6 +11,9 @@ import type { DecisionSnapshot } from "@/features/decision-tracking/types";
 import { CHEAP_WATCH_MAX_QUOTE_AGE_HOURS } from "@/features/background-orchestration/cheap-watch";
 import { EVIDENCE_STALE_AFTER_HOURS } from "@/features/radar-engine/freshness";
 import { isUsMarketSessionOpen, resolveCategory } from "@/lib/market-data";
+import { getLiveMarketRegimeContext } from "@/features/market-regime/live";
+import type { MarketRegimeClassification } from "@/features/market-regime/types";
+import { applyRadarFusion } from "@/features/opportunities/fusion";
 import {
   SCOPE_RELEVANCE_CLASSES,
   type OpportunitiesFeedResult,
@@ -195,6 +198,28 @@ function humanActionContextFor(
   };
 }
 
+/** Shared `OpportunityItem` construction — used both for the ranked page and for Radar Fusion's featured-symbol lookup, which is deliberately NOT `queryDiscoveryFeed`-ranked (see the fusion call site). */
+function buildOpportunityItem(
+  record: RadarSituationRecord,
+  humanActionContext: HumanActionWiringContext | undefined,
+  snapshotsBySymbol: Map<string, DecisionSnapshot> | undefined,
+  regime: MarketRegimeClassification | null,
+  ranked?: { globalRank: number | null; globalScore: number | null; personalRank: number | null; personalScore: number | null },
+): OpportunityItem {
+  return {
+    situation: record,
+    globalRank: ranked?.globalRank ?? null,
+    globalScore: ranked?.globalScore ?? record.decisionGuidance?.setupQuality.score ?? null,
+    personalRank: ranked?.personalRank ?? null,
+    personalScore: ranked?.personalScore ?? record.decisionGuidance?.actionConfidence.score ?? null,
+    presentation: buildRadarIntelligencePresentation(record, humanActionContextFor(record, humanActionContext, snapshotsBySymbol), undefined, regime),
+    tier: classifyPresentationTier(record),
+    fusedSignalCount: 1,
+    supportingSignals: [],
+    cautionSignals: [],
+  };
+}
+
 export type OpportunitiesQuery = {
   scope?: OpportunityScope;
   sort?: OpportunitySort;
@@ -216,19 +241,30 @@ export async function getOpportunitiesFeedForUser(
     const allRecords = await radarRepository.listSituations(userId);
     const activeRecords = allRecords.filter(isActiveQualifyingSituation);
 
+    // Wavjor Radar Expansion — one shared, cached regime read per request
+    // (never per-item); a fetch failure degrades to `null` (REGIME_UNKNOWN
+    // downstream), never blocking the rest of the feed.
+    const regime: MarketRegimeClassification | null = await getLiveMarketRegimeContext(now).catch(() => null);
+
     // Featured is always selected over the FULL active set, independent of
     // the caller's scope/filter — see `selectFeatured`'s own doc comment.
     const featuredRecord = selectFeatured(activeRecords);
+    // Radar Fusion — Featured is always computed over the FULL active set
+    // (see `selectFeatured`'s own doc comment), so its own fusion pass looks
+    // at every other active situation sharing its symbol, not just the
+    // current page.
     const featured: OpportunityItem | null = featuredRecord
-      ? {
-          situation: featuredRecord,
-          globalRank: null,
-          globalScore: featuredRecord.decisionGuidance?.setupQuality.score ?? null,
-          personalRank: null,
-          personalScore: featuredRecord.decisionGuidance?.actionConfidence.score ?? null,
-          presentation: buildRadarIntelligencePresentation(featuredRecord, humanActionContextFor(featuredRecord, humanActionContext, snapshotsBySymbol)),
-          tier: classifyPresentationTier(featuredRecord),
-        }
+      ? applyRadarFusion([
+          buildOpportunityItem(featuredRecord, humanActionContext, snapshotsBySymbol, regime),
+          ...activeRecords
+            .filter(
+              (record) =>
+                record.radarSituationId !== featuredRecord.radarSituationId &&
+                record.primarySymbol !== null &&
+                record.primarySymbol === featuredRecord.primarySymbol,
+            )
+            .map((record) => buildOpportunityItem(record, humanActionContext, snapshotsBySymbol, regime)),
+        ])[0]
       : null;
 
     // Opportunities Quality/UX V1 — a Featured item is only excluded from
@@ -239,9 +275,21 @@ export async function getOpportunitiesFeedForUser(
     // own doc comment. Excluding it here (before ranking/pagination) rather
     // than post-filtering the returned page means every page of a
     // multi-page unfiltered feed stays featured-free, not just the first.
+    //
+    // Radar Fusion — a record Featured's own fusion pass already folded in
+    // as a supporting/caution signal must be excluded here too, exactly
+    // like Featured itself, or it would render TWICE: once absorbed into
+    // Featured, once again as its own separate card.
+    const featuredAbsorbedIds = featured
+      ? new Set([
+          featured.situation.radarSituationId,
+          ...featured.supportingSignals.map((s) => s.radarSituationId),
+          ...featured.cautionSignals.map((s) => s.radarSituationId),
+        ])
+      : null;
     const feedRecords =
-      featuredRecord && !hasActiveScopeOrFilter(query)
-        ? activeRecords.filter((record) => record.radarSituationId !== featuredRecord.radarSituationId)
+      featuredAbsorbedIds && !hasActiveScopeOrFilter(query)
+        ? activeRecords.filter((record) => !featuredAbsorbedIds.has(record.radarSituationId))
         : activeRecords;
 
     const discoveryQuery: DiscoveryFeedQuery = {
@@ -252,11 +300,22 @@ export async function getOpportunitiesFeedForUser(
     };
     const page = queryDiscoveryFeed(feedRecords, discoveryQuery);
 
-    const items: OpportunityItem[] = page.items.map((entry) => ({
-      ...entry,
-      presentation: buildRadarIntelligencePresentation(entry.situation, humanActionContextFor(entry.situation, humanActionContext, snapshotsBySymbol)),
-      tier: classifyPresentationTier(entry.situation),
-    }));
+    // Radar Fusion — applied AFTER the feed's own ranking/filter/pagination
+    // (so those stay exactly as before, no regression risk), over this
+    // page's own items only: a same-symbol duplicate landing on a LATER
+    // page would not be fused with this one — an accepted, documented
+    // limitation (see the final report) rather than a reason to touch
+    // ranking/pagination itself.
+    const items: OpportunityItem[] = applyRadarFusion(
+      page.items.map((entry) => ({
+        ...entry,
+        presentation: buildRadarIntelligencePresentation(entry.situation, humanActionContextFor(entry.situation, humanActionContext, snapshotsBySymbol), undefined, regime),
+        tier: classifyPresentationTier(entry.situation),
+        fusedSignalCount: 1,
+        supportingSignals: [] as OpportunityItem["supportingSignals"],
+        cautionSignals: [] as OpportunityItem["cautionSignals"],
+      })),
+    );
 
     return {
       status: "OK",

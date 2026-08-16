@@ -32,6 +32,12 @@ import {
   classifyHumanActionFreshness,
   type HumanActionFreshness,
 } from "@/features/human-action-engine/action-freshness";
+import {
+  resolveRegimeAlignment,
+  REGIME_ALIGNMENT_LABEL,
+  type RegimeAlignment,
+} from "@/features/market-regime/alignment";
+import type { MarketRegimeClassification } from "@/features/market-regime/types";
 
 /**
  * Radar Intelligence Presentation V2 — the ONE authoritative translation
@@ -694,6 +700,18 @@ export type RadarIntelligencePresentation = {
    */
   lastEvaluatedAt: string | null;
   actionFreshness: HumanActionFreshness | null;
+
+  /**
+   * Wavjor Radar Expansion section 6/21 — how this situation's own already-
+   * decided `direction` relates to the broad market's current point-in-time
+   * trend (`market-regime/alignment.ts`). CONTEXT only — never fed back into
+   * severity/priority/Human Action here (see that module's own doc
+   * comment). `REGIME_UNKNOWN` whenever the caller omits regime context
+   * entirely (every pre-existing call site keeps working unchanged) or the
+   * live regime fetch itself degraded.
+   */
+  regimeAlignment: RegimeAlignment;
+  regimeAlignmentLabel: string;
 };
 
 /** Optional context enabling `humanAction`/`thesisHealth` — omit for the pre-existing, technical-guidance-only behavior. */
@@ -791,6 +809,8 @@ export function buildRadarIntelligencePresentation(
   record: RadarSituationRecord,
   humanActionContext?: RadarIntelligenceHumanActionContext,
   recentTransitionContext?: RadarIntelligenceRecentTransitionContext,
+  /** Wavjor Radar Expansion — `null`/omitted reproduces the exact pre-existing behavior (`regimeAlignment: "REGIME_UNKNOWN"`). */
+  regime?: MarketRegimeClassification | null,
 ): RadarIntelligencePresentation {
   const thesis = record.thesis ?? null;
   const guidance = record.decisionGuidance ?? null;
@@ -908,5 +928,8 @@ export function buildRadarIntelligencePresentation(
     recentTransition,
     lastEvaluatedAt,
     actionFreshness,
+
+    regimeAlignment: resolveRegimeAlignment(record.direction, regime ?? null),
+    regimeAlignmentLabel: REGIME_ALIGNMENT_LABEL[resolveRegimeAlignment(record.direction, regime ?? null)],
   };
 }

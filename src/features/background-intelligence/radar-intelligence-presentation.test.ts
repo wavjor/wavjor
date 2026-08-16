@@ -824,3 +824,45 @@ describe("News Intelligence V2 — buildCausePresentation data quality + provena
     expect(presentation.cause?.confidenceScore).toBe(82);
   });
 });
+
+describe("radar-intelligence-presentation — Wavjor Radar Expansion: regimeAlignment", () => {
+  it("REGIME_UNKNOWN when the 4th (regime) parameter is omitted -- every pre-existing call site keeps working unchanged", () => {
+    const record = buildRadarSituationRecordFixture({ direction: "POSITIVE" });
+    const presentation = buildRadarIntelligencePresentation(record);
+    expect(presentation.regimeAlignment).toBe("REGIME_UNKNOWN");
+    expect(presentation.regimeAlignmentLabel).toBe("Broader market trend unavailable");
+  });
+
+  it("ALIGNED_WITH_REGIME when a live POSITIVE situation coincides with a real TREND_UP regime", () => {
+    const record = buildRadarSituationRecordFixture({ direction: "POSITIVE" });
+    const presentation = buildRadarIntelligencePresentation(record, undefined, undefined, {
+      trend: "TREND_UP",
+      volatility: "NORMAL_VOL",
+      indexSymbol: "SPX",
+      windowTradingDays: 60,
+      totalReturnPercent: 8,
+      dailyVolatilityPercent: 1,
+    });
+    expect(presentation.regimeAlignment).toBe("ALIGNED_WITH_REGIME");
+  });
+
+  it("CONTRARY_TO_REGIME when a live NEGATIVE situation fights a real TREND_UP regime -- context only, never overrides humanAction", () => {
+    const record = buildRadarSituationRecordFixture({ direction: "NEGATIVE" });
+    const presentation = buildRadarIntelligencePresentation(record, undefined, undefined, {
+      trend: "TREND_UP",
+      volatility: "HIGH_VOL",
+      indexSymbol: "SPX",
+      windowTradingDays: 60,
+      totalReturnPercent: 8,
+      dailyVolatilityPercent: 3,
+    });
+    expect(presentation.regimeAlignment).toBe("CONTRARY_TO_REGIME");
+    expect(presentation.humanAction).toBeNull(); // no humanActionContext supplied -> unaffected by regime either way
+  });
+
+  it("explicit null regime (a degraded live fetch) behaves identically to omitting it", () => {
+    const record = buildRadarSituationRecordFixture({ direction: "POSITIVE" });
+    const presentation = buildRadarIntelligencePresentation(record, undefined, undefined, null);
+    expect(presentation.regimeAlignment).toBe("REGIME_UNKNOWN");
+  });
+});

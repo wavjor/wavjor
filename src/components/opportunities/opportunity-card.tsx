@@ -91,6 +91,11 @@ export function OpportunityCard({
               {relevance.label}
             </Badge>
           )}
+          {item.fusedSignalCount > 1 && (
+            <Badge variant="outline" className="shrink-0 text-[10px]">
+              {item.fusedSignalCount} signals
+            </Badge>
+          )}
         </div>
         {presentation.thesisTransitionLabel && (
           <span className="text-muted-foreground shrink-0 text-[10px] font-semibold tracking-wide uppercase">
@@ -161,6 +166,14 @@ export function OpportunityCard({
 
         {isRiskMismatch && (
           <p className="text-gold text-xs font-medium">{relevance!.riskAlignmentLabel}</p>
+        )}
+
+        {item.cautionSignals.length > 0 && (
+          <p className="text-gold text-xs font-medium">
+            {item.cautionSignals.length === 1
+              ? "A conflicting signal exists for this symbol — see “Why Wavjor thinks this.”"
+              : `${item.cautionSignals.length} conflicting signals exist for this symbol — see “Why Wavjor thinks this.”`}
+          </p>
         )}
       </div>
 

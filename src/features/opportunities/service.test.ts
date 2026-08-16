@@ -827,3 +827,120 @@ describe("Weekend/Market-Closed Opportunities Audit -- asset-class isolation", (
     expect(result.items).toHaveLength(1);
   });
 });
+
+describe("Wavjor Radar Expansion section 31 — Market Wide validation", () => {
+  it("a real, evidentiary sector/market-wide situation with no owning-user connection surfaces as MARKET_WIDE -- not structurally impossible", async () => {
+    const radarRepository = await seed([
+      record({
+        radarSituationId: "radar:sector:semis",
+        primarySymbol: null,
+        situationType: "SECTOR_MOVE",
+        affectedAssets: ["NVDA", "AMD", "INTC"],
+        personalRelevance: buildPersonalRelevanceAssessmentForRecord({ relevanceClass: "MARKET_WIDE" }),
+      }),
+    ]);
+    const result = await getOpportunitiesFeedForUser(USER_A, { scope: "MARKET_WIDE" }, { radarRepository });
+    if (result.status !== "OK") throw new Error("unreachable");
+    expect(result.items).toHaveLength(1);
+    expect(result.items[0].situation.affectedAssets.slice().sort()).toEqual(["AMD", "INTC", "NVDA"]);
+  });
+
+  it("empty Market Wide is a valid, honest state when nothing currently qualifies -- never fabricated to avoid emptiness", async () => {
+    const radarRepository = await seed([
+      record({ primarySymbol: "AAPL", personalRelevance: buildPersonalRelevanceAssessmentForRecord({ relevanceClass: "DIRECTLY_AFFECTS_YOU" }) }),
+    ]);
+    const result = await getOpportunitiesFeedForUser(USER_A, { scope: "MARKET_WIDE" }, { radarRepository });
+    if (result.status !== "OK") throw new Error("unreachable");
+    expect(result.items).toHaveLength(0);
+  });
+
+  it("one broad sector/market situation affecting many assets stays ONE canonical card, never duplicated per affected asset", async () => {
+    const radarRepository = await seed([
+      record({
+        radarSituationId: "radar:market:broad-selloff",
+        primarySymbol: null,
+        situationType: "MARKET_MOVE",
+        affectedAssets: ["AAPL", "MSFT", "GOOGL", "AMZN", "NVDA"],
+        personalRelevance: buildPersonalRelevanceAssessmentForRecord({ relevanceClass: "MARKET_WIDE" }),
+      }),
+    ]);
+    const result = await getOpportunitiesFeedForUser(USER_A, { scope: "MARKET_WIDE" }, { radarRepository });
+    if (result.status !== "OK") throw new Error("unreachable");
+    expect(result.items).toHaveLength(1); // one record, one card -- affectedAssets is metadata, never a fan-out
+  });
+
+  it("a sector move that DOES touch the user's own holding classifies as personally relevant, not Market Wide -- the same real mechanism confirmed live in production", async () => {
+    const radarRepository = await seed([
+      record({
+        radarSituationId: "radar:sector:owned",
+        primarySymbol: null,
+        situationType: "SECTOR_MOVE",
+        affectedAssets: ["ONDS"],
+        personalRelevance: buildPersonalRelevanceAssessmentForRecord({ relevanceClass: "DIRECTLY_AFFECTS_YOU" }),
+      }),
+    ]);
+    const marketWide = await getOpportunitiesFeedForUser(USER_A, { scope: "MARKET_WIDE" }, { radarRepository });
+    const forYou = await getOpportunitiesFeedForUser(USER_A, { scope: "FOR_YOU" }, { radarRepository });
+    if (marketWide.status !== "OK" || forYou.status !== "OK") throw new Error("unreachable");
+    expect(marketWide.items).toHaveLength(0);
+    expect(forYou.items).toHaveLength(1);
+  });
+});
+
+describe("getOpportunitiesFeedForUser — Radar Fusion (Wavjor Radar Expansion)", () => {
+  it("folds a live ASSET_MOVE + COMPANY_EVENT for the same symbol into one canonical opportunity, never two cards", async () => {
+    const assetMove = record({
+      radarSituationId: "radar:asset:TSLA:move",
+      primarySymbol: "TSLA",
+      situationType: "ASSET_MOVE",
+      direction: "NEGATIVE",
+      // Deliberately EARLY_SETUP-band so this record can't accidentally
+      // auto-qualify for the unrelated Featured slot (see the file's own
+      // `record()` doc comment) -- this test is about item-list fusion.
+      decisionGuidance: buildDecisionGuidanceAssessment({ setupQualityScore: 40, actionConfidenceScore: 80 }),
+    });
+    const companyEvent = record({
+      radarSituationId: "radar:asset:TSLA:event",
+      primarySymbol: "TSLA",
+      situationType: "COMPANY_EVENT",
+      direction: "NEGATIVE",
+      decisionGuidance: buildDecisionGuidanceAssessment({ setupQualityScore: 40, actionConfidenceScore: 40 }),
+    });
+    const radarRepository = await seed([assetMove, companyEvent]);
+
+    const result = await getOpportunitiesFeedForUser(USER_A, {}, { radarRepository });
+    if (result.status !== "OK") throw new Error("unreachable");
+
+    const tslaItems = result.items.filter((item) => item.situation.primarySymbol === "TSLA");
+    expect(tslaItems).toHaveLength(1);
+    expect(tslaItems[0].situation.radarSituationId).toBe("radar:asset:TSLA:move");
+    expect(tslaItems[0].fusedSignalCount).toBe(2);
+    expect(tslaItems[0].supportingSignals.map((s) => s.radarSituationId)).toEqual(["radar:asset:TSLA:event"]);
+  });
+
+  it("Featured also gets its own fusion pass over the full active set, not just the current page", async () => {
+    const featuredMove = record({
+      radarSituationId: "radar:asset:ONDS:move",
+      primarySymbol: "ONDS",
+      situationType: "ASSET_MOVE",
+      freshness: "FRESH",
+      isSimulated: false,
+      decisionGuidance: buildDecisionGuidanceAssessment({ setupQualityScore: 96, actionConfidenceScore: 90 }),
+    });
+    const relatedEvent = record({
+      radarSituationId: "radar:asset:ONDS:event",
+      primarySymbol: "ONDS",
+      situationType: "COMPANY_EVENT",
+      decisionGuidance: buildDecisionGuidanceAssessment({ actionConfidenceScore: 30 }),
+    });
+    const radarRepository = await seed([featuredMove, relatedEvent]);
+
+    const result = await getOpportunitiesFeedForUser(USER_A, {}, { radarRepository });
+    if (result.status !== "OK") throw new Error("unreachable");
+
+    expect(result.featured?.situation.radarSituationId).toBe("radar:asset:ONDS:move");
+    expect(result.featured?.fusedSignalCount).toBe(2);
+    // The event is fully absorbed into Featured -- it must not ALSO appear as its own item.
+    expect(result.items.some((item) => item.situation.radarSituationId === "radar:asset:ONDS:event")).toBe(false);
+  });
+});

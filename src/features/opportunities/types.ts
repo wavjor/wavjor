@@ -1,6 +1,7 @@
 import type { RelevanceClass } from "@/features/personal-relevance/types";
 import type { DiscoveryFeedSort, RankedSituation } from "@/features/discovery-feed/types";
 import type { RadarIntelligencePresentation } from "@/features/background-intelligence/radar-intelligence-presentation";
+import type { RadarSituationRecord } from "@/features/radar-engine/types";
 
 /**
  * Opportunities Page V1 — the full-browsing counterpart to Dashboard Radar's
@@ -42,9 +43,36 @@ export type OpportunitySort = DiscoveryFeedSort;
  */
 export type PresentationTier = "PRIMARY" | "EARLY_SIGNAL";
 
+/**
+ * Wavjor Radar Expansion (Radar Fusion, section 14) — a compact, non-lossy
+ * reference to another real, persisted `RadarSituationRecord` that
+ * `fusion.ts` folded into this card's canonical opportunity rather than
+ * rendering as its own separate card. Never a summary/paraphrase of
+ * multiple sources — one signal in, one reference out.
+ */
+export type FusedOpportunitySignal = {
+  radarSituationId: string;
+  situationType: RadarSituationRecord["situationType"];
+  whatHappened: string;
+  direction: RadarSituationRecord["direction"];
+  observedAt: string;
+};
+
 export type OpportunityItem = RankedSituation & {
   presentation: RadarIntelligencePresentation;
   tier: PresentationTier;
+  /**
+   * Radar Fusion — 1 until `fusion.ts`'s `applyRadarFusion()` folds one or
+   * more other same-symbol situations into this card; then
+   * `1 + supportingSignals.length + cautionSignals.length`. The single
+   * source of truth for "how many real signals does this canonical
+   * opportunity represent" (section 21's `SIGNAL_COUNT`/`FUSED_SIGNAL_COUNT`).
+   */
+  fusedSignalCount: number;
+  /** Other same-symbol situations whose direction AGREES with this card's own — folded in, never dropped. */
+  supportingSignals: FusedOpportunitySignal[];
+  /** Other same-symbol situations whose direction CONFLICTS with this card's own — surfaced as caution, never silently discarded or averaged away. */
+  cautionSignals: FusedOpportunitySignal[];
 };
 
 /**

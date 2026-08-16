@@ -248,11 +248,17 @@ export default function RadarPreviewPage() {
       ...entry,
       presentation: buildRadarIntelligencePresentation(entry.situation),
       tier: classifyPresentationTier(entry.situation),
+      fusedSignalCount: 1,
+      supportingSignals: [],
+      cautionSignals: [],
     }));
     const featured: OpportunityItem | null = scenario.featured
       ? {
           situation: scenario.featured,
           tier: classifyPresentationTier(scenario.featured),
+          fusedSignalCount: 1,
+          supportingSignals: [],
+          cautionSignals: [],
           globalRank: null,
           globalScore: scenario.featured.decisionGuidance?.setupQuality.score ?? null,
           personalRank: null,
@@ -339,9 +345,9 @@ export default function RadarPreviewPage() {
   const actionFirstNoAction = candidatesFor(ACTION_FIRST_NO_ACTION_RECORDS, {});
 
   const actionFirstOpportunityItems: OpportunityItem[] = [
-    { situation: ACTION_FIRST_OPPORTUNITIES_RECORDS[0], globalRank: 1, globalScore: 91, personalRank: 1, personalScore: 84, presentation: ACTION_FIRST_PRESENTATIONS.unownedStrong, tier: "PRIMARY" },
-    { situation: ACTION_FIRST_OPPORTUNITIES_RECORDS[1], globalRank: 2, globalScore: 40, personalRank: 2, personalScore: 44, presentation: ACTION_FIRST_PRESENTATIONS.unownedWeak, tier: "EARLY_SIGNAL" },
-    { situation: ACTION_FIRST_OPPORTUNITIES_RECORDS[2], globalRank: 3, globalScore: 78, personalRank: 3, personalScore: 60, presentation: ACTION_FIRST_PRESENTATIONS.riskMismatch, tier: "PRIMARY" },
+    { situation: ACTION_FIRST_OPPORTUNITIES_RECORDS[0], globalRank: 1, globalScore: 91, personalRank: 1, personalScore: 84, presentation: ACTION_FIRST_PRESENTATIONS.unownedStrong, tier: "PRIMARY", fusedSignalCount: 1, supportingSignals: [], cautionSignals: [] },
+    { situation: ACTION_FIRST_OPPORTUNITIES_RECORDS[1], globalRank: 2, globalScore: 40, personalRank: 2, personalScore: 44, presentation: ACTION_FIRST_PRESENTATIONS.unownedWeak, tier: "EARLY_SIGNAL", fusedSignalCount: 1, supportingSignals: [], cautionSignals: [] },
+    { situation: ACTION_FIRST_OPPORTUNITIES_RECORDS[2], globalRank: 3, globalScore: 78, personalRank: 3, personalScore: 60, presentation: ACTION_FIRST_PRESENTATIONS.riskMismatch, tier: "PRIMARY", fusedSignalCount: 1, supportingSignals: [], cautionSignals: [] },
   ];
 
   return (

@@ -1634,6 +1634,9 @@ export const CROSS_SURFACE_ONDS_OPPORTUNITY_ITEM = {
   personalScore: 83,
   presentation: CROSS_SURFACE_ONDS_PRESENTATION,
   tier: "PRIMARY" as const,
+  fusedSignalCount: 1,
+  supportingSignals: [],
+  cautionSignals: [],
 };
 export const CROSS_SURFACE_ONDS_TODAY = composeDashboardToday({
   snapshots: [CROSS_SURFACE_ONDS_SNAPSHOT],

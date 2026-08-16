@@ -8,6 +8,8 @@ import { formatCompactNumber } from "@/lib/utils";
 import { TrafficAnalyticsCard } from "@/components/admin/traffic-analytics-card";
 import { SystemHealthCard } from "@/components/admin/system-health-card";
 import { PipelineDiagnosticsCard } from "@/components/admin/pipeline-diagnostics-card";
+import { RadarDiagnosticsCard } from "@/components/admin/radar-diagnostics-card";
+import { getRadarCoverageDiagnostics } from "@/features/admin/radar-diagnostics";
 import { AccountDeletionAdminCard } from "@/components/admin/account-deletion-admin-card";
 import { getAccountDeletionAdminOverview } from "@/features/account-deletion/actions";
 import { LegalDocumentsAdminCard } from "@/components/admin/legal-documents-admin-card";
@@ -22,11 +24,13 @@ export default async function AdminOverviewPage() {
   const [
     { totalUsers, planDistribution, staffCount, fmpDailyUsage, marketDataHealth, aiProviderStatus },
     orchestrationDiagnostics,
+    radarDiagnostics,
     accountDeletionOverview,
     legalDocumentVersions,
   ] = await Promise.all([
     getAdminOverviewStats(),
     getOrchestrationDiagnostics(),
+    getRadarCoverageDiagnostics(),
     getAccountDeletionAdminOverview(),
     listCurrentLegalDocumentVersions(createAdminClient()),
   ]);
@@ -94,6 +98,7 @@ export default async function AdminOverviewPage() {
         />
         <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
           <PipelineDiagnosticsCard diagnostics={orchestrationDiagnostics} />
+          <RadarDiagnosticsCard diagnostics={radarDiagnostics} />
           <AccountDeletionAdminCard
             pending={accountDeletionOverview.pending}
             history={accountDeletionOverview.history}

@@ -25,6 +25,8 @@ import {
   type BackgroundIntelligenceForDashboard,
   type BackgroundIntelligenceItem,
 } from "@/features/background-intelligence/types";
+import { getLiveMarketRegimeContext } from "@/features/market-regime/live";
+import type { MarketRegimeClassification } from "@/features/market-regime/types";
 
 /**
  * Phase 12 (Dashboard performance): this is a READ-ONLY path over
@@ -77,6 +79,7 @@ function buildRadarPresentationsFor(
   humanActionContext?: HumanActionWiringContext,
   recentTransitionsBySymbol?: Map<string, DecisionTransitionPresentation>,
   snapshotsBySymbol?: Map<string, DecisionSnapshot>,
+  regime?: MarketRegimeClassification | null,
 ): Record<string, RadarIntelligencePresentation> {
   const neededIds = new Set(
     selectedItems.filter((item) => item.sourceEngine === "radar").map((item) => item.id),
@@ -100,6 +103,7 @@ function buildRadarPresentationsFor(
           }
         : undefined,
       recentTransitionContext,
+      regime,
     );
   }
   return presentations;
@@ -229,12 +233,19 @@ export async function getBackgroundIntelligenceForUser(
       hasReliableFindings: whileYouWereAway.length > 0,
     });
 
+    // Wavjor Radar Expansion — one shared, cached regime read per request
+    // (never per-item); a fetch failure degrades to `null` (REGIME_UNKNOWN
+    // downstream on the affected presentation fields only), never breaking
+    // the rest of this already-degradable read.
+    const regime = await getLiveMarketRegimeContext().catch(() => null);
+
     const radarPresentations = buildRadarPresentationsFor(
       [...whileYouWereAway, ...wavjorIsWatching, ...radarHighlights],
       radarRecords,
       humanActionContext,
       recentTransitionsBySymbol,
       snapshotsBySymbol,
+      regime,
     );
 
     return {
