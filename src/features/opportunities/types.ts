@@ -74,15 +74,21 @@ export type OpportunitiesScanStatus = {
    */
   lastScannedAt: string | null;
   /**
-   * P0 follow-up (2026-08-15) — `true` once `lastScannedAt` is older than
+   * P0 follow-up (2026-08-15), corrected by the Weekend/Market-Closed
+   * Opportunities Audit — `true` once `lastScannedAt` is older than
    * `CHEAP_WATCH_MAX_QUOTE_AGE_HOURS` (`background-orchestration/
    * cheap-watch.ts`'s own "a quote this old cannot honestly gate anything"
-   * threshold, reused rather than inventing a second one). A quiet overnight
-   * window where Cheap Watch correctly finds NO_CHANGE tick after tick is
-   * expected and not a bug (see that module's own doc comment) — but the UI
-   * must never let old data read as current just because the relative-time
-   * string looks unremarkable. `false` when `lastScannedAt` is `null` (no
-   * data at all is its own honest empty state, not "stale").
+   * threshold, reused rather than inventing a second one) AND that age is
+   * not fully explained by an ordinarily-closed US equity market with no
+   * contradicting live 24/7 (crypto) activity, AND it hasn't grown past
+   * `EVIDENCE_STALE_AFTER_HOURS` (72h) regardless (see `service.ts`'s
+   * `buildScanStatus` for the full session-aware derivation). A quiet
+   * overnight/weekend window where Cheap Watch correctly finds NO_CHANGE
+   * tick after tick — the expected, honest state of a closed market — is
+   * NEVER surfaced as "Stale"; this field is reserved for a genuine
+   * operational gap the closure alone cannot explain. `false` when
+   * `lastScannedAt` is `null` (no data at all is its own honest empty
+   * state, not "stale").
    */
   isStale: boolean;
 };

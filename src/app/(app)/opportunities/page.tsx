@@ -9,6 +9,11 @@ import {
   parseOpportunitiesUrlState,
   type OpportunitiesSearchParams,
 } from "@/features/opportunities/url-params";
+import {
+  resolveOpportunitiesStatusBanner,
+  type OpportunitiesStatusBanner,
+} from "@/features/opportunities/status-presentation";
+import { getServerMarketStatusForUser, getServerWavjorActivityStatus } from "@/features/always-on-status/service";
 import { formatRelativeTime } from "@/lib/utils";
 
 export const metadata: Metadata = { title: "Opportunities" };
@@ -46,6 +51,25 @@ export default async function OpportunitiesPage({
     cursor: state.cursor,
   });
 
+  // Weekend / Market-Closed Opportunities Audit — a genuine, session-aware
+  // status line reusing the SAME already-built primitives the Dashboard's
+  // own Always-On indicator reads (no new provider/scanner call, no second
+  // parallel session model). Only resolved when there's a real feed to
+  // attach a status line to.
+  let statusBanner: OpportunitiesStatusBanner | null = null;
+  if (result.status === "OK") {
+    const [activityStatus, marketStatus] = await Promise.all([
+      getServerWavjorActivityStatus(),
+      getServerMarketStatusForUser(),
+    ]);
+    statusBanner = resolveOpportunitiesStatusBanner({
+      isStale: result.scanStatus.isStale,
+      activityState: activityStatus.state,
+      sessions: marketStatus.sessions,
+      marketStatusCopy: marketStatus.copy,
+    });
+  }
+
   return (
     <div className="flex flex-col gap-6">
       <PageHeader
@@ -54,18 +78,28 @@ export default async function OpportunitiesPage({
       />
 
       {result.status === "OK" && (
-        <div className="-mt-2 flex flex-wrap items-center gap-2">
-          <p className="text-muted-foreground text-xs">
-            {result.scanStatus.scannedCount} scanned · {result.totalMatching} opportunit
-            {result.totalMatching === 1 ? "y" : "ies"} available
-            {result.scanStatus.lastScannedAt && (
-              <> · Opportunity data updated {formatRelativeTime(result.scanStatus.lastScannedAt)}</>
+        <div className="-mt-2 flex flex-col gap-1.5">
+          <div className="flex flex-wrap items-center gap-2">
+            <p className="text-muted-foreground text-xs">
+              {result.scanStatus.scannedCount} scanned · {result.totalMatching} opportunit
+              {result.totalMatching === 1 ? "y" : "ies"} available
+              {result.scanStatus.lastScannedAt && (
+                <> · Opportunity data updated {formatRelativeTime(result.scanStatus.lastScannedAt)}</>
+              )}
+            </p>
+            {statusBanner && statusBanner.kind !== "MARKET_CLOSED" && (
+              <Badge variant="loss" className="text-[10px]">
+                {statusBanner.label}
+              </Badge>
             )}
-          </p>
-          {result.scanStatus.isStale && (
-            <Badge variant="loss" className="text-[10px]">
-              Stale — no new activity detected recently
-            </Badge>
+            {statusBanner?.kind === "MARKET_CLOSED" && (
+              <Badge variant="outline" className="text-[10px]">
+                {statusBanner.label}
+              </Badge>
+            )}
+          </div>
+          {statusBanner?.kind === "MARKET_CLOSED" && (
+            <p className="text-muted-foreground max-w-2xl text-xs leading-relaxed">{statusBanner.note}</p>
           )}
         </div>
       )}

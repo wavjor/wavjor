@@ -9,6 +9,8 @@ import { buildRadarIntelligencePresentation } from "@/features/background-intell
 import type { HumanActionWiringContext } from "@/features/human-action-engine/context-loader";
 import type { DecisionSnapshot } from "@/features/decision-tracking/types";
 import { CHEAP_WATCH_MAX_QUOTE_AGE_HOURS } from "@/features/background-orchestration/cheap-watch";
+import { EVIDENCE_STALE_AFTER_HOURS } from "@/features/radar-engine/freshness";
+import { isUsMarketSessionOpen, resolveCategory } from "@/lib/market-data";
 import {
   SCOPE_RELEVANCE_CLASSES,
   type OpportunitiesFeedResult,
@@ -79,18 +81,56 @@ function isActiveQualifyingSituation(record: RadarSituationRecord): boolean {
   return true;
 }
 
+/**
+ * Weekend / Market-Closed Opportunities Audit — `isStale` used to be a flat
+ * `CHEAP_WATCH_MAX_QUOTE_AGE_HOURS` (4h) bar applied identically to every
+ * user regardless of asset class or session, so a US-equity-only book
+ * legitimately produces zero new price-driven activity across an entire
+ * closed weekend and STILL read as "Stale — no new activity detected
+ * recently" — indistinguishable from a genuine scanner/provider outage.
+ * That conflates EXPECTED_MARKET_CLOSED with UNEXPECTED_DATA_STALE.
+ *
+ * Fix: `isStale` now asks two extra, already-tuned questions before
+ * flagging a genuine problem:
+ *   1. Is there any LIVE crypto activity in the active set? Crypto trades
+ *      24/7 (`always-on-status/market-session.ts`'s own model) — its
+ *      presence is real, live proof the pipeline is still producing fresh
+ *      evidence, so equity closure can never be the explanation when
+ *      crypto itself is also this old.
+ *   2. Is the US equity market open right now? If it's closed (evening,
+ *      weekend, or holiday-shaped — same honest gap `isUsMarketSessionOpen`
+ *      already carries) and nothing 24/7 contradicts it, the age is
+ *      expected, not broken.
+ * Capped at `EVIDENCE_STALE_AFTER_HOURS` (72h — the SAME bar Radar's own
+ * situation-level freshness already uses, reused rather than inventing a
+ * third number): a gap that outlives a long weekend stops being
+ * explainable by ordinary closure and becomes genuinely stale again,
+ * matching "a scanner that hasn't run since Friday is broken."
+ */
 function buildScanStatus(allRecords: RadarSituationRecord[], now: string): OpportunitiesScanStatus {
   const scannedSymbols = new Set(
     allRecords.map((record) => record.primarySymbol).filter((symbol): symbol is string => symbol !== null),
   );
-  const activeCount = allRecords.filter(isActiveQualifyingSituation).length;
+  const activeRecords = allRecords.filter(isActiveQualifyingSituation);
+  const activeCount = activeRecords.length;
   const lastScannedAt = allRecords.reduce<string | null>((latest, record) => {
     if (latest === null || record.lastObservedAt > latest) return record.lastObservedAt;
     return latest;
   }, null);
-  const isStale =
-    lastScannedAt !== null &&
-    new Date(now).getTime() - new Date(lastScannedAt).getTime() > CHEAP_WATCH_MAX_QUOTE_AGE_HOURS * 60 * 60 * 1000;
+
+  const ageHours =
+    lastScannedAt === null ? null : (new Date(now).getTime() - new Date(lastScannedAt).getTime()) / (60 * 60 * 1000);
+  const exceedsQuoteAgeBar = ageHours !== null && ageHours > CHEAP_WATCH_MAX_QUOTE_AGE_HOURS;
+  const exceedsEvidenceStaleBar = ageHours !== null && ageHours > EVIDENCE_STALE_AFTER_HOURS;
+
+  const hasLiveCryptoActivity = activeRecords.some(
+    (record) => record.primarySymbol !== null && resolveCategory(record.primarySymbol) === "crypto",
+  );
+  const usEquityMarketOpen = isUsMarketSessionOpen(new Date(now));
+  const isExpectedMarketClosed =
+    exceedsQuoteAgeBar && !exceedsEvidenceStaleBar && !usEquityMarketOpen && !hasLiveCryptoActivity;
+
+  const isStale = exceedsQuoteAgeBar && !isExpectedMarketClosed;
   return { scannedCount: scannedSymbols.size, activeCount, lastScannedAt, isStale };
 }
 

@@ -679,6 +679,7 @@ describe("scanStatus.isStale", () => {
   it("is false when the freshest situation is within CHEAP_WATCH_MAX_QUOTE_AGE_HOURS of now", async () => {
     const radarRepository = await seed([record({ lastObservedAt: "2026-08-12T12:00:00.000Z" })]);
     // 3 hours after the fixture's lastObservedAt -- under the 4h threshold.
+    // 15:00 UTC on a Wednesday in August is 11:00 ET -- market open too.
     const now = "2026-08-12T15:00:00.000Z";
 
     const result = await getOpportunitiesFeedForUser(USER_A, {}, { radarRepository }, undefined, undefined, now);
@@ -688,16 +689,79 @@ describe("scanStatus.isStale", () => {
     expect(result.scanStatus.isStale).toBe(false);
   });
 
-  it("is true once the freshest situation exceeds CHEAP_WATCH_MAX_QUOTE_AGE_HOURS -- the real production overnight-quiet scenario", async () => {
+  it("Weekend/Market-Closed Opportunities Audit -- an equity-only book quiet across a closed evening/weekend is NOT 'Stale' (EXPECTED_MARKET_CLOSED, not a system problem)", async () => {
+    // Default fixture symbol is AAPL (US equity). 2026-08-12 is a
+    // Wednesday; 23:00 UTC = 19:00 ET, after the 16:00 ET close.
     const radarRepository = await seed([record({ lastObservedAt: "2026-08-12T12:00:00.000Z" })]);
-    // ~11 hours later, matching the real reported "Opportunity data updated
-    // 11h ago" production observation.
+    const now = "2026-08-12T23:00:00.000Z"; // 11h later, matches the real reported "11h ago" production observation.
+
+    const result = await getOpportunitiesFeedForUser(USER_A, {}, { radarRepository }, undefined, undefined, now);
+    if (result.status !== "OK") throw new Error("unreachable");
+
+    expect(result.scanStatus.isStale).toBe(false);
+  });
+
+  it("stays NOT stale across a full closed weekend (up to EVIDENCE_STALE_AFTER_HOURS), the exact multi-day case the market-closed audit targets", async () => {
+    // Friday 20:00 UTC (16:00 ET close) -> Sunday 20:00 UTC = 48h, still
+    // inside EVIDENCE_STALE_AFTER_HOURS (72h) and still a closed session.
+    const radarRepository = await seed([record({ lastObservedAt: "2026-08-14T20:00:00.000Z" })]);
+    const now = "2026-08-16T20:00:00.000Z";
+
+    const result = await getOpportunitiesFeedForUser(USER_A, {}, { radarRepository }, undefined, undefined, now);
+    if (result.status !== "OK") throw new Error("unreachable");
+
+    expect(result.scanStatus.isStale).toBe(false);
+  });
+
+  it("becomes stale again once age exceeds EVIDENCE_STALE_AFTER_HOURS (72h), even during a closed session -- 'a scanner that hasn't run since Friday is broken'", async () => {
+    // Sunday 20:00 UTC -> Wednesday 23:00 UTC is 75h -- past the 72h bar,
+    // and 23:00 UTC Wednesday is still after the US close (closed session).
+    const radarRepository = await seed([record({ lastObservedAt: "2026-08-09T20:00:00.000Z" })]);
     const now = "2026-08-12T23:00:00.000Z";
 
     const result = await getOpportunitiesFeedForUser(USER_A, {}, { radarRepository }, undefined, undefined, now);
     if (result.status !== "OK") throw new Error("unreachable");
 
     expect(result.scanStatus.isStale).toBe(true);
+  });
+
+  it("is true when stale DURING market-open hours -- a genuine problem must never be misclassified as normal closure", async () => {
+    // now = 15:00 UTC Wednesday (11:00 ET, market open); lastObservedAt is
+    // 5h earlier, comfortably over the 4h bar, entirely within the same
+    // trading day -- there's no closure to explain this away.
+    const radarRepository = await seed([record({ lastObservedAt: "2026-08-12T10:00:00.000Z" })]);
+    const now = "2026-08-12T15:00:00.000Z";
+
+    const result = await getOpportunitiesFeedForUser(USER_A, {}, { radarRepository }, undefined, undefined, now);
+    if (result.status !== "OK") throw new Error("unreachable");
+
+    expect(result.scanStatus.isStale).toBe(true);
+  });
+
+  it("is true when the only active record is crypto and it is itself stale -- crypto trades 24/7, so equity-market closure can never explain crypto going quiet", async () => {
+    const radarRepository = await seed([
+      record({ radarSituationId: "radar:asset:BTC", primarySymbol: "BTC", lastObservedAt: "2026-08-12T12:00:00.000Z" }),
+    ]);
+    const now = "2026-08-12T23:00:00.000Z"; // 11h later, closed US session, but BTC never closes.
+
+    const result = await getOpportunitiesFeedForUser(USER_A, {}, { radarRepository }, undefined, undefined, now);
+    if (result.status !== "OK") throw new Error("unreachable");
+
+    expect(result.scanStatus.isStale).toBe(true);
+  });
+
+  it("a mixed portfolio stays not-stale when crypto is fresh, even with a quiet closed-market equity alongside it", async () => {
+    const now = "2026-08-12T23:00:00.000Z";
+    const radarRepository = await seed([
+      record({ radarSituationId: "radar:asset:AAPL", primarySymbol: "AAPL", lastObservedAt: "2026-08-12T12:00:00.000Z" }),
+      record({ radarSituationId: "radar:asset:BTC", primarySymbol: "BTC", lastObservedAt: "2026-08-12T22:50:00.000Z" }),
+    ]);
+
+    const result = await getOpportunitiesFeedForUser(USER_A, {}, { radarRepository }, undefined, undefined, now);
+    if (result.status !== "OK") throw new Error("unreachable");
+
+    expect(result.scanStatus.lastScannedAt).toBe("2026-08-12T22:50:00.000Z");
+    expect(result.scanStatus.isStale).toBe(false);
   });
 
   it("is false when there is no situation data at all -- no data is its own honest empty state, not stale", async () => {
@@ -708,5 +772,58 @@ describe("scanStatus.isStale", () => {
 
     expect(result.scanStatus.lastScannedAt).toBeNull();
     expect(result.scanStatus.isStale).toBe(false);
+  });
+});
+
+describe("Weekend/Market-Closed Opportunities Audit -- asset-class isolation", () => {
+  it("a crypto opportunity still surfaces in the feed while an unrelated equity is quiet during a closed session -- equity closure never suppresses the global feed", async () => {
+    const now = "2026-08-16T14:00:00.000Z"; // Sunday -- US equities closed all day, crypto unaffected.
+    const radarRepository = await seed([
+      record({
+        radarSituationId: "radar:asset:AAPL",
+        primarySymbol: "AAPL",
+        lastObservedAt: "2026-08-14T20:00:00.000Z", // Friday close -- quiet, expected.
+      }),
+      record({
+        radarSituationId: "radar:asset:BTC",
+        primarySymbol: "BTC",
+        lastObservedAt: "2026-08-16T13:50:00.000Z", // 10 minutes old -- crypto kept moving.
+      }),
+    ]);
+
+    const result = await getOpportunitiesFeedForUser(USER_A, {}, { radarRepository }, undefined, undefined, now);
+    if (result.status !== "OK") throw new Error("unreachable");
+
+    const symbols = result.items.map((item) => item.situation.primarySymbol).sort();
+    expect(symbols).toEqual(["AAPL", "BTC"]);
+    // The aggregate freshness figure is honestly driven by whichever
+    // record is actually freshest -- crypto's own 24/7 activity, never
+    // suppressed or overridden by the quiet equity sitting beside it.
+    expect(result.scanStatus.lastScannedAt).toBe("2026-08-16T13:50:00.000Z");
+    expect(result.scanStatus.isStale).toBe(false);
+  });
+
+  it("Market Wide (no-symbol) situations are not gated by US equity session state either -- no relevanceClass is filtered by market session anywhere in this query path", async () => {
+    const now = "2026-08-16T14:00:00.000Z"; // Sunday.
+    const radarRepository = await seed([
+      record({
+        radarSituationId: "radar:macro:1",
+        primarySymbol: null,
+        lastObservedAt: "2026-08-16T13:00:00.000Z",
+        personalRelevance: buildPersonalRelevanceAssessmentForRecord({ relevanceClass: "MARKET_WIDE" }),
+      }),
+    ]);
+
+    const result = await getOpportunitiesFeedForUser(
+      USER_A,
+      { scope: "MARKET_WIDE" },
+      { radarRepository },
+      undefined,
+      undefined,
+      now,
+    );
+    if (result.status !== "OK") throw new Error("unreachable");
+
+    expect(result.items).toHaveLength(1);
   });
 });
