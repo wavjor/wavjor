@@ -738,16 +738,26 @@ describe("scanStatus.isStale", () => {
     expect(result.scanStatus.isStale).toBe(true);
   });
 
-  it("is true when the only active record is crypto and it is itself stale -- crypto trades 24/7, so equity-market closure can never explain crypto going quiet", async () => {
+  it("Production UI Acceptance fix -- a lone stale crypto record during a closed session is NOT flagged isStale here; genuine-outage detection belongs exclusively to the real heartbeat (SYSTEM_DELAYED), never to crypto's own age", async () => {
+    // This is the exact real production bug: v1 of this fix treated mere
+    // PRESENCE of a crypto record as proof "equity closure can't explain
+    // this," so a genuinely quiet crypto weekend (real BTC data, verified
+    // `cheap-watch:overall=NO_CHANGE` every tick, a healthy periodic
+    // heartbeat the whole time) still forced the misleading "Stale" badge
+    // right back -- the exact symptom this whole feature exists to
+    // prevent. `isStale` now answers ONLY "how old does the data look,
+    // adjusted for session" -- whether the SYSTEM is actually healthy is a
+    // SEPARATE signal (`status-presentation.test.ts`'s `SYSTEM_DELAYED`
+    // priority check), never re-derived here from crypto's own staleness.
     const radarRepository = await seed([
       record({ radarSituationId: "radar:asset:BTC", primarySymbol: "BTC", lastObservedAt: "2026-08-12T12:00:00.000Z" }),
     ]);
-    const now = "2026-08-12T23:00:00.000Z"; // 11h later, closed US session, but BTC never closes.
+    const now = "2026-08-12T23:00:00.000Z"; // 11h later, closed US session; within the 72h cap.
 
     const result = await getOpportunitiesFeedForUser(USER_A, {}, { radarRepository }, undefined, undefined, now);
     if (result.status !== "OK") throw new Error("unreachable");
 
-    expect(result.scanStatus.isStale).toBe(true);
+    expect(result.scanStatus.isStale).toBe(false);
   });
 
   it("a mixed portfolio stays not-stale when crypto is fresh, even with a quiet closed-market equity alongside it", async () => {
@@ -761,6 +771,20 @@ describe("scanStatus.isStale", () => {
     if (result.status !== "OK") throw new Error("unreachable");
 
     expect(result.scanStatus.lastScannedAt).toBe("2026-08-12T22:50:00.000Z");
+    expect(result.scanStatus.isStale).toBe(false);
+  });
+
+  it("Production UI Acceptance fix -- reproduces the exact reported real-world scenario: a full mixed equity+crypto book, all ~45h stale (< 72h cap), Sunday, must NOT read as Stale", async () => {
+    const now = "2026-08-16T18:08:00.000Z"; // real Sunday reported in production
+    const radarRepository = await seed([
+      record({ radarSituationId: "radar:asset:AAPL", primarySymbol: "AAPL", lastObservedAt: "2026-08-14T19:55:00.000Z" }),
+      record({ radarSituationId: "radar:asset:TSLA", primarySymbol: "TSLA", lastObservedAt: "2026-08-14T20:50:00.000Z" }),
+      record({ radarSituationId: "radar:asset:BTC", primarySymbol: "BTC", lastObservedAt: "2026-08-14T20:50:00.000Z" }),
+    ]);
+
+    const result = await getOpportunitiesFeedForUser(USER_A, {}, { radarRepository }, undefined, undefined, now);
+    if (result.status !== "OK") throw new Error("unreachable");
+
     expect(result.scanStatus.isStale).toBe(false);
   });
 

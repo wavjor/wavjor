@@ -10,7 +10,7 @@ import type { HumanActionWiringContext } from "@/features/human-action-engine/co
 import type { DecisionSnapshot } from "@/features/decision-tracking/types";
 import { CHEAP_WATCH_MAX_QUOTE_AGE_HOURS } from "@/features/background-orchestration/cheap-watch";
 import { EVIDENCE_STALE_AFTER_HOURS } from "@/features/radar-engine/freshness";
-import { isUsMarketSessionOpen, resolveCategory } from "@/lib/market-data";
+import { isUsMarketSessionOpen } from "@/lib/market-data";
 import { getLiveMarketRegimeContext } from "@/features/market-regime/live";
 import type { MarketRegimeClassification } from "@/features/market-regime/types";
 import { applyRadarFusion } from "@/features/opportunities/fusion";
@@ -93,22 +93,40 @@ function isActiveQualifyingSituation(record: RadarSituationRecord): boolean {
  * recently" — indistinguishable from a genuine scanner/provider outage.
  * That conflates EXPECTED_MARKET_CLOSED with UNEXPECTED_DATA_STALE.
  *
- * Fix: `isStale` now asks two extra, already-tuned questions before
- * flagging a genuine problem:
- *   1. Is there any LIVE crypto activity in the active set? Crypto trades
- *      24/7 (`always-on-status/market-session.ts`'s own model) — its
- *      presence is real, live proof the pipeline is still producing fresh
- *      evidence, so equity closure can never be the explanation when
- *      crypto itself is also this old.
- *   2. Is the US equity market open right now? If it's closed (evening,
- *      weekend, or holiday-shaped — same honest gap `isUsMarketSessionOpen`
- *      already carries) and nothing 24/7 contradicts it, the age is
- *      expected, not broken.
- * Capped at `EVIDENCE_STALE_AFTER_HOURS` (72h — the SAME bar Radar's own
- * situation-level freshness already uses, reused rather than inventing a
- * third number): a gap that outlives a long weekend stops being
- * explainable by ordinary closure and becomes genuinely stale again,
- * matching "a scanner that hasn't run since Friday is broken."
+ * Fix (v1): `isStale` asked whether the US equity market is currently open,
+ * and whether any LIVE crypto activity existed in the active set — reasoning
+ * that live 24/7 crypto proves equity closure "can't be" the explanation
+ * when crypto is also this old.
+ *
+ * **Production UI acceptance fix (this pass)**: v1's crypto-presence check
+ * was itself a bug, caught by live production data — a genuinely quiet
+ * weekend where crypto ALSO had no meaningful price move (verified: real
+ * BTC data, `cheap-watch:overall=NO_CHANGE` every 15-minute tick, the
+ * periodic `USER_EVALUATION` heartbeat 8 minutes old and healthy the whole
+ * time) still tripped `hasLiveCryptoActivity` (mere PRESENCE of a crypto
+ * record, not its own freshness) and forced the misleading "Stale" badge
+ * right back — the exact bug this whole feature exists to prevent. The
+ * flaw: this function was trying to be BOTH "how old is the data" AND "is
+ * the system actually broken" at once, using crypto's own age as a proxy
+ * for system health — but a real system-health signal already exists
+ * (`always-on-status`'s periodic heartbeat, surfaced as `SYSTEM_DELAYED` in
+ * `status-presentation.ts`'s `resolveOpportunitiesStatusBanner()`, checked
+ * with HIGHER priority than this `isStale` field). Duplicating that
+ * judgment here, badly, was the root cause.
+ *
+ * Fixed by separating the concerns for real: this function answers ONLY
+ * "how old does the data look, adjusted for session" (`OPPORTUNITY_DATA_AGE`
+ * + `EQUITY_MARKET_CLOSED`) — capped at `EVIDENCE_STALE_AFTER_HOURS` (72h,
+ * the SAME bar Radar's own situation-level freshness already uses) so a gap
+ * outliving a long weekend still reads as genuinely stale. Whether the
+ * SYSTEM itself is actually healthy (`RADAR_SYSTEM_HEALTH`) is answered
+ * exclusively by the real heartbeat at the banner layer, never re-derived
+ * here from crypto's own staleness. A crypto record being old no longer
+ * blocks the closed-market explanation — if crypto is genuinely fresh, its
+ * own recent `lastObservedAt` already keeps `ageHours` low regardless (no
+ * separate crypto check needed to capture that); if crypto is ALSO old
+ * while the heartbeat proves the pipeline is healthy, that's a real,
+ * legitimately quiet 24/7 market — not evidence of a problem.
  */
 function buildScanStatus(allRecords: RadarSituationRecord[], now: string): OpportunitiesScanStatus {
   const scannedSymbols = new Set(
@@ -126,12 +144,8 @@ function buildScanStatus(allRecords: RadarSituationRecord[], now: string): Oppor
   const exceedsQuoteAgeBar = ageHours !== null && ageHours > CHEAP_WATCH_MAX_QUOTE_AGE_HOURS;
   const exceedsEvidenceStaleBar = ageHours !== null && ageHours > EVIDENCE_STALE_AFTER_HOURS;
 
-  const hasLiveCryptoActivity = activeRecords.some(
-    (record) => record.primarySymbol !== null && resolveCategory(record.primarySymbol) === "crypto",
-  );
   const usEquityMarketOpen = isUsMarketSessionOpen(new Date(now));
-  const isExpectedMarketClosed =
-    exceedsQuoteAgeBar && !exceedsEvidenceStaleBar && !usEquityMarketOpen && !hasLiveCryptoActivity;
+  const isExpectedMarketClosed = exceedsQuoteAgeBar && !exceedsEvidenceStaleBar && !usEquityMarketOpen;
 
   const isStale = exceedsQuoteAgeBar && !isExpectedMarketClosed;
   return { scannedCount: scannedSymbols.size, activeCount, lastScannedAt, isStale };

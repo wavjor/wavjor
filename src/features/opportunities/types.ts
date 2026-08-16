@@ -103,20 +103,27 @@ export type OpportunitiesScanStatus = {
   lastScannedAt: string | null;
   /**
    * P0 follow-up (2026-08-15), corrected by the Weekend/Market-Closed
-   * Opportunities Audit — `true` once `lastScannedAt` is older than
-   * `CHEAP_WATCH_MAX_QUOTE_AGE_HOURS` (`background-orchestration/
-   * cheap-watch.ts`'s own "a quote this old cannot honestly gate anything"
-   * threshold, reused rather than inventing a second one) AND that age is
-   * not fully explained by an ordinarily-closed US equity market with no
-   * contradicting live 24/7 (crypto) activity, AND it hasn't grown past
-   * `EVIDENCE_STALE_AFTER_HOURS` (72h) regardless (see `service.ts`'s
-   * `buildScanStatus` for the full session-aware derivation). A quiet
-   * overnight/weekend window where Cheap Watch correctly finds NO_CHANGE
-   * tick after tick — the expected, honest state of a closed market — is
-   * NEVER surfaced as "Stale"; this field is reserved for a genuine
-   * operational gap the closure alone cannot explain. `false` when
-   * `lastScannedAt` is `null` (no data at all is its own honest empty
-   * state, not "stale").
+   * Opportunities Audit, corrected again by the Production UI Acceptance
+   * fix (real production data caught a real bug in the first correction —
+   * see `service.ts`'s `buildScanStatus` doc comment for the full story) —
+   * `true` once `lastScannedAt` is older than `CHEAP_WATCH_MAX_QUOTE_AGE_HOURS`
+   * (`background-orchestration/cheap-watch.ts`'s own "a quote this old
+   * cannot honestly gate anything" threshold, reused rather than inventing
+   * a second one) AND that age is not fully explained by an ordinarily-
+   * closed US equity market, AND it hasn't grown past
+   * `EVIDENCE_STALE_AFTER_HOURS` (72h) regardless. This field answers
+   * "how old does the data look, adjusted for session" ONLY — it
+   * deliberately does NOT try to also detect a genuine system outage (that
+   * job belongs exclusively to the real periodic-heartbeat check surfaced
+   * as `SYSTEM_DELAYED` in `status-presentation.ts`, checked with higher
+   * priority wherever this field is rendered). A quiet overnight/weekend
+   * window where Cheap Watch correctly finds NO_CHANGE tick after tick —
+   * for equities AND crypto alike, as long as the real heartbeat proves the
+   * pipeline itself is healthy — is NEVER surfaced as "Stale" here; this
+   * field is reserved for genuine data staleness the closure alone cannot
+   * explain (data stale during market-open hours, or stale beyond the 72h
+   * cap regardless of session). `false` when `lastScannedAt` is `null` (no
+   * data at all is its own honest empty state, not "stale").
    */
   isStale: boolean;
 };
