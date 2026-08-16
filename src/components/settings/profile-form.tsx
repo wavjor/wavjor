@@ -59,6 +59,15 @@ const LOCALE_LABEL: Record<Locale, string> = {
   tr: "Türkçe",
 };
 
+// Deliberately NOT sourced from `t()`: at the moment this fires, `t` is
+// still bound to the PRE-switch locale (next-intl's messages only update
+// after `router.refresh()` re-renders with the new locale), so a `t()`
+// call here would show the confirmation in the wrong language.
+const LANGUAGE_UPDATED_MESSAGE: Record<Locale, string> = {
+  en: "Language updated.",
+  tr: "Dil güncellendi.",
+};
+
 export function ProfileForm({
   defaultFullName = "",
   email = "",
@@ -114,7 +123,7 @@ export function ProfileForm({
         setLocale(defaultLocale);
         return;
       }
-      toast.success(t("languageUpdated"));
+      toast.success(LANGUAGE_UPDATED_MESSAGE[next]);
       router.refresh();
     });
   }

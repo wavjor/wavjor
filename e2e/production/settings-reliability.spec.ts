@@ -1,5 +1,9 @@
+import path from "node:path";
 import { test, expect } from "@playwright/test";
 import { attachConsoleGuard, assertNoIssues } from "../helpers/console-guard";
+
+const TINY_AVATAR = path.join(__dirname, "..", "fixtures", "tiny-avatar.png");
+const TINY_AVATAR_2 = path.join(__dirname, "..", "fixtures", "tiny-avatar-2.png");
 
 /**
  * Authenticated Production UI Verification System — Settings/Alerts/Radar/
@@ -102,7 +106,7 @@ test.describe("Settings reliability (production, authenticated)", () => {
     assertNoIssues(issues, "Smart Alert triggers render");
   });
 
-  test("Profile photo shows a real, enabled upload control — never the old disabled 'Coming soon' button", async ({
+  test("Profile photo: real upload, persists across refresh, replace, remove/fallback — on the dedicated E2E-owned account only", async ({
     page,
   }) => {
     const issues = attachConsoleGuard(page);
@@ -115,6 +119,45 @@ test.describe("Settings reliability (production, authenticated)", () => {
     await expect(uploadButton).toBeEnabled();
     await expect(page.getByText("Coming soon", { exact: true })).toHaveCount(0);
 
-    assertNoIssues(issues, "Profile photo control render");
+    const fileInput = page.locator('input[type="file"]');
+
+    // --- Upload a tiny, controlled, valid PNG fixture — this account
+    // exists FOR this purpose (Test account strategy), same carve-out the
+    // suite's own docs already grant for this account's own portfolio rows.
+    await fileInput.setInputFiles(TINY_AVATAR);
+    await expect(page.getByText("Photo updated.", { exact: true })).toBeVisible({ timeout: 15_000 });
+    const avatarImgAfterUpload = page.locator('img[alt=""]').first();
+    await expect(avatarImgAfterUpload).toBeVisible();
+    const srcAfterUpload = await avatarImgAfterUpload.getAttribute("src");
+    expect(srcAfterUpload).toMatch(/\/storage\/v1\/object\/public\/avatars\//);
+
+    // --- Refresh: the uploaded photo must persist (real DB write, not client-only state).
+    await page.reload();
+    const avatarImgAfterReload = page.locator('img[alt=""]').first();
+    await expect(avatarImgAfterReload).toBeVisible({ timeout: 15_000 });
+    expect(await avatarImgAfterReload.getAttribute("src")).toMatch(/\/storage\/v1\/object\/public\/avatars\//);
+
+    // --- Replace with a different fixture — the stored URL must change
+    // (cache-busted), proving this is a real overwrite, not a no-op.
+    await expect(page.getByRole("button", { name: "Replace photo" })).toBeVisible();
+    await fileInput.setInputFiles(TINY_AVATAR_2);
+    await expect(page.getByText("Photo updated.", { exact: true })).toBeVisible({ timeout: 15_000 });
+    const avatarImgAfterReplace = page.locator('img[alt=""]').first();
+    await expect(avatarImgAfterReplace).toBeVisible();
+    const srcAfterReplace = await avatarImgAfterReplace.getAttribute("src");
+    expect(srcAfterReplace).not.toBe(srcAfterUpload);
+
+    // --- Remove: falls back to initials (AvatarFallback), no broken image.
+    await page.getByRole("button", { name: "Remove" }).click();
+    await expect(page.getByText("Photo removed.", { exact: true })).toBeVisible({ timeout: 15_000 });
+    await expect(page.locator('img[alt=""]').first()).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "Upload photo" })).toBeVisible();
+
+    // --- Refresh once more: removal must also be a real, persisted DB write.
+    await page.reload();
+    await expect(page.getByRole("button", { name: "Upload photo" })).toBeVisible({ timeout: 15_000 });
+    await expect(page.locator('img[alt=""]').first()).toHaveCount(0);
+
+    assertNoIssues(issues, "Profile photo upload/replace/remove flow");
   });
 });
