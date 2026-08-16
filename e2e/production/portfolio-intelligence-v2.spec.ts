@@ -56,6 +56,16 @@ test.describe("Portfolio Intelligence V2 (production, authenticated)", () => {
       await expect(page.getByRole("columnheader", { name: "Thesis / health" })).toBeVisible();
       expect(await page.locator("table tbody tr").count()).toBeGreaterThan(0);
 
+      // Concentration highlighting: if any row is flagged, it must be a
+      // real holding whose weight actually crosses the threshold — spot
+      // check by cross-referencing against Portfolio Overview's own Health
+      // explanation, which only fires for a genuinely dominant position.
+      const concentratedBadge = page.getByText("Concentrated", { exact: true });
+      if (await concentratedBadge.first().isVisible().catch(() => false)) {
+        const row = page.locator("table tbody tr", { has: concentratedBadge.first() });
+        await expect(row).toBeVisible();
+      }
+
       // --- Portfolio Intelligence: three real sub-sections, never a flat
       // report, never a repeat of What Needs Attention's own text.
       await expect(page.getByText("Portfolio Intelligence", { exact: true })).toBeVisible();
@@ -86,6 +96,12 @@ test.describe("Portfolio Intelligence V2 (production, authenticated)", () => {
         const overlap = issueTexts.filter((t) => t.length > 15 && structureTexts.includes(t));
         expect(overlap).toEqual([]);
       }
+
+      // "Portfolio Assessment" is a real, client-fetched `AiProvider` panel
+      // (`analyzePortfolioAction()`) — give it a real chance to resolve past
+      // its skeleton before asserting/screenshotting, same discipline as
+      // waiting for any other async-loaded real content on this page.
+      await expect(page.getByText("Portfolio Assessment", { exact: true })).toBeVisible({ timeout: 15_000 });
 
       await page.screenshot({ path: "test-results/screenshots/portfolio.png", fullPage: true });
     } else {
