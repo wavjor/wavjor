@@ -1,63 +1,49 @@
 "use client";
 
-import { useMemo } from "react";
 import Link from "next/link";
-import { Badge } from "@/components/ui/badge";
 import { cn, formatCurrency, formatPercent } from "@/lib/utils";
 import { useLivePortfolio } from "@/hooks/use-live-portfolio";
-import {
-  deriveRiskExplanation,
-  riskPresentationTier,
-  type RiskPresentationTier,
-} from "@/lib/portfolio-metrics";
 import type { BackgroundMonitoringStatus } from "@/features/background-intelligence/types";
 import { buildDeployableCapitalDashboardDisplay } from "@/features/deployable-capital/presentation";
 import type { DeployableCapitalContext } from "@/features/deployable-capital/types";
 
-const RISK_BADGE_LABEL: Record<RiskPresentationTier, string> = {
-  LOW: "Low risk",
-  MODERATE: "Moderate risk",
-  HIGH: "High risk",
-  VERY_HIGH: "Very high risk",
-};
-
-/** Reuses the same fintech-semantic badge presets every other Dashboard surface already uses (`while-you-were-away.tsx`'s `ATTENTION_BADGE_VARIANT`) — risk color only where it's meaningful, never a fifth ad hoc palette. */
-const RISK_BADGE_VARIANT: Record<
-  RiskPresentationTier,
-  "profit" | "outline" | "loss" | "destructive"
-> = {
-  LOW: "profit",
-  MODERATE: "outline",
-  HIGH: "loss",
-  VERY_HIGH: "destructive",
-};
-
 /**
- * "Portfolio Right Now" — the Dashboard's top status surface, an open
- * financial command surface, not a boxed card (see the Dashboard rebuild's
- * "card philosophy": no `<Card>` wrapper here at all, just typography and
- * dividers). Real `totalBalance`/`totalPnlValue`/cash/holdings/`dailyChange`
- * from `useLivePortfolio()` — same hook every other dashboard surface reads,
- * so numbers always agree.
+ * WAVJOR — Dashboard Portfolio Summary + Portfolio Intelligence V2, Part 1.
+ *
+ * ONE coherent "what do I have?" surface — not four floating stat cards
+ * (that pattern still exists deliberately on `/portfolio`, `portfolio-metrics.tsx`,
+ * a full detailed tracker page this task explicitly leaves untouched). No
+ * `<Card>` wrapper here at all, just typography and dividers, matching the
+ * Dashboard rebuild's established card-free philosophy.
+ *
+ * TOTAL WALLET / TOTAL INVESTED / TOTAL P&L / HOLDINGS map 1:1 onto
+ * `computePortfolioMetrics()`'s own canonical `totalBalance`/`totalCostBasis`/
+ * `totalPnlValue`+`totalPnlPercent`/`holdings.length` — this component
+ * relabels, it never redefines. Real `totalBalance`/`totalPnlValue`/cash/
+ * holdings/`dailyChange` from `useLivePortfolio()` — same hook every other
+ * Dashboard surface reads, so numbers always agree.
+ *
+ * The old inline risk badge/why-sentence (`riskPresentationTier`/
+ * `deriveRiskExplanation`) moved to Portfolio Intelligence V2's own "Portfolio
+ * Health" section (`portfolio-intelligence-v2.tsx`) — that section already
+ * says the same thing with more real evidence behind it (concentration +
+ * correlation + thesis health + conflicts, not concentration alone), so
+ * showing both here AND there would repeat the same fact twice ("NO
+ * DUPLICATION": Portfolio Summary answers "what do I have?", Portfolio
+ * Intelligence answers "what does it mean?"). Diversification's raw N/100
+ * number moved the same way, into Portfolio Structure.
  *
  * Deliberately renders NO performance chart: this app doesn't store real
  * historical portfolio snapshots yet, and a prior version's illustrative/
- * mock-shaped line (`mockPortfolioPerformance`, `lib/mock-dashboard-data.ts`)
- * rendered convincingly enough to be mistaken for genuine portfolio history —
- * an unacceptable trust gap for a financial product. That mock data/type
- * still exists in `lib/mock-dashboard-data.ts` (untouched, in case another
- * surface wants it) but nothing here imports it. When real portfolio history
- * exists, a real chart can replace this gap — not before.
+ * mock-shaped line rendered convincingly enough to be mistaken for genuine
+ * portfolio history — an unacceptable trust gap for a financial product.
  *
  * `monitoringStatus` is passed down from `page.tsx`'s single
- * `getBackgroundIntelligenceAction()` call (shared with `WhileYouWereAway`/
- * `WavjorWatching`) — this component never triggers its own Background
- * Intelligence read. The risk badge/why-sentence are deterministic,
- * evidence-backed derivations of `metrics`/`holdings`
- * (`riskPresentationTier`/`deriveRiskExplanation`, `lib/portfolio-metrics.ts`)
- * — never an AI call, never a second Brain run.
+ * `getBackgroundIntelligenceAction()` call (shared with other Dashboard
+ * surfaces) — this component never triggers its own Background Intelligence
+ * read.
  */
-export function PortfolioCommand({
+export function PortfolioSummary({
   className,
   monitoringStatus,
   deployableCapitalContext,
@@ -71,19 +57,12 @@ export function PortfolioCommand({
   const capitalDisplay = buildDeployableCapitalDashboardDisplay(deployableCapitalContext);
 
   const isPositive = metrics.totalPnlValue >= 0;
-  const riskTier = riskPresentationTier(metrics.riskRating, metrics.diversificationIndex);
-  const riskExplanation = useMemo(
-    () => deriveRiskExplanation(holdings, metrics),
-    [holdings, metrics],
-  );
   const isDailyChangePositive = (dailyChange.changeValue ?? 0) >= 0;
 
   if (holdings.length === 0) {
     return (
       <section className={cn("flex flex-col gap-2", className)}>
-        <p className="text-muted-foreground text-xs font-semibold tracking-[0.14em] uppercase">
-          Your portfolio
-        </p>
+        <p className="text-muted-foreground text-xs font-semibold tracking-[0.14em] uppercase">Portfolio Summary</p>
         <p className="text-foreground text-xl font-semibold">No holdings yet</p>
         <p className="text-muted-foreground max-w-md text-sm leading-relaxed">
           Add a position to start tracking your real portfolio value here.
@@ -94,11 +73,13 @@ export function PortfolioCommand({
 
   return (
     <section className={cn("flex flex-col gap-4", className)}>
+      <p className="text-muted-foreground text-xs font-semibold tracking-[0.14em] uppercase">Portfolio Summary</p>
+
       <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
         <div className="flex flex-col gap-1.5">
-          <p className="text-muted-foreground text-xs font-semibold tracking-[0.14em] uppercase">
-            Portfolio right now
-          </p>
+          <span className="text-muted-foreground/70 text-[10px] font-semibold tracking-[0.1em] uppercase">
+            Total Wallet
+          </span>
           <p className="font-heading text-foreground text-[30px] leading-none font-semibold tabular-nums sm:text-[34px]">
             {formatCurrency(metrics.totalBalance)}
           </p>
@@ -131,7 +112,7 @@ export function PortfolioCommand({
 
           <div className="flex flex-col gap-0.5">
             <span className="text-muted-foreground/70 text-[10px] font-semibold tracking-[0.1em] uppercase">
-              All time
+              Total P&amp;L
             </span>
             <span
               className={cn(
@@ -146,14 +127,15 @@ export function PortfolioCommand({
         </div>
       </div>
 
-      <div className="border-border/50 flex flex-wrap items-center gap-3 border-t pt-3">
-        <Badge variant={RISK_BADGE_VARIANT[riskTier]}>{RISK_BADGE_LABEL[riskTier]}</Badge>
-        <p className="text-muted-foreground max-w-lg text-sm leading-relaxed">
-          {riskExplanation.text}
-        </p>
-      </div>
-
-      <div className="flex flex-wrap items-center gap-x-6 gap-y-1.5 text-sm">
+      <div className="border-border/50 flex flex-wrap items-center gap-x-6 gap-y-1.5 border-t pt-3 text-sm">
+        <span className="flex items-baseline gap-1.5">
+          <span className="text-muted-foreground text-xs">Total Invested</span>
+          <span className="font-semibold tabular-nums">{formatCurrency(metrics.totalCostBasis)}</span>
+        </span>
+        <span className="flex items-baseline gap-1.5">
+          <span className="text-muted-foreground text-xs">Holdings</span>
+          <span className="font-semibold tabular-nums">{holdings.length}</span>
+        </span>
         <span className="flex items-baseline gap-1.5">
           <span className="text-muted-foreground text-xs">Available to invest</span>
           {capitalDisplay.status === "SET" ? (
@@ -174,14 +156,6 @@ export function PortfolioCommand({
               </Link>
             </span>
           )}
-        </span>
-        <span className="flex items-baseline gap-1.5">
-          <span className="text-muted-foreground text-xs">Holdings</span>
-          <span className="font-semibold tabular-nums">{holdings.length}</span>
-        </span>
-        <span className="flex items-baseline gap-1.5">
-          <span className="text-muted-foreground text-xs">Diversification</span>
-          <span className="font-semibold tabular-nums">{metrics.diversificationIndex}/100</span>
         </span>
         {monitoringStatus.monitoredAssetCount > 0 && (
           <span className="text-muted-foreground text-xs">
