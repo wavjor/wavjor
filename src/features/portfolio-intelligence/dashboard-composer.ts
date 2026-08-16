@@ -317,11 +317,15 @@ function buildNeedsAttention(params: {
     const top = params.topConcentrationSymbols.slice(0, 2);
     const combined = top.reduce((sum, t) => sum + t.weightPercent, 0);
     const symbols = top.map((t) => t.symbol);
+    const issue =
+      symbols.length === 1
+        ? `${symbols[0]} alone represents ${combined.toFixed(1)}% of portfolio value.`
+        : `${symbols.join(" and ")} together represent ${combined.toFixed(1)}% of portfolio value.`;
     items.push({
       category: "HIGH_CONCENTRATION",
       label: "High concentration",
       symbols,
-      issue: `${symbols.join(" and ")} represent ${combined.toFixed(1)}% of portfolio value.`,
+      issue,
       whyItMatters: "A correlated downside move in a small number of positions this large could have an outsized effect on your total balance.",
       watching: `Whether ${symbols.join(" and ")}'s correlation and thesis health deteriorate further.`,
       rank: ATTENTION_RANK.HIGH_CONCENTRATION,
@@ -490,7 +494,7 @@ function buildStructure(params: {
       description:
         params.exposure.assetClass.length === 1
           ? `100% of your portfolio is in ${ASSET_TYPE_LABEL[top.assetType]}.`
-          : `${ASSET_TYPE_LABEL[top.assetType]} make up ${top.weightPercent.toFixed(1)}% of your portfolio, across ${params.exposure.assetClass.length} asset classes total. Sector/industry exposure isn't available yet.`,
+          : `${top.weightPercent.toFixed(1)}% of your portfolio is in ${ASSET_TYPE_LABEL[top.assetType]}, across ${params.exposure.assetClass.length} asset classes total. Sector/industry exposure isn't available yet.`,
       percent: top.weightPercent,
     });
   }

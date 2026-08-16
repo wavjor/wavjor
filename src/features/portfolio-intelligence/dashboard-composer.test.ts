@@ -136,6 +136,28 @@ describe("composePortfolioIntelligenceV2", () => {
     expect(result.health.explanation).toMatch(/TSLA/);
   });
 
+  it("single dominant holding: HIGH_CONCENTRATION issue text is grammatically correct for exactly one symbol", () => {
+    // Regression: production screenshot review caught "BTC represent 92.2%..."
+    // (missing the singular "s") when only one symbol crosses the watch
+    // threshold — `symbols.join(" and ")` degenerates to a single name.
+    const holdings = [btc({ shares: 0.5 }), onds({ shares: 5 })]; // BTC dominates, ONDS stays under the watch threshold
+    const result = composePortfolioIntelligenceV2(baseInput(holdings));
+    const concentrationItem = result.needsAttention.find((i) => i.category === "HIGH_CONCENTRATION");
+    expect(concentrationItem?.symbols).toEqual(["BTC"]);
+    expect(concentrationItem?.issue).toBe("BTC alone represents 99.9% of portfolio value.");
+    expect(concentrationItem?.issue).not.toMatch(/BTC represent /);
+  });
+
+  it("asset-class exposure copy reads correctly for a singular-looking category label (Crypto/Cash)", () => {
+    // Regression: production screenshot review caught "Crypto make up 92.2%..."
+    // — a plural verb against a category label that isn't grammatically plural.
+    const holdings = [btc({ shares: 0.5 }), onds({ shares: 5 })];
+    const result = composePortfolioIntelligenceV2(baseInput(holdings));
+    const exposureInsight = result.structure.find((s) => s.topic === "ASSET_CLASS_EXPOSURE");
+    expect(exposureInsight?.description).toMatch(/^99\.9% of your portfolio is in Crypto/);
+    expect(exposureInsight?.description).not.toMatch(/Crypto make up/);
+  });
+
   it("diversified portfolio (spread across asset categories, no dominant position) reads healthy with a specific diversification explanation", () => {
     // Spread across 4 distinct `mockAssets` categories (us-stock/crypto/etf/
     // commodity) at roughly even weight — `computePortfolioMetrics`'s HHI is
