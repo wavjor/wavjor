@@ -14,9 +14,16 @@ test.describe("Settings (production, authenticated)", () => {
 
     await page.goto("/settings");
     await expect(page).toHaveURL(/\/settings/);
-    await expect(page.getByRole("link", { name: "Profile" })).toBeVisible();
+    // Each settings category card is one single `<Link>` wrapping both its
+    // label and description text (see `app/(app)/settings/page.tsx`), so
+    // the "Profile" card's accessible name is the full "Profile Your name,
+    // language, and account deletion." string — `href` is the unambiguous
+    // way to target it (a role/name match would need a prefix regex to
+    // avoid colliding with "Investment Profile ...").
+    const profileLink = page.locator('a[href="/settings/profile"]');
+    await expect(profileLink).toBeVisible();
 
-    await page.getByRole("link", { name: "Profile" }).click();
+    await profileLink.click();
     await expect(page).toHaveURL(/\/settings\/profile/);
     await expect(page.getByLabel("Language")).toBeVisible();
 
