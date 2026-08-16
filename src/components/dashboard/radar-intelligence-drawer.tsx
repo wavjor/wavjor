@@ -79,9 +79,17 @@ export function RadarIntelligenceDrawer({
 
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
-      <SheetContent side="right" className="w-full sm:w-[38vw] sm:min-w-[420px] sm:max-w-xl">
+      <SheetContent
+        side="right"
+        data-testid="radar-intelligence-drawer"
+        className="w-full sm:w-[38vw] sm:max-w-xl sm:min-w-[420px]"
+      >
         {presentation && (
-          <DrawerBody presentation={presentation} detailsOpen={detailsOpen} setDetailsOpen={setDetailsOpen} />
+          <DrawerBody
+            presentation={presentation}
+            detailsOpen={detailsOpen}
+            setDetailsOpen={setDetailsOpen}
+          />
         )}
       </SheetContent>
     </Sheet>
@@ -117,9 +125,13 @@ function DrawerBody({
           <span className="text-muted-foreground/70 text-[10px] font-semibold tracking-[0.14em] uppercase">
             Based on: {presentation.humanAction.decisionBasisLabel}
           </span>
-          <p className="text-foreground/90 text-sm leading-relaxed">{presentation.humanAction.reason}</p>
+          <p className="text-foreground/90 text-sm leading-relaxed">
+            {presentation.humanAction.reason}
+          </p>
           {presentation.humanAction.stabilityStatusLabel && (
-            <p className="text-muted-foreground/70 text-xs">{presentation.humanAction.stabilityStatusLabel}</p>
+            <p className="text-muted-foreground/70 text-xs">
+              {presentation.humanAction.stabilityStatusLabel}
+            </p>
           )}
           {presentation.humanAction.supportingReasons.length > 0 && (
             <ConditionList items={presentation.humanAction.supportingReasons} />
@@ -128,7 +140,10 @@ function DrawerBody({
             <ul className="flex flex-col gap-1.5">
               {presentation.humanAction.cautionReasons.map((text) => (
                 <li key={text} className="text-action-wait flex items-start gap-2 text-sm">
-                  <span className="mt-1.5 size-1 shrink-0 rounded-full bg-current" aria-hidden="true" />
+                  <span
+                    className="mt-1.5 size-1 shrink-0 rounded-full bg-current"
+                    aria-hidden="true"
+                  />
                   <span>{text}</span>
                 </li>
               ))}
@@ -148,7 +163,9 @@ function DrawerBody({
           )}
         </div>
       ) : (
-        <p className="text-muted-foreground text-sm">Wavjor has not yet formed a decision for this situation.</p>
+        <p className="text-muted-foreground text-sm">
+          Wavjor has not yet formed a decision for this situation.
+        </p>
       )}
     </Section>
   );
@@ -170,7 +187,9 @@ function DrawerBody({
         )}
 
         {presentation.thesisHealth && (
-          <p className="text-foreground/90 text-sm font-medium">{presentation.thesisHealth.label}</p>
+          <p className="text-foreground/90 text-sm font-medium">
+            {presentation.thesisHealth.label}
+          </p>
         )}
 
         <p className="text-muted-foreground text-sm leading-relaxed">{presentation.whyOnRadar}</p>
@@ -186,19 +205,29 @@ function DrawerBody({
           </ul>
         )}
 
-        {presentation.contradictions.length > 0 && <ConditionList items={presentation.contradictions} />}
+        {presentation.contradictions.length > 0 && (
+          <ConditionList items={presentation.contradictions} />
+        )}
 
         {presentation.cause ? (
           <div className="flex flex-col gap-1.5">
-            <span className="text-foreground text-sm font-semibold">{presentation.cause.label}</span>
+            <span className="text-foreground text-sm font-semibold">
+              {presentation.cause.label}
+            </span>
             {presentation.cause.whatHappened && (
-              <p className="text-foreground/90 text-sm leading-relaxed">{presentation.cause.whatHappened}</p>
+              <p className="text-foreground/90 text-sm leading-relaxed">
+                {presentation.cause.whatHappened}
+              </p>
             )}
             {presentation.cause.whyItMatters && (
-              <p className="text-muted-foreground text-sm leading-relaxed">{presentation.cause.whyItMatters}</p>
+              <p className="text-muted-foreground text-sm leading-relaxed">
+                {presentation.cause.whyItMatters}
+              </p>
             )}
             {!presentation.cause.whatHappened && (
-              <p className="text-foreground/90 text-sm leading-relaxed">{presentation.cause.summary}</p>
+              <p className="text-foreground/90 text-sm leading-relaxed">
+                {presentation.cause.summary}
+              </p>
             )}
             {presentation.cause.dataQuality === "MINIMAL" && (
               <p className="text-muted-foreground/70 text-xs italic">
@@ -208,7 +237,9 @@ function DrawerBody({
             {(presentation.cause.source || presentation.cause.publishedAt) && (
               <p className="text-muted-foreground/70 flex flex-wrap items-center gap-x-1.5 text-xs">
                 {presentation.cause.source && <span>{presentation.cause.source}</span>}
-                {presentation.cause.publishedAt && <span>{formatRelativeTime(presentation.cause.publishedAt)}</span>}
+                {presentation.cause.publishedAt && (
+                  <span>{formatRelativeTime(presentation.cause.publishedAt)}</span>
+                )}
                 {presentation.cause.sourceUrl && (
                   <a
                     href={presentation.cause.sourceUrl}
@@ -222,11 +253,15 @@ function DrawerBody({
               </p>
             )}
             {presentation.cause.confidenceScore !== null && (
-              <p className="text-muted-foreground/70 text-xs">{presentation.cause.confidenceScore}/100 confidence</p>
+              <p className="text-muted-foreground/70 text-xs">
+                {presentation.cause.confidenceScore}/100 confidence
+              </p>
             )}
           </div>
         ) : (
-          <p className="text-muted-foreground text-sm">Wavjor has not yet evaluated a cause for this situation.</p>
+          <p className="text-muted-foreground text-sm">
+            Wavjor has not yet evaluated a cause for this situation.
+          </p>
         )}
       </div>
     </Section>
@@ -236,10 +271,13 @@ function DrawerBody({
     <Section title="Your position">
       <div className="flex flex-col gap-1.5">
         <p className="text-foreground/90 text-sm leading-relaxed">
-          {presentation.personalRelevance?.explanation ?? "Wavjor has not yet evaluated how this relates to you."}
+          {presentation.personalRelevance?.explanation ??
+            "Wavjor has not yet evaluated how this relates to you."}
         </p>
         {presentation.personalRelevance?.riskAlignmentLabel && (
-          <p className="text-action-wait text-xs font-medium">{presentation.personalRelevance.riskAlignmentLabel}</p>
+          <p className="text-action-wait text-xs font-medium">
+            {presentation.personalRelevance.riskAlignmentLabel}
+          </p>
         )}
       </div>
     </Section>
@@ -270,7 +308,8 @@ function DrawerBody({
               {presentation.decisionGuidance?.label ?? "Not yet evaluated"}
             </span>
             <p className="text-muted-foreground text-sm leading-relaxed">
-              {presentation.decisionGuidance?.explanation ?? "Wavjor has not yet evaluated guidance for this situation."}
+              {presentation.decisionGuidance?.explanation ??
+                "Wavjor has not yet evaluated guidance for this situation."}
             </p>
           </div>
 
@@ -284,7 +323,9 @@ function DrawerBody({
                   <span className="font-heading text-foreground text-lg font-semibold tabular-nums">
                     {presentation.setupQuality.score}/100
                   </span>
-                  <span className="text-muted-foreground text-xs">{presentation.setupQuality.label}</span>
+                  <span className="text-muted-foreground text-xs">
+                    {presentation.setupQuality.label}
+                  </span>
                 </div>
               )}
               {presentation.setupQuality && presentation.actionConfidence && (
@@ -298,7 +339,9 @@ function DrawerBody({
                   <span className="font-heading text-foreground text-lg font-semibold tabular-nums">
                     {presentation.actionConfidence.score}/100
                   </span>
-                  <span className="text-muted-foreground text-xs">{presentation.actionConfidence.label}</span>
+                  <span className="text-muted-foreground text-xs">
+                    {presentation.actionConfidence.label}
+                  </span>
                 </div>
               )}
             </div>
@@ -342,10 +385,13 @@ function DrawerBody({
         </div>
         <SheetTitle>{presentation.whatHappened}</SheetTitle>
         <p className="text-muted-foreground/70 text-[11px]">
-          Observed {formatRelativeTime(presentation.observedAt)} · {presentation.freshnessLabel.toLowerCase()} evidence
+          Observed {formatRelativeTime(presentation.observedAt)} ·{" "}
+          {presentation.freshnessLabel.toLowerCase()} evidence
         </p>
         {presentation.thesisTransitionLabel && (
-          <p className="text-primary/90 text-sm font-medium">{presentation.thesisTransitionLabel}</p>
+          <p className="text-primary/90 text-sm font-medium">
+            {presentation.thesisTransitionLabel}
+          </p>
         )}
       </SheetHeader>
 

@@ -60,10 +60,13 @@ export function OpportunityCard({
   // never render identically to a freshly-evaluated one: this is the ONLY
   // place that distinction is surfaced, never folded into `reason` itself.
   const isStaleAction =
-    presentation.actionFreshness?.state === "STALE" || presentation.actionFreshness?.state === "VERY_STALE";
+    presentation.actionFreshness?.state === "STALE" ||
+    presentation.actionFreshness?.state === "VERY_STALE";
 
   return (
     <div
+      data-testid={featured ? "opportunity-featured-card" : "opportunity-card"}
+      data-symbol={presentation.symbol ?? "market"}
       className={cn(
         "group border-border/50 hover:border-opportunity/25 hover:shadow-edge-opportunity relative flex h-full flex-col gap-3 rounded-2xl border bg-white/[0.02] duration-300 hover:-translate-y-0.5 hover:bg-white/[0.035]",
         compact ? "p-4" : "p-5",
@@ -120,7 +123,9 @@ export function OpportunityCard({
               Based on: {presentation.humanAction.decisionBasisLabel}
             </span>
           )}
-          <p className="text-foreground/85 text-sm leading-relaxed">{presentation.humanAction.reason}</p>
+          <p className="text-foreground/85 text-sm leading-relaxed">
+            {presentation.humanAction.reason}
+          </p>
           {presentation.humanAction.stabilityStatusLabel && (
             <p className="text-muted-foreground/70 text-xs">
               {presentation.humanAction.stabilityStatusLabel}
@@ -128,8 +133,8 @@ export function OpportunityCard({
           )}
           {isStaleAction && presentation.lastEvaluatedAt && (
             <p className="text-gold text-xs font-medium">
-              Last confirmed {formatRelativeTime(presentation.lastEvaluatedAt)} — Wavjor hasn&apos;t seen
-              enough fresh activity to revalidate this yet.
+              Last confirmed {formatRelativeTime(presentation.lastEvaluatedAt)} — Wavjor hasn&apos;t
+              seen enough fresh activity to revalidate this yet.
             </p>
           )}
         </div>
@@ -182,7 +187,9 @@ export function OpportunityCard({
           {presentation.humanAction.watchNext.length > 0 && (
             <p className="text-muted-foreground/70 text-xs">
               Watching:{" "}
-              {compact ? presentation.humanAction.watchNext[0] : presentation.humanAction.watchNext.join(" · ")}
+              {compact
+                ? presentation.humanAction.watchNext[0]
+                : presentation.humanAction.watchNext.join(" · ")}
             </p>
           )}
           <p className="text-muted-foreground text-xs">

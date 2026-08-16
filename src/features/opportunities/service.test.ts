@@ -6,7 +6,10 @@ import {
   buildDecisionGuidanceAssessment,
   buildPersonalRelevanceAssessmentForRecord,
 } from "@/features/discovery-feed/test-fixtures";
-import { classifyPresentationTier, getOpportunitiesFeedForUser } from "@/features/opportunities/service";
+import {
+  classifyPresentationTier,
+  getOpportunitiesFeedForUser,
+} from "@/features/opportunities/service";
 import type { RadarSituationRecord } from "@/features/radar-engine/types";
 import { buildDecisionSnapshotFixture } from "@/features/decision-tracking/test-fixtures";
 import type { HumanActionWiringContext } from "@/features/human-action-engine/context-loader";
@@ -26,7 +29,10 @@ const USER_B = "22222222-2222-4222-8222-222222222222";
  */
 function record(overrides: Partial<RadarSituationRecord> = {}): RadarSituationRecord {
   return buildRadarSituationRecordFixture({
-    decisionGuidance: buildDecisionGuidanceAssessment({ setupQualityScore: 40, actionConfidenceScore: 40 }),
+    decisionGuidance: buildDecisionGuidanceAssessment({
+      setupQualityScore: 40,
+      actionConfidenceScore: 40,
+    }),
     personalRelevance: buildPersonalRelevanceAssessmentForRecord(),
     ...overrides,
   });
@@ -101,7 +107,10 @@ describe("getOpportunitiesFeedForUser", () => {
         // separate Featured slot and excluded from `items` — this test is
         // about score visibility, not Featured selection.
         freshness: "STALE",
-        decisionGuidance: buildDecisionGuidanceAssessment({ setupQualityScore: 88, actionConfidenceScore: 40 }),
+        decisionGuidance: buildDecisionGuidanceAssessment({
+          setupQualityScore: 88,
+          actionConfidenceScore: 40,
+        }),
       }),
     ]);
     const result = await getOpportunitiesFeedForUser(USER_A, {}, { radarRepository });
@@ -124,7 +133,18 @@ describe("getOpportunitiesFeedForUser", () => {
 
   it("10. Cause Unknown remains honest, not suppressed", async () => {
     const radarRepository = await seed([
-      record({ cause: { classification: "CAUSE_UNKNOWN", primaryDriver: null, supportingDrivers: [], contradictingEvidence: [], confidenceScore: 0, temporalFit: "UNKNOWN", directionFit: "UNKNOWN", reasonCodes: [] } }),
+      record({
+        cause: {
+          classification: "CAUSE_UNKNOWN",
+          primaryDriver: null,
+          supportingDrivers: [],
+          contradictingEvidence: [],
+          confidenceScore: 0,
+          temporalFit: "UNKNOWN",
+          directionFit: "UNKNOWN",
+          reasonCodes: [],
+        },
+      }),
     ]);
     const result = await getOpportunitiesFeedForUser(USER_A, {}, { radarRepository });
     if (result.status !== "OK") throw new Error("unreachable");
@@ -204,12 +224,18 @@ describe("getOpportunitiesFeedForUser", () => {
         // accidentally auto-qualify for the unrelated Featured slot —
         // these tests are about sort order, not Featured selection.
         freshness: "STALE",
-        decisionGuidance: buildDecisionGuidanceAssessment({ setupQualityScore: 20, actionConfidenceScore: 90 }),
+        decisionGuidance: buildDecisionGuidanceAssessment({
+          setupQualityScore: 20,
+          actionConfidenceScore: 90,
+        }),
       }),
       record({
         radarSituationId: "radar:asset:LOW_PERSONAL",
         freshness: "STALE",
-        decisionGuidance: buildDecisionGuidanceAssessment({ setupQualityScore: 90, actionConfidenceScore: 10 }),
+        decisionGuidance: buildDecisionGuidanceAssessment({
+          setupQualityScore: 90,
+          actionConfidenceScore: 10,
+        }),
       }),
     ]);
     const result = await getOpportunitiesFeedForUser(USER_A, {}, { radarRepository });
@@ -225,12 +251,18 @@ describe("getOpportunitiesFeedForUser", () => {
         // accidentally auto-qualify for the unrelated Featured slot —
         // these tests are about sort order, not Featured selection.
         freshness: "STALE",
-        decisionGuidance: buildDecisionGuidanceAssessment({ setupQualityScore: 20, actionConfidenceScore: 90 }),
+        decisionGuidance: buildDecisionGuidanceAssessment({
+          setupQualityScore: 20,
+          actionConfidenceScore: 90,
+        }),
       }),
       record({
         radarSituationId: "radar:asset:LOW_PERSONAL",
         freshness: "STALE",
-        decisionGuidance: buildDecisionGuidanceAssessment({ setupQualityScore: 90, actionConfidenceScore: 10 }),
+        decisionGuidance: buildDecisionGuidanceAssessment({
+          setupQualityScore: 90,
+          actionConfidenceScore: 10,
+        }),
       }),
     ]);
     const result = await getOpportunitiesFeedForUser(
@@ -250,12 +282,18 @@ describe("getOpportunitiesFeedForUser", () => {
         // accidentally auto-qualify for the unrelated Featured slot —
         // these tests are about sort order, not Featured selection.
         freshness: "STALE",
-        decisionGuidance: buildDecisionGuidanceAssessment({ setupQualityScore: 20, actionConfidenceScore: 90 }),
+        decisionGuidance: buildDecisionGuidanceAssessment({
+          setupQualityScore: 20,
+          actionConfidenceScore: 90,
+        }),
       }),
       record({
         radarSituationId: "radar:asset:LOW_PERSONAL",
         freshness: "STALE",
-        decisionGuidance: buildDecisionGuidanceAssessment({ setupQualityScore: 90, actionConfidenceScore: 10 }),
+        decisionGuidance: buildDecisionGuidanceAssessment({
+          setupQualityScore: 90,
+          actionConfidenceScore: 10,
+        }),
       }),
     ]);
     const result = await getOpportunitiesFeedForUser(
@@ -282,15 +320,43 @@ describe("getOpportunitiesFeedForUser", () => {
         }),
       }),
     ]);
-    const result = await getOpportunitiesFeedForUser(USER_A, { scope: "FOR_YOU" }, { radarRepository });
+    const result = await getOpportunitiesFeedForUser(
+      USER_A,
+      { scope: "FOR_YOU" },
+      { radarRepository },
+    );
     if (result.status !== "OK") throw new Error("unreachable");
     expect(result.items.map((i) => i.situation.radarSituationId)).toEqual(["radar:asset:OWNED"]);
   });
 
   it("19. thesis-state filter works", async () => {
     const radarRepository = await seed([
-      record({ radarSituationId: "radar:asset:A", thesis: { state: "CONFIRMING", sinceAt: "2026-08-10T00:00:00.000Z", previousState: "EARLY_SETUP", reasonCodes: [], confirmationScore: 60, horizon: "SWING", cause: null, materialUpdates: [] } }),
-      record({ radarSituationId: "radar:asset:B", thesis: { state: "WEAKENING", sinceAt: "2026-08-10T00:00:00.000Z", previousState: "CONFIRMED", reasonCodes: [], confirmationScore: 30, horizon: "SWING", cause: null, materialUpdates: [] } }),
+      record({
+        radarSituationId: "radar:asset:A",
+        thesis: {
+          state: "CONFIRMING",
+          sinceAt: "2026-08-10T00:00:00.000Z",
+          previousState: "EARLY_SETUP",
+          reasonCodes: [],
+          confirmationScore: 60,
+          horizon: "SWING",
+          cause: null,
+          materialUpdates: [],
+        },
+      }),
+      record({
+        radarSituationId: "radar:asset:B",
+        thesis: {
+          state: "WEAKENING",
+          sinceAt: "2026-08-10T00:00:00.000Z",
+          previousState: "CONFIRMED",
+          reasonCodes: [],
+          confirmationScore: 30,
+          horizon: "SWING",
+          cause: null,
+          materialUpdates: [],
+        },
+      }),
     ]);
     const result = await getOpportunitiesFeedForUser(
       USER_A,
@@ -303,8 +369,14 @@ describe("getOpportunitiesFeedForUser", () => {
 
   it("20. action filter works", async () => {
     const radarRepository = await seed([
-      record({ radarSituationId: "radar:asset:A", decisionGuidance: { ...buildDecisionGuidanceAssessment(), action: "REVIEW_RISK" } }),
-      record({ radarSituationId: "radar:asset:B", decisionGuidance: { ...buildDecisionGuidanceAssessment(), action: "MONITOR" } }),
+      record({
+        radarSituationId: "radar:asset:A",
+        decisionGuidance: { ...buildDecisionGuidanceAssessment(), action: "REVIEW_RISK" },
+      }),
+      record({
+        radarSituationId: "radar:asset:B",
+        decisionGuidance: { ...buildDecisionGuidanceAssessment(), action: "MONITOR" },
+      }),
     ]);
     const result = await getOpportunitiesFeedForUser(
       USER_A,
@@ -366,7 +438,16 @@ describe("getOpportunitiesFeedForUser", () => {
     const radarRepository = await seed([
       record({
         radarSituationId: "radar:asset:INVALID",
-        thesis: { state: "INVALIDATED", sinceAt: "2026-08-10T00:00:00.000Z", previousState: "EARLY_SETUP", reasonCodes: [], confirmationScore: 5, horizon: "SWING", cause: null, materialUpdates: [] },
+        thesis: {
+          state: "INVALIDATED",
+          sinceAt: "2026-08-10T00:00:00.000Z",
+          previousState: "EARLY_SETUP",
+          reasonCodes: [],
+          confirmationScore: 5,
+          horizon: "SWING",
+          cause: null,
+          materialUpdates: [],
+        },
       }),
       record({ radarSituationId: "radar:asset:ACTIVE" }),
     ]);
@@ -418,7 +499,10 @@ describe("getOpportunitiesFeedForUser", () => {
 
   it("32. never leaks another user's records — scoping is by the userId argument only", async () => {
     const radarRepository = await seed([record({ radarSituationId: "radar:asset:FOR_A" })], USER_A);
-    await radarRepository.saveSituation(USER_B, record({ radarSituationId: "radar:asset:FOR_B", primarySymbol: "BBB" }));
+    await radarRepository.saveSituation(
+      USER_B,
+      record({ radarSituationId: "radar:asset:FOR_B", primarySymbol: "BBB" }),
+    );
 
     const resultA = await getOpportunitiesFeedForUser(USER_A, {}, { radarRepository });
     if (resultA.status !== "OK") throw new Error("unreachable");
@@ -434,7 +518,11 @@ describe("getOpportunitiesFeedForUser", () => {
       listHistoryEvents: vi.fn(),
       clear: vi.fn(),
     };
-    const result = await getOpportunitiesFeedForUser(USER_A, {}, { radarRepository: failingRepository });
+    const result = await getOpportunitiesFeedForUser(
+      USER_A,
+      {},
+      { radarRepository: failingRepository },
+    );
     expect(result.status).toBe("UNAVAILABLE");
   });
 });
@@ -442,19 +530,27 @@ describe("getOpportunitiesFeedForUser", () => {
 describe("classifyPresentationTier — Opportunities Quality/UX V1 (#5, #6)", () => {
   it("#5 a HIGH_QUALITY or EXCEPTIONAL setup is PRIMARY", () => {
     expect(
-      classifyPresentationTier(record({ decisionGuidance: buildDecisionGuidanceAssessment({ setupQualityScore: 96 }) })),
+      classifyPresentationTier(
+        record({ decisionGuidance: buildDecisionGuidanceAssessment({ setupQualityScore: 96 }) }),
+      ),
     ).toBe("PRIMARY");
     expect(
-      classifyPresentationTier(record({ decisionGuidance: buildDecisionGuidanceAssessment({ setupQualityScore: 55 }) })),
+      classifyPresentationTier(
+        record({ decisionGuidance: buildDecisionGuidanceAssessment({ setupQualityScore: 55 }) }),
+      ),
     ).toBe("PRIMARY");
   });
 
   it("#6 an EARLY_SETUP or WATCHING band setup is EARLY_SIGNAL", () => {
     expect(
-      classifyPresentationTier(record({ decisionGuidance: buildDecisionGuidanceAssessment({ setupQualityScore: 40 }) })),
+      classifyPresentationTier(
+        record({ decisionGuidance: buildDecisionGuidanceAssessment({ setupQualityScore: 40 }) }),
+      ),
     ).toBe("EARLY_SIGNAL");
     expect(
-      classifyPresentationTier(record({ decisionGuidance: buildDecisionGuidanceAssessment({ setupQualityScore: 10 }) })),
+      classifyPresentationTier(
+        record({ decisionGuidance: buildDecisionGuidanceAssessment({ setupQualityScore: 10 }) }),
+      ),
     ).toBe("EARLY_SIGNAL");
   });
 
@@ -470,7 +566,10 @@ describe("getOpportunitiesFeedForUser — Featured dedup (Opportunities Quality/
       primarySymbol: "SPCX",
       freshness: "FRESH",
       isSimulated: false,
-      decisionGuidance: buildDecisionGuidanceAssessment({ setupQualityScore: 96, actionConfidenceScore: 93 }),
+      decisionGuidance: buildDecisionGuidanceAssessment({
+        setupQualityScore: 96,
+        actionConfidenceScore: 93,
+      }),
     });
     const other = record({
       radarSituationId: "radar:asset:TSLA",
@@ -491,7 +590,10 @@ describe("getOpportunitiesFeedForUser — Featured dedup (Opportunities Quality/
       primarySymbol: "SPCX",
       freshness: "FRESH",
       isSimulated: false,
-      decisionGuidance: buildDecisionGuidanceAssessment({ setupQualityScore: 96, actionConfidenceScore: 93 }),
+      decisionGuidance: buildDecisionGuidanceAssessment({
+        setupQualityScore: 96,
+        actionConfidenceScore: 93,
+      }),
     });
     const others = Array.from({ length: 4 }, (_, i) =>
       record({
@@ -506,7 +608,11 @@ describe("getOpportunitiesFeedForUser — Featured dedup (Opportunities Quality/
     let cursor: string | null = null;
     let pages = 0;
     do {
-      const page = await getOpportunitiesFeedForUser(USER_A, { limit: 2, cursor }, { radarRepository });
+      const page = await getOpportunitiesFeedForUser(
+        USER_A,
+        { limit: 2, cursor },
+        { radarRepository },
+      );
       if (page.status !== "OK") throw new Error("unreachable");
       for (const entry of page.items) seen.add(entry.situation.radarSituationId);
       cursor = page.nextCursor;
@@ -587,7 +693,10 @@ describe("getOpportunitiesFeedForUser — Featured dedup (Opportunities Quality/
       radarSituationId: "radar:asset:SPCX",
       freshness: "FRESH",
       isSimulated: false,
-      decisionGuidance: buildDecisionGuidanceAssessment({ setupQualityScore: 96, actionConfidenceScore: 93 }),
+      decisionGuidance: buildDecisionGuidanceAssessment({
+        setupQualityScore: 96,
+        actionConfidenceScore: 93,
+      }),
     });
     const mid = record({
       radarSituationId: "radar:asset:MID",
@@ -624,7 +733,9 @@ describe("getOpportunitiesFeedForUser — canonical Human Action resolver (Produ
     };
   }
 
-  function humanActionContext(overrides: Partial<HumanActionWiringContext> = {}): HumanActionWiringContext {
+  function humanActionContext(
+    overrides: Partial<HumanActionWiringContext> = {},
+  ): HumanActionWiringContext {
     return {
       decisionProfile: null,
       positionsBySymbol: new Map(),
@@ -641,16 +752,36 @@ describe("getOpportunitiesFeedForUser — canonical Human Action resolver (Produ
       // Deliberately a STRONG-looking record — if this were recomputed
       // fresh (no hysteresis) it would NOT reach CONSIDER_SELLING. Only the
       // snapshot should determine the rendered action.
-      decisionGuidance: buildDecisionGuidanceAssessment({ setupQualityScore: 97, actionConfidenceScore: 83 }),
-      personalRelevance: buildPersonalRelevanceAssessmentForRecord({ isHeld: true, portfolioWeightPercent: 34.8 }),
+      decisionGuidance: buildDecisionGuidanceAssessment({
+        setupQualityScore: 97,
+        actionConfidenceScore: 83,
+      }),
+      personalRelevance: buildPersonalRelevanceAssessmentForRecord({
+        isHeld: true,
+        portfolioWeightPercent: 34.8,
+      }),
     });
     const radarRepository = await seed([ondsRecord]);
     const snapshotsBySymbol = new Map([
-      ["ONDS", buildDecisionSnapshotFixture({ symbol: "ONDS", action: "CONSIDER_SELLING", owned: true, observedAt: ondsRecord.lastObservedAt })],
+      [
+        "ONDS",
+        buildDecisionSnapshotFixture({
+          symbol: "ONDS",
+          action: "CONSIDER_SELLING",
+          owned: true,
+          observedAt: ondsRecord.lastObservedAt,
+        }),
+      ],
     ]);
     const context = humanActionContext({ positionsBySymbol: new Map([["ONDS", position()]]) });
 
-    const result = await getOpportunitiesFeedForUser(USER_A, {}, { radarRepository }, context, snapshotsBySymbol);
+    const result = await getOpportunitiesFeedForUser(
+      USER_A,
+      {},
+      { radarRepository },
+      context,
+      snapshotsBySymbol,
+    );
     if (result.status !== "OK") throw new Error("unreachable");
 
     const item = result.items.find((i) => i.situation.primarySymbol === "ONDS") ?? result.featured;
@@ -662,12 +793,23 @@ describe("getOpportunitiesFeedForUser — canonical Human Action resolver (Produ
     const heldRecord = record({
       radarSituationId: "radar:asset:HELD",
       primarySymbol: "HELD",
-      personalRelevance: buildPersonalRelevanceAssessmentForRecord({ isHeld: true, portfolioWeightPercent: 5 }),
+      personalRelevance: buildPersonalRelevanceAssessmentForRecord({
+        isHeld: true,
+        portfolioWeightPercent: 5,
+      }),
     });
     const radarRepository = await seed([heldRecord]);
-    const context = humanActionContext({ positionsBySymbol: new Map([["HELD", position({ portfolioWeightPercent: 5 })]]) });
+    const context = humanActionContext({
+      positionsBySymbol: new Map([["HELD", position({ portfolioWeightPercent: 5 })]]),
+    });
 
-    const result = await getOpportunitiesFeedForUser(USER_A, {}, { radarRepository }, context, new Map());
+    const result = await getOpportunitiesFeedForUser(
+      USER_A,
+      {},
+      { radarRepository },
+      context,
+      new Map(),
+    );
     if (result.status !== "OK") throw new Error("unreachable");
 
     const item = result.items.find((i) => i.situation.primarySymbol === "HELD") ?? result.featured;
@@ -682,7 +824,14 @@ describe("scanStatus.isStale", () => {
     // 15:00 UTC on a Wednesday in August is 11:00 ET -- market open too.
     const now = "2026-08-12T15:00:00.000Z";
 
-    const result = await getOpportunitiesFeedForUser(USER_A, {}, { radarRepository }, undefined, undefined, now);
+    const result = await getOpportunitiesFeedForUser(
+      USER_A,
+      {},
+      { radarRepository },
+      undefined,
+      undefined,
+      now,
+    );
     if (result.status !== "OK") throw new Error("unreachable");
 
     expect(result.scanStatus.lastScannedAt).toBe("2026-08-12T12:00:00.000Z");
@@ -695,7 +844,14 @@ describe("scanStatus.isStale", () => {
     const radarRepository = await seed([record({ lastObservedAt: "2026-08-12T12:00:00.000Z" })]);
     const now = "2026-08-12T23:00:00.000Z"; // 11h later, matches the real reported "11h ago" production observation.
 
-    const result = await getOpportunitiesFeedForUser(USER_A, {}, { radarRepository }, undefined, undefined, now);
+    const result = await getOpportunitiesFeedForUser(
+      USER_A,
+      {},
+      { radarRepository },
+      undefined,
+      undefined,
+      now,
+    );
     if (result.status !== "OK") throw new Error("unreachable");
 
     expect(result.scanStatus.isStale).toBe(false);
@@ -707,7 +863,14 @@ describe("scanStatus.isStale", () => {
     const radarRepository = await seed([record({ lastObservedAt: "2026-08-14T20:00:00.000Z" })]);
     const now = "2026-08-16T20:00:00.000Z";
 
-    const result = await getOpportunitiesFeedForUser(USER_A, {}, { radarRepository }, undefined, undefined, now);
+    const result = await getOpportunitiesFeedForUser(
+      USER_A,
+      {},
+      { radarRepository },
+      undefined,
+      undefined,
+      now,
+    );
     if (result.status !== "OK") throw new Error("unreachable");
 
     expect(result.scanStatus.isStale).toBe(false);
@@ -719,7 +882,14 @@ describe("scanStatus.isStale", () => {
     const radarRepository = await seed([record({ lastObservedAt: "2026-08-09T20:00:00.000Z" })]);
     const now = "2026-08-12T23:00:00.000Z";
 
-    const result = await getOpportunitiesFeedForUser(USER_A, {}, { radarRepository }, undefined, undefined, now);
+    const result = await getOpportunitiesFeedForUser(
+      USER_A,
+      {},
+      { radarRepository },
+      undefined,
+      undefined,
+      now,
+    );
     if (result.status !== "OK") throw new Error("unreachable");
 
     expect(result.scanStatus.isStale).toBe(true);
@@ -732,7 +902,14 @@ describe("scanStatus.isStale", () => {
     const radarRepository = await seed([record({ lastObservedAt: "2026-08-12T10:00:00.000Z" })]);
     const now = "2026-08-12T15:00:00.000Z";
 
-    const result = await getOpportunitiesFeedForUser(USER_A, {}, { radarRepository }, undefined, undefined, now);
+    const result = await getOpportunitiesFeedForUser(
+      USER_A,
+      {},
+      { radarRepository },
+      undefined,
+      undefined,
+      now,
+    );
     if (result.status !== "OK") throw new Error("unreachable");
 
     expect(result.scanStatus.isStale).toBe(true);
@@ -750,11 +927,22 @@ describe("scanStatus.isStale", () => {
     // SEPARATE signal (`status-presentation.test.ts`'s `SYSTEM_DELAYED`
     // priority check), never re-derived here from crypto's own staleness.
     const radarRepository = await seed([
-      record({ radarSituationId: "radar:asset:BTC", primarySymbol: "BTC", lastObservedAt: "2026-08-12T12:00:00.000Z" }),
+      record({
+        radarSituationId: "radar:asset:BTC",
+        primarySymbol: "BTC",
+        lastObservedAt: "2026-08-12T12:00:00.000Z",
+      }),
     ]);
     const now = "2026-08-12T23:00:00.000Z"; // 11h later, closed US session; within the 72h cap.
 
-    const result = await getOpportunitiesFeedForUser(USER_A, {}, { radarRepository }, undefined, undefined, now);
+    const result = await getOpportunitiesFeedForUser(
+      USER_A,
+      {},
+      { radarRepository },
+      undefined,
+      undefined,
+      now,
+    );
     if (result.status !== "OK") throw new Error("unreachable");
 
     expect(result.scanStatus.isStale).toBe(false);
@@ -763,11 +951,26 @@ describe("scanStatus.isStale", () => {
   it("a mixed portfolio stays not-stale when crypto is fresh, even with a quiet closed-market equity alongside it", async () => {
     const now = "2026-08-12T23:00:00.000Z";
     const radarRepository = await seed([
-      record({ radarSituationId: "radar:asset:AAPL", primarySymbol: "AAPL", lastObservedAt: "2026-08-12T12:00:00.000Z" }),
-      record({ radarSituationId: "radar:asset:BTC", primarySymbol: "BTC", lastObservedAt: "2026-08-12T22:50:00.000Z" }),
+      record({
+        radarSituationId: "radar:asset:AAPL",
+        primarySymbol: "AAPL",
+        lastObservedAt: "2026-08-12T12:00:00.000Z",
+      }),
+      record({
+        radarSituationId: "radar:asset:BTC",
+        primarySymbol: "BTC",
+        lastObservedAt: "2026-08-12T22:50:00.000Z",
+      }),
     ]);
 
-    const result = await getOpportunitiesFeedForUser(USER_A, {}, { radarRepository }, undefined, undefined, now);
+    const result = await getOpportunitiesFeedForUser(
+      USER_A,
+      {},
+      { radarRepository },
+      undefined,
+      undefined,
+      now,
+    );
     if (result.status !== "OK") throw new Error("unreachable");
 
     expect(result.scanStatus.lastScannedAt).toBe("2026-08-12T22:50:00.000Z");
@@ -777,12 +980,31 @@ describe("scanStatus.isStale", () => {
   it("Production UI Acceptance fix -- reproduces the exact reported real-world scenario: a full mixed equity+crypto book, all ~45h stale (< 72h cap), Sunday, must NOT read as Stale", async () => {
     const now = "2026-08-16T18:08:00.000Z"; // real Sunday reported in production
     const radarRepository = await seed([
-      record({ radarSituationId: "radar:asset:AAPL", primarySymbol: "AAPL", lastObservedAt: "2026-08-14T19:55:00.000Z" }),
-      record({ radarSituationId: "radar:asset:TSLA", primarySymbol: "TSLA", lastObservedAt: "2026-08-14T20:50:00.000Z" }),
-      record({ radarSituationId: "radar:asset:BTC", primarySymbol: "BTC", lastObservedAt: "2026-08-14T20:50:00.000Z" }),
+      record({
+        radarSituationId: "radar:asset:AAPL",
+        primarySymbol: "AAPL",
+        lastObservedAt: "2026-08-14T19:55:00.000Z",
+      }),
+      record({
+        radarSituationId: "radar:asset:TSLA",
+        primarySymbol: "TSLA",
+        lastObservedAt: "2026-08-14T20:50:00.000Z",
+      }),
+      record({
+        radarSituationId: "radar:asset:BTC",
+        primarySymbol: "BTC",
+        lastObservedAt: "2026-08-14T20:50:00.000Z",
+      }),
     ]);
 
-    const result = await getOpportunitiesFeedForUser(USER_A, {}, { radarRepository }, undefined, undefined, now);
+    const result = await getOpportunitiesFeedForUser(
+      USER_A,
+      {},
+      { radarRepository },
+      undefined,
+      undefined,
+      now,
+    );
     if (result.status !== "OK") throw new Error("unreachable");
 
     expect(result.scanStatus.isStale).toBe(false);
@@ -815,7 +1037,14 @@ describe("Weekend/Market-Closed Opportunities Audit -- asset-class isolation", (
       }),
     ]);
 
-    const result = await getOpportunitiesFeedForUser(USER_A, {}, { radarRepository }, undefined, undefined, now);
+    const result = await getOpportunitiesFeedForUser(
+      USER_A,
+      {},
+      { radarRepository },
+      undefined,
+      undefined,
+      now,
+    );
     if (result.status !== "OK") throw new Error("unreachable");
 
     const symbols = result.items.map((item) => item.situation.primarySymbol).sort();
@@ -834,7 +1063,9 @@ describe("Weekend/Market-Closed Opportunities Audit -- asset-class isolation", (
         radarSituationId: "radar:macro:1",
         primarySymbol: null,
         lastObservedAt: "2026-08-16T13:00:00.000Z",
-        personalRelevance: buildPersonalRelevanceAssessmentForRecord({ relevanceClass: "MARKET_WIDE" }),
+        personalRelevance: buildPersonalRelevanceAssessmentForRecord({
+          relevanceClass: "MARKET_WIDE",
+        }),
       }),
     ]);
 
@@ -860,20 +1091,39 @@ describe("Wavjor Radar Expansion section 31 — Market Wide validation", () => {
         primarySymbol: null,
         situationType: "SECTOR_MOVE",
         affectedAssets: ["NVDA", "AMD", "INTC"],
-        personalRelevance: buildPersonalRelevanceAssessmentForRecord({ relevanceClass: "MARKET_WIDE" }),
+        personalRelevance: buildPersonalRelevanceAssessmentForRecord({
+          relevanceClass: "MARKET_WIDE",
+        }),
       }),
     ]);
-    const result = await getOpportunitiesFeedForUser(USER_A, { scope: "MARKET_WIDE" }, { radarRepository });
+    const result = await getOpportunitiesFeedForUser(
+      USER_A,
+      { scope: "MARKET_WIDE" },
+      { radarRepository },
+    );
     if (result.status !== "OK") throw new Error("unreachable");
     expect(result.items).toHaveLength(1);
-    expect(result.items[0].situation.affectedAssets.slice().sort()).toEqual(["AMD", "INTC", "NVDA"]);
+    expect(result.items[0].situation.affectedAssets.slice().sort()).toEqual([
+      "AMD",
+      "INTC",
+      "NVDA",
+    ]);
   });
 
   it("empty Market Wide is a valid, honest state when nothing currently qualifies -- never fabricated to avoid emptiness", async () => {
     const radarRepository = await seed([
-      record({ primarySymbol: "AAPL", personalRelevance: buildPersonalRelevanceAssessmentForRecord({ relevanceClass: "DIRECTLY_AFFECTS_YOU" }) }),
+      record({
+        primarySymbol: "AAPL",
+        personalRelevance: buildPersonalRelevanceAssessmentForRecord({
+          relevanceClass: "DIRECTLY_AFFECTS_YOU",
+        }),
+      }),
     ]);
-    const result = await getOpportunitiesFeedForUser(USER_A, { scope: "MARKET_WIDE" }, { radarRepository });
+    const result = await getOpportunitiesFeedForUser(
+      USER_A,
+      { scope: "MARKET_WIDE" },
+      { radarRepository },
+    );
     if (result.status !== "OK") throw new Error("unreachable");
     expect(result.items).toHaveLength(0);
   });
@@ -885,10 +1135,16 @@ describe("Wavjor Radar Expansion section 31 — Market Wide validation", () => {
         primarySymbol: null,
         situationType: "MARKET_MOVE",
         affectedAssets: ["AAPL", "MSFT", "GOOGL", "AMZN", "NVDA"],
-        personalRelevance: buildPersonalRelevanceAssessmentForRecord({ relevanceClass: "MARKET_WIDE" }),
+        personalRelevance: buildPersonalRelevanceAssessmentForRecord({
+          relevanceClass: "MARKET_WIDE",
+        }),
       }),
     ]);
-    const result = await getOpportunitiesFeedForUser(USER_A, { scope: "MARKET_WIDE" }, { radarRepository });
+    const result = await getOpportunitiesFeedForUser(
+      USER_A,
+      { scope: "MARKET_WIDE" },
+      { radarRepository },
+    );
     if (result.status !== "OK") throw new Error("unreachable");
     expect(result.items).toHaveLength(1); // one record, one card -- affectedAssets is metadata, never a fan-out
   });
@@ -900,11 +1156,21 @@ describe("Wavjor Radar Expansion section 31 — Market Wide validation", () => {
         primarySymbol: null,
         situationType: "SECTOR_MOVE",
         affectedAssets: ["ONDS"],
-        personalRelevance: buildPersonalRelevanceAssessmentForRecord({ relevanceClass: "DIRECTLY_AFFECTS_YOU" }),
+        personalRelevance: buildPersonalRelevanceAssessmentForRecord({
+          relevanceClass: "DIRECTLY_AFFECTS_YOU",
+        }),
       }),
     ]);
-    const marketWide = await getOpportunitiesFeedForUser(USER_A, { scope: "MARKET_WIDE" }, { radarRepository });
-    const forYou = await getOpportunitiesFeedForUser(USER_A, { scope: "FOR_YOU" }, { radarRepository });
+    const marketWide = await getOpportunitiesFeedForUser(
+      USER_A,
+      { scope: "MARKET_WIDE" },
+      { radarRepository },
+    );
+    const forYou = await getOpportunitiesFeedForUser(
+      USER_A,
+      { scope: "FOR_YOU" },
+      { radarRepository },
+    );
     if (marketWide.status !== "OK" || forYou.status !== "OK") throw new Error("unreachable");
     expect(marketWide.items).toHaveLength(0);
     expect(forYou.items).toHaveLength(1);
@@ -921,14 +1187,20 @@ describe("getOpportunitiesFeedForUser — Radar Fusion (Wavjor Radar Expansion)"
       // Deliberately EARLY_SETUP-band so this record can't accidentally
       // auto-qualify for the unrelated Featured slot (see the file's own
       // `record()` doc comment) -- this test is about item-list fusion.
-      decisionGuidance: buildDecisionGuidanceAssessment({ setupQualityScore: 40, actionConfidenceScore: 80 }),
+      decisionGuidance: buildDecisionGuidanceAssessment({
+        setupQualityScore: 40,
+        actionConfidenceScore: 80,
+      }),
     });
     const companyEvent = record({
       radarSituationId: "radar:asset:TSLA:event",
       primarySymbol: "TSLA",
       situationType: "COMPANY_EVENT",
       direction: "NEGATIVE",
-      decisionGuidance: buildDecisionGuidanceAssessment({ setupQualityScore: 40, actionConfidenceScore: 40 }),
+      decisionGuidance: buildDecisionGuidanceAssessment({
+        setupQualityScore: 40,
+        actionConfidenceScore: 40,
+      }),
     });
     const radarRepository = await seed([assetMove, companyEvent]);
 
@@ -939,7 +1211,9 @@ describe("getOpportunitiesFeedForUser — Radar Fusion (Wavjor Radar Expansion)"
     expect(tslaItems).toHaveLength(1);
     expect(tslaItems[0].situation.radarSituationId).toBe("radar:asset:TSLA:move");
     expect(tslaItems[0].fusedSignalCount).toBe(2);
-    expect(tslaItems[0].supportingSignals.map((s) => s.radarSituationId)).toEqual(["radar:asset:TSLA:event"]);
+    expect(tslaItems[0].supportingSignals.map((s) => s.radarSituationId)).toEqual([
+      "radar:asset:TSLA:event",
+    ]);
   });
 
   it("Featured also gets its own fusion pass over the full active set, not just the current page", async () => {
@@ -949,7 +1223,10 @@ describe("getOpportunitiesFeedForUser — Radar Fusion (Wavjor Radar Expansion)"
       situationType: "ASSET_MOVE",
       freshness: "FRESH",
       isSimulated: false,
-      decisionGuidance: buildDecisionGuidanceAssessment({ setupQualityScore: 96, actionConfidenceScore: 90 }),
+      decisionGuidance: buildDecisionGuidanceAssessment({
+        setupQualityScore: 96,
+        actionConfidenceScore: 90,
+      }),
     });
     const relatedEvent = record({
       radarSituationId: "radar:asset:ONDS:event",
@@ -965,6 +1242,8 @@ describe("getOpportunitiesFeedForUser — Radar Fusion (Wavjor Radar Expansion)"
     expect(result.featured?.situation.radarSituationId).toBe("radar:asset:ONDS:move");
     expect(result.featured?.fusedSignalCount).toBe(2);
     // The event is fully absorbed into Featured -- it must not ALSO appear as its own item.
-    expect(result.items.some((item) => item.situation.radarSituationId === "radar:asset:ONDS:event")).toBe(false);
+    expect(
+      result.items.some((item) => item.situation.radarSituationId === "radar:asset:ONDS:event"),
+    ).toBe(false);
   });
 });

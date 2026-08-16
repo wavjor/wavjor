@@ -37,6 +37,8 @@ export function OpportunityRow({
     <button
       type="button"
       onClick={onOpenDetail}
+      data-testid="opportunity-row"
+      data-symbol={presentation.symbol ?? "market"}
       className="group border-border/60 bg-card hover:border-primary/30 hover:bg-card/80 flex w-full items-center gap-3 rounded-xl border px-4 py-3 text-left transition-all duration-200"
     >
       <div className="flex min-w-0 flex-1 items-center gap-3">
@@ -64,9 +66,14 @@ export function OpportunityRow({
       </div>
 
       <div className="hidden shrink-0 flex-col items-end gap-0.5 sm:flex">
-        {action && <ConfidenceLabel percent={action.confidencePercent} label={action.confidenceLabel} />}
+        {action && (
+          <ConfidenceLabel percent={action.confidencePercent} label={action.confidenceLabel} />
+        )}
         {presentation.actionFreshness && presentation.lastEvaluatedAt && (
-          <FreshnessPill state={presentation.actionFreshness.state} observedAt={presentation.lastEvaluatedAt} />
+          <FreshnessPill
+            state={presentation.actionFreshness.state}
+            observedAt={presentation.lastEvaluatedAt}
+          />
         )}
       </div>
 
@@ -77,7 +84,9 @@ export function OpportunityRow({
       )}
 
       <ChevronRight
-        className={cn("text-muted-foreground/50 group-hover:text-muted-foreground size-4 shrink-0 transition-colors")}
+        className={cn(
+          "text-muted-foreground/50 group-hover:text-muted-foreground size-4 shrink-0 transition-colors",
+        )}
         aria-hidden="true"
       />
     </button>

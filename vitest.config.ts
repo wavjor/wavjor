@@ -22,6 +22,12 @@ export default defineConfig({
   test: {
     environment: "node",
     setupFiles: ["./vitest.setup.ts"],
+    // Authenticated Production UI Verification System — `e2e/**/*.spec.ts`
+    // are real Playwright specs (`playwright.config.ts` runs them), not
+    // Vitest tests; Vitest's own default include glob would otherwise try
+    // to import and run them too, which fails immediately (Playwright's
+    // `test.describe()` requires its own test runner context).
+    exclude: ["**/node_modules/**", "**/dist/**", "e2e/**"],
   },
   resolve: {
     alias: {

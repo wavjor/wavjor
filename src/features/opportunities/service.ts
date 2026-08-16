@@ -78,7 +78,10 @@ function hasActiveScopeOrFilter(query: OpportunitiesQuery): boolean {
 function isActiveQualifyingSituation(record: RadarSituationRecord): boolean {
   if (record.lifecycle === "RESOLVED" || record.lifecycle === "INVALIDATED") return false;
   if (record.isSimulated || !isEvidentiaryProvenance(record.provenance)) return false;
-  if (record.thesis && (record.thesis.state === "INVALIDATED" || record.thesis.state === "RESOLVED")) {
+  if (
+    record.thesis &&
+    (record.thesis.state === "INVALIDATED" || record.thesis.state === "RESOLVED")
+  ) {
     return false;
   }
   return true;
@@ -130,7 +133,9 @@ function isActiveQualifyingSituation(record: RadarSituationRecord): boolean {
  */
 function buildScanStatus(allRecords: RadarSituationRecord[], now: string): OpportunitiesScanStatus {
   const scannedSymbols = new Set(
-    allRecords.map((record) => record.primarySymbol).filter((symbol): symbol is string => symbol !== null),
+    allRecords
+      .map((record) => record.primarySymbol)
+      .filter((symbol): symbol is string => symbol !== null),
   );
   const activeRecords = allRecords.filter(isActiveQualifyingSituation);
   const activeCount = activeRecords.length;
@@ -140,12 +145,15 @@ function buildScanStatus(allRecords: RadarSituationRecord[], now: string): Oppor
   }, null);
 
   const ageHours =
-    lastScannedAt === null ? null : (new Date(now).getTime() - new Date(lastScannedAt).getTime()) / (60 * 60 * 1000);
+    lastScannedAt === null
+      ? null
+      : (new Date(now).getTime() - new Date(lastScannedAt).getTime()) / (60 * 60 * 1000);
   const exceedsQuoteAgeBar = ageHours !== null && ageHours > CHEAP_WATCH_MAX_QUOTE_AGE_HOURS;
   const exceedsEvidenceStaleBar = ageHours !== null && ageHours > EVIDENCE_STALE_AFTER_HOURS;
 
   const usEquityMarketOpen = isUsMarketSessionOpen(new Date(now));
-  const isExpectedMarketClosed = exceedsQuoteAgeBar && !exceedsEvidenceStaleBar && !usEquityMarketOpen;
+  const isExpectedMarketClosed =
+    exceedsQuoteAgeBar && !exceedsEvidenceStaleBar && !usEquityMarketOpen;
 
   const isStale = exceedsQuoteAgeBar && !isExpectedMarketClosed;
   return { scannedCount: scannedSymbols.size, activeCount, lastScannedAt, isStale };
@@ -192,7 +200,11 @@ function humanActionContextFor(
   const symbol = record.primarySymbol;
   const base = symbol ? context.positionsBySymbol.get(symbol) : undefined;
   const position = base
-    ? { ...base, portfolioWeightPercent: record.personalRelevance?.portfolioWeightPercent ?? base.portfolioWeightPercent }
+    ? {
+        ...base,
+        portfolioWeightPercent:
+          record.personalRelevance?.portfolioWeightPercent ?? base.portfolioWeightPercent,
+      }
     : null;
   return {
     now: new Date().toISOString(),
@@ -218,7 +230,12 @@ function buildOpportunityItem(
   humanActionContext: HumanActionWiringContext | undefined,
   snapshotsBySymbol: Map<string, DecisionSnapshot> | undefined,
   regime: MarketRegimeClassification | null,
-  ranked?: { globalRank: number | null; globalScore: number | null; personalRank: number | null; personalScore: number | null },
+  ranked?: {
+    globalRank: number | null;
+    globalScore: number | null;
+    personalRank: number | null;
+    personalScore: number | null;
+  },
 ): OpportunityItem {
   return {
     situation: record,
@@ -226,7 +243,12 @@ function buildOpportunityItem(
     globalScore: ranked?.globalScore ?? record.decisionGuidance?.setupQuality.score ?? null,
     personalRank: ranked?.personalRank ?? null,
     personalScore: ranked?.personalScore ?? record.decisionGuidance?.actionConfidence.score ?? null,
-    presentation: buildRadarIntelligencePresentation(record, humanActionContextFor(record, humanActionContext, snapshotsBySymbol), undefined, regime),
+    presentation: buildRadarIntelligencePresentation(
+      record,
+      humanActionContextFor(record, humanActionContext, snapshotsBySymbol),
+      undefined,
+      regime,
+    ),
     tier: classifyPresentationTier(record),
     fusedSignalCount: 1,
     supportingSignals: [],
@@ -258,7 +280,9 @@ export async function getOpportunitiesFeedForUser(
     // Wavjor Radar Expansion — one shared, cached regime read per request
     // (never per-item); a fetch failure degrades to `null` (REGIME_UNKNOWN
     // downstream), never blocking the rest of the feed.
-    const regime: MarketRegimeClassification | null = await getLiveMarketRegimeContext(now).catch(() => null);
+    const regime: MarketRegimeClassification | null = await getLiveMarketRegimeContext(now).catch(
+      () => null,
+    );
 
     // Featured is always selected over the FULL active set, independent of
     // the caller's scope/filter — see `selectFeatured`'s own doc comment.
@@ -277,7 +301,9 @@ export async function getOpportunitiesFeedForUser(
                 record.primarySymbol !== null &&
                 record.primarySymbol === featuredRecord.primarySymbol,
             )
-            .map((record) => buildOpportunityItem(record, humanActionContext, snapshotsBySymbol, regime)),
+            .map((record) =>
+              buildOpportunityItem(record, humanActionContext, snapshotsBySymbol, regime),
+            ),
         ])[0]
       : null;
 
@@ -323,7 +349,12 @@ export async function getOpportunitiesFeedForUser(
     const items: OpportunityItem[] = applyRadarFusion(
       page.items.map((entry) => ({
         ...entry,
-        presentation: buildRadarIntelligencePresentation(entry.situation, humanActionContextFor(entry.situation, humanActionContext, snapshotsBySymbol), undefined, regime),
+        presentation: buildRadarIntelligencePresentation(
+          entry.situation,
+          humanActionContextFor(entry.situation, humanActionContext, snapshotsBySymbol),
+          undefined,
+          regime,
+        ),
         tier: classifyPresentationTier(entry.situation),
         fusedSignalCount: 1,
         supportingSignals: [] as OpportunityItem["supportingSignals"],

@@ -45,3 +45,10 @@ next-env.d.ts
 .claude/
 .vscode/
 .idea/
+
+# playwright (Authenticated Production UI Verification System)
+# — /e2e/.auth/ holds a REAL authenticated session (storageState); never committed.
+/test-results/
+/playwright-report/
+/blob-report/
+/e2e/.auth/

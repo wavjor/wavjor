@@ -13,7 +13,10 @@ import {
   resolveOpportunitiesStatusBanner,
   type OpportunitiesStatusBanner,
 } from "@/features/opportunities/status-presentation";
-import { getServerMarketStatusForUser, getServerWavjorActivityStatus } from "@/features/always-on-status/service";
+import {
+  getServerMarketStatusForUser,
+  getServerWavjorActivityStatus,
+} from "@/features/always-on-status/service";
 import { formatRelativeTime } from "@/lib/utils";
 
 export const metadata: Metadata = { title: "Opportunities" };
@@ -84,22 +87,37 @@ export default async function OpportunitiesPage({
               {result.scanStatus.scannedCount} scanned · {result.totalMatching} opportunit
               {result.totalMatching === 1 ? "y" : "ies"} available
               {result.scanStatus.lastScannedAt && (
-                <> · Opportunity data updated {formatRelativeTime(result.scanStatus.lastScannedAt)}</>
+                <>
+                  {" "}
+                  · Opportunity data updated {formatRelativeTime(result.scanStatus.lastScannedAt)}
+                </>
               )}
             </p>
             {statusBanner && statusBanner.kind !== "MARKET_CLOSED" && (
-              <Badge variant="loss" className="text-[10px]">
+              <Badge
+                variant="loss"
+                className="text-[10px]"
+                data-testid="opportunities-status-banner"
+                data-banner-kind={statusBanner.kind}
+              >
                 {statusBanner.label}
               </Badge>
             )}
             {statusBanner?.kind === "MARKET_CLOSED" && (
-              <Badge variant="outline" className="text-[10px]">
+              <Badge
+                variant="outline"
+                className="text-[10px]"
+                data-testid="opportunities-status-banner"
+                data-banner-kind={statusBanner.kind}
+              >
                 {statusBanner.label}
               </Badge>
             )}
           </div>
           {statusBanner?.kind === "MARKET_CLOSED" && (
-            <p className="text-muted-foreground max-w-2xl text-xs leading-relaxed">{statusBanner.note}</p>
+            <p className="text-muted-foreground max-w-2xl text-xs leading-relaxed">
+              {statusBanner.note}
+            </p>
           )}
         </div>
       )}
