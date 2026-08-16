@@ -3,8 +3,9 @@
 import { cookies } from "next/headers";
 import { revalidatePath } from "next/cache";
 import { resolveSession } from "@/lib/session";
-import { LOCALE_COOKIE_NAME } from "@/i18n/locales";
+import { LOCALE_COOKIE_NAME, LOCALE_COOKIE_OPTIONS } from "@/i18n/locales";
 import { buildUserDataExport } from "@/features/settings/export";
+import { validateAvatarUpload, withCacheBust, AVATAR_MIME_EXTENSION } from "@/features/settings/avatar";
 import {
   changePasswordSchema,
   updateLocalePreferenceSchema,
@@ -30,6 +31,94 @@ export async function updateProfile(
     .from("profiles")
     .update({ full_name: parsed.data.fullName })
     .eq("id", user.id);
+  if (error) {
+    return { error: error.message };
+  }
+
+  revalidatePath("/settings/profile");
+  revalidatePath("/dashboard");
+  return { success: true };
+}
+
+/**
+ * Profile Avatar Upload V1 — Settings/Alerts/Radar/Reliability Master Pass,
+ * Part 2. Real personal avatar, not company branding (audited: the only
+ * consumers of `profiles.avatar_url` are per-user account surfaces —
+ * Settings/Profile and the header account menu — never a shared/tenant
+ * concept). Validates real bytes (`validateAvatarUpload` sniffs the actual
+ * magic-byte signature, never trusts the `File`'s declared MIME or
+ * filename extension alone), writes to a per-user storage path
+ * (`avatars/{userId}/avatar.<ext>`, enforced independently by this user's
+ * own RLS-scoped `supabase` client — a cross-user path is rejected by
+ * Postgres itself, not just application logic), and overwrites in place
+ * (`upsert: true`) so re-uploading never accumulates orphaned files.
+ */
+export async function uploadAvatar(
+  formData: FormData,
+): Promise<{ error: string } | { success: true; avatarUrl: string }> {
+  const { user, isPreview, supabase } = await resolveSession();
+  if (!user) {
+    return isPreview
+      ? { error: "Avatar upload isn't available in preview mode." }
+      : { error: "Not authenticated." };
+  }
+
+  const file = formData.get("file");
+  if (!(file instanceof File)) {
+    return { error: "No file provided." };
+  }
+
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  const validation = validateAvatarUpload({ size: file.size, bytes });
+  if (!validation.ok) {
+    return { error: validation.error };
+  }
+
+  const path = `${user.id}/avatar.${validation.extension}`;
+  const { error: uploadError } = await supabase.storage.from("avatars").upload(path, bytes, {
+    contentType: validation.mimeType,
+    upsert: true,
+  });
+  if (uploadError) {
+    return { error: uploadError.message };
+  }
+
+  // Re-uploading in a different format (e.g. replacing a .png with a .jpg)
+  // leaves the old-extension object behind at a different path — clean up
+  // every OTHER supported extension for this user so exactly one avatar
+  // object ever exists per user, never an orphan `storage.objects` row.
+  const staleExtensions = Object.values(AVATAR_MIME_EXTENSION).filter((ext) => ext !== validation.extension);
+  if (staleExtensions.length > 0) {
+    await supabase.storage.from("avatars").remove(staleExtensions.map((ext) => `${user.id}/avatar.${ext}`));
+  }
+
+  const { data: publicUrlData } = supabase.storage.from("avatars").getPublicUrl(path);
+  const avatarUrl = withCacheBust(publicUrlData.publicUrl);
+
+  const { error: dbError } = await supabase.from("profiles").update({ avatar_url: avatarUrl }).eq("id", user.id);
+  if (dbError) {
+    return { error: dbError.message };
+  }
+
+  revalidatePath("/settings/profile");
+  revalidatePath("/dashboard");
+  return { success: true, avatarUrl };
+}
+
+export async function removeAvatar(): Promise<{ error: string } | { success: true }> {
+  const { user, isPreview, supabase } = await resolveSession();
+  if (!user) {
+    return isPreview ? { success: true } : { error: "Not authenticated." };
+  }
+
+  // Best-effort storage cleanup across every supported extension — the DB
+  // write (the source of truth for "does this user have an avatar") always
+  // proceeds regardless of whether a stray storage object existed to remove.
+  await supabase.storage
+    .from("avatars")
+    .remove(Object.values(AVATAR_MIME_EXTENSION).map((ext) => `${user.id}/avatar.${ext}`));
+
+  const { error } = await supabase.from("profiles").update({ avatar_url: null }).eq("id", user.id);
   if (error) {
     return { error: error.message };
   }
@@ -149,11 +238,7 @@ export async function updateLocalePreference(
   }
 
   const cookieStore = await cookies();
-  cookieStore.set(LOCALE_COOKIE_NAME, parsed.data.locale, {
-    maxAge: 60 * 60 * 24 * 365,
-    sameSite: "lax",
-    path: "/",
-  });
+  cookieStore.set(LOCALE_COOKIE_NAME, parsed.data.locale, LOCALE_COOKIE_OPTIONS);
 
   revalidatePath("/", "layout");
   return { success: true };

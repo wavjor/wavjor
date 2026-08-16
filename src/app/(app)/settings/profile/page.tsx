@@ -37,7 +37,7 @@ export default async function ProfileSettingsPage() {
   if (!user) return null;
 
   const [{ data: profile }, deletionState, legalStatuses] = await Promise.all([
-    supabase.from("profiles").select("full_name").eq("id", user.id).single(),
+    supabase.from("profiles").select("full_name, avatar_url").eq("id", user.id).single(),
     getAccountDeletionState(supabase, user.id),
     getUserLegalAcceptanceStatus(supabase, user.id),
   ]);
@@ -47,6 +47,7 @@ export default async function ProfileSettingsPage() {
       defaultFullName={profile?.full_name ?? ""}
       email={user.email ?? ""}
       defaultLocale={locale}
+      defaultAvatarUrl={profile?.avatar_url ?? null}
       deletionState={deletionState}
       legalStatuses={legalStatuses}
     />

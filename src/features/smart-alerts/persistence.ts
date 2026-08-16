@@ -2,7 +2,7 @@ import "server-only";
 import { createAdminClient } from "@/lib/supabase/admin";
 import type { SmartAlertRepository } from "@/features/smart-alerts/in-memory-repository";
 import { createSupabaseSmartAlertRepository } from "@/features/smart-alerts/repository";
-import type { SmartAlertPreferences } from "@/features/smart-alerts/preferences";
+import { pickRealAlertPreferences, type SmartAlertPreferences } from "@/features/smart-alerts/preferences";
 
 /**
  * Smart Alerts V2 persistence entry point — service-role only (this always
@@ -39,12 +39,7 @@ export async function loadSmartAlertPreferencesForUser(userId: string): Promise<
       .eq("user_id", userId)
       .maybeSingle();
     if (error || !data?.alert_preferences) return null;
-    const raw = data.alert_preferences as Record<string, unknown>;
-    const preferences: SmartAlertPreferences = {};
-    for (const key of ["CRITICAL_ONLY", "POSITION_CHANGES", "OPPORTUNITY_CHANGES", "THESIS_CHANGES", "ACTIVITY_ONLY_VISIBLE"] as const) {
-      if (typeof raw[key] === "boolean") preferences[key] = raw[key] as boolean;
-    }
-    return preferences;
+    return pickRealAlertPreferences(data.alert_preferences as Record<string, unknown>);
   } catch (error) {
     console.error(
       "[smart-alerts/persistence] loading alert preferences failed — defaulting to no preference (every alert passes through unchanged)",

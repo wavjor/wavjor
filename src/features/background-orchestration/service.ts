@@ -49,6 +49,7 @@ import type {
   OrchestrationJob,
 } from "@/features/background-orchestration/types";
 import { runMarketScanner } from "@/features/market-scanner/service";
+import { getMarketUniverseCandidatesWithCryptoDiscovery } from "@/features/market-scanner/universe";
 import {
   runOutcomeEvaluation as runOutcomeEvaluationEngine,
   type EvaluateSituationInput,
@@ -620,7 +621,15 @@ export function createProductionExecutors(options: {
       // `persisted: false` from a degraded store) is still `ok: true` with
       // truthful counts — it is not a failure to find nothing.
       try {
-        const result = await runMarketScanner({ evaluatedAt: now });
+        const result = await runMarketScanner({
+          evaluatedAt: now,
+          // Radar Crypto Coverage Expansion — adds TIER 2 rotating crypto
+          // discovery on top of the existing universe (TIER 1 crypto +
+          // us-stock/etf/commodity/bist), additive and bounded — see
+          // `getMarketUniverseCandidatesWithCryptoDiscovery`'s own doc
+          // comment for why this isn't folded into the default fetcher.
+          fetchUniverse: () => getMarketUniverseCandidatesWithCryptoDiscovery(now),
+        });
         return {
           ok: true,
           counts: {

@@ -21,14 +21,37 @@ import type { SmartAlert, SmartAlertCategory } from "@/features/smart-alerts/typ
  * `delivery-policy.ts`'s own "never suppress a CRITICAL escalation" rule).
  */
 
-export type SmartAlertPreferenceKey =
-  | "CRITICAL_ONLY"
-  | "POSITION_CHANGES"
-  | "OPPORTUNITY_CHANGES"
-  | "THESIS_CHANGES"
-  | "ACTIVITY_ONLY_VISIBLE";
+export const SMART_ALERT_PREFERENCE_KEYS = [
+  "CRITICAL_ONLY",
+  "POSITION_CHANGES",
+  "OPPORTUNITY_CHANGES",
+  "THESIS_CHANGES",
+  "ACTIVITY_ONLY_VISIBLE",
+] as const;
+
+export type SmartAlertPreferenceKey = (typeof SMART_ALERT_PREFERENCE_KEYS)[number];
 
 export type SmartAlertPreferences = Partial<Record<SmartAlertPreferenceKey, boolean>>;
+
+/**
+ * The ONE place raw `user_settings.alert_preferences` JSON (a generic
+ * `Record<string, boolean>` column that may still carry legacy/unrelated
+ * keys — see this module's own doc comment on the `price`/`ai-signal`/
+ * `risk`/`news` keys a previous Settings UI wrote) gets narrowed down to
+ * only the keys this domain actually understands. Both the Settings page
+ * (building UI defaults) and `persistence.ts` (loading preferences for the
+ * real delivery pipeline) call this — a single shared allowlist so they
+ * can never again silently drift onto two different key sets the way the
+ * original bug happened.
+ */
+export function pickRealAlertPreferences(raw: Record<string, unknown> | null | undefined): SmartAlertPreferences {
+  const result: SmartAlertPreferences = {};
+  if (!raw) return result;
+  for (const key of SMART_ALERT_PREFERENCE_KEYS) {
+    if (typeof raw[key] === "boolean") result[key] = raw[key] as boolean;
+  }
+  return result;
+}
 
 const POSITION_CHANGE_CATEGORIES: ReadonlySet<SmartAlertCategory> = new Set([
   "POSITION_RISK",

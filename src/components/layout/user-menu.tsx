@@ -3,7 +3,7 @@
 import { useTransition } from "react";
 import Link from "next/link";
 import { LogOut, Settings, User } from "lucide-react";
-import { Avatar, AvatarFallback } from "@/components/ui/avatar";
+import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -18,7 +18,7 @@ function initialsFromEmail(email: string) {
   return email.slice(0, 2).toUpperCase();
 }
 
-export function UserMenu({ email }: { email: string }) {
+export function UserMenu({ email, avatarUrl = null }: { email: string; avatarUrl?: string | null }) {
   const [isPending, startTransition] = useTransition();
 
   function handleSignOut() {
@@ -34,6 +34,7 @@ export function UserMenu({ email }: { email: string }) {
         className="focus-visible:ring-ring/50 rounded-full outline-none focus-visible:ring-3"
       >
         <Avatar className="size-8">
+          {avatarUrl && <AvatarImage src={avatarUrl} alt="" />}
           <AvatarFallback>{initialsFromEmail(email)}</AvatarFallback>
         </Avatar>
       </DropdownMenuTrigger>

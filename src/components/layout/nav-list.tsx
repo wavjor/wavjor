@@ -2,12 +2,18 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import { useTranslations } from "next-intl";
 import { ShieldCheck } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { navItems, type NavItem } from "@/components/layout/nav-items";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 
-const ADMIN_NAV_ITEM: NavItem = { label: "Admin Panel", href: "/admin", icon: ShieldCheck };
+const ADMIN_NAV_ITEM: NavItem = {
+  label: "Admin Panel",
+  labelKey: "adminPanel",
+  href: "/admin",
+  icon: ShieldCheck,
+};
 
 export function NavList({
   collapsed = false,
@@ -25,6 +31,7 @@ export function NavList({
   excludeHrefs?: string[];
 }) {
   const pathname = usePathname();
+  const t = useTranslations("nav");
   const withAdmin = isAdmin ? [...navItems, ADMIN_NAV_ITEM] : navItems;
   const visibleItems = excludeHrefs
     ? withAdmin.filter((item) => !excludeHrefs.includes(item.href))
@@ -40,13 +47,13 @@ export function NavList({
         )}
         <item.icon className="size-4 shrink-0" aria-hidden="true" />
         {collapsed ? (
-          <span className="sr-only">{item.label}</span>
+          <span className="sr-only">{t(item.labelKey)}</span>
         ) : (
           <span className="flex flex-1 items-center justify-between gap-2">
-            {item.label}
+            {t(item.labelKey)}
             {item.comingSoon && (
               <span className="border-sidebar-border text-sidebar-foreground/40 rounded-full border px-1.5 py-0.5 text-[9px] font-medium tracking-wide uppercase">
-                Soon
+                {t("comingSoon")}
               </span>
             )}
           </span>
@@ -94,8 +101,8 @@ export function NavList({
       <Tooltip key={item.href}>
         <TooltipTrigger render={element} />
         <TooltipContent side="right">
-          {item.label}
-          {item.comingSoon ? " · Coming soon" : ""}
+          {t(item.labelKey)}
+          {item.comingSoon ? ` · ${t("comingSoon")}` : ""}
         </TooltipContent>
       </Tooltip>
     );

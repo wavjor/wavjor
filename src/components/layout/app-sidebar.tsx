@@ -1,5 +1,6 @@
 "use client";
 
+import { useTranslations } from "next-intl";
 import { PanelLeftClose, PanelLeftOpen } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
@@ -8,6 +9,7 @@ import { WavjorLogo } from "@/components/brand";
 import { useUIStore } from "@/stores/ui-store";
 
 export function AppSidebar({ isAdmin = false }: { isAdmin?: boolean }) {
+  const t = useTranslations("nav");
   const isCollapsed = useUIStore((state) => state.isSidebarCollapsed);
   const toggleCollapsed = useUIStore((state) => state.toggleSidebarCollapsed);
 
@@ -33,7 +35,7 @@ export function AppSidebar({ isAdmin = false }: { isAdmin?: boolean }) {
             variant="ghost"
             size={isCollapsed ? "icon" : "sm"}
             onClick={toggleCollapsed}
-            aria-label={isCollapsed ? "Expand sidebar" : "Collapse sidebar"}
+            aria-label={isCollapsed ? t("expandSidebar") : t("collapseSidebar")}
             className={cn(
               "text-sidebar-foreground/60 hover:bg-sidebar-accent hover:text-sidebar-accent-foreground",
               !isCollapsed && "w-full justify-start gap-2.5",
@@ -44,7 +46,7 @@ export function AppSidebar({ isAdmin = false }: { isAdmin?: boolean }) {
             ) : (
               <>
                 <PanelLeftClose className="size-4" aria-hidden="true" />
-                Collapse
+                {t("collapse")}
               </>
             )}
           </Button>

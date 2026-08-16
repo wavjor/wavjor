@@ -1,5 +1,6 @@
 import "server-only";
 import { getPopularAssets } from "@/lib/market-data";
+import { getCryptoTier2RotationCandidates } from "@/features/market-scanner/crypto-discovery";
 import {
   MARKET_UNIVERSE_COVERAGE,
   type MarketUniverseAssetClass,
@@ -72,4 +73,41 @@ export async function getMarketUniverseCandidates(): Promise<MarketUniverseCandi
   }
 
   return Array.from(bySymbol.values()).slice(0, MAX_UNIVERSE_SIZE);
+}
+
+/**
+ * Radar Crypto Coverage Expansion — the Global Scanner's REAL default
+ * universe fetcher (wired into `background-orchestration/service.ts`'s one
+ * `runMarketScanner()` call site). Deliberately a SEPARATE function from
+ * `getMarketUniverseCandidates()` (left completely untouched) rather than
+ * folding TIER 2 crypto into that function's own `MAX_UNIVERSE_SIZE`-capped
+ * union: `us-stock`'s real `most-actives` discovery can itself return
+ * enough candidates to fill most of that shared 100-slot cap, and TIER 2
+ * crypto should never have to compete with equities/ETFs for the same
+ * budget — it gets its OWN bounded allowance
+ * (`CRYPTO_TIER2_WINDOW_SIZE`, additive on top of the existing cap) instead.
+ * A TIER 2 fetch failure degrades to zero extra crypto candidates for this
+ * cycle (never throws, never blocks the base universe) — the base
+ * `getMarketUniverseCandidates()` result (still including TIER 1 crypto)
+ * is always returned regardless.
+ */
+export async function getMarketUniverseCandidatesWithCryptoDiscovery(
+  evaluatedAt: string = new Date().toISOString(),
+): Promise<MarketUniverseCandidate[]> {
+  const [base, cryptoTier2] = await Promise.all([
+    getMarketUniverseCandidates(),
+    getCryptoTier2RotationCandidates(evaluatedAt).catch((error) => {
+      console.error(
+        "[market-scanner/universe] crypto TIER 2 rotation failed — continuing with the base universe only",
+        error,
+      );
+      return [];
+    }),
+  ]);
+
+  const bySymbol = new Map(base.map((candidate) => [candidate.symbol, candidate]));
+  for (const candidate of cryptoTier2) {
+    if (!bySymbol.has(candidate.symbol)) bySymbol.set(candidate.symbol, candidate);
+  }
+  return Array.from(bySymbol.values());
 }

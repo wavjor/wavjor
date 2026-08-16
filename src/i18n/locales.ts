@@ -12,6 +12,9 @@ export const DEFAULT_LOCALE: Locale = "en";
 
 export const LOCALE_COOKIE_NAME = "wavjor-locale";
 
+/** Shared by every write site (`updateLocalePreference()`, the middleware's DB->cookie sync) so the cookie's lifetime/scoping can never drift between them. */
+export const LOCALE_COOKIE_OPTIONS = { maxAge: 60 * 60 * 24 * 365, sameSite: "lax" as const, path: "/" };
+
 export function isSupportedLocale(value: string | null | undefined): value is Locale {
   return typeof value === "string" && (SUPPORTED_LOCALES as readonly string[]).includes(value);
 }

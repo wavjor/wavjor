@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import { useTranslations } from "next-intl";
 import { MoreHorizontal } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { navItems, MOBILE_PRIMARY_HREFS } from "@/components/layout/nav-items";
@@ -18,6 +19,7 @@ import { useUIStore } from "@/stores/ui-store";
  */
 export function BottomNav() {
   const pathname = usePathname();
+  const t = useTranslations("nav");
   const setMobileNavOpen = useUIStore((state) => state.setMobileNavOpen);
   const primaryItems = navItems.filter((item) => MOBILE_PRIMARY_HREFS.includes(item.href));
 
@@ -40,7 +42,7 @@ export function BottomNav() {
             )}
           >
             <item.icon className="size-5 shrink-0" aria-hidden="true" />
-            {item.label}
+            {t(item.labelKey)}
           </Link>
         );
       })}
@@ -50,7 +52,7 @@ export function BottomNav() {
         className="text-muted-foreground flex min-w-[3.5rem] flex-col items-center gap-1 rounded-lg px-2 py-1.5 text-[11px] font-medium"
       >
         <MoreHorizontal className="size-5 shrink-0" aria-hidden="true" />
-        More
+        {t("more")}
       </button>
     </nav>
   );

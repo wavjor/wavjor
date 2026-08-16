@@ -2,20 +2,29 @@ import type { Metadata } from "next";
 import { resolveSession } from "@/lib/session";
 import { SecurityForm } from "@/components/settings/security-form";
 import { SecurityPreferences } from "@/components/settings/security-preferences";
+import { pickRealAlertPreferences } from "@/features/smart-alerts/preferences";
 
 export const metadata: Metadata = { title: "Security & Notifications" };
 
-const DEFAULT_ALERT_PREFERENCES: Record<string, boolean> = {
-  price: true,
-  "ai-signal": true,
-  risk: true,
-  news: false,
-};
+/**
+ * `alert_preferences` is one generic JSON column shared by two independent
+ * real consumers: Smart Alerts V3's typed keys (`pickRealAlertPreferences()`
+ * — the canonical allowlist that domain module owns) and the legacy-but-
+ * real `"ai-signal"` string key `background-intelligence/notification-store.ts`
+ * still reads directly. Combining them here (rather than folding
+ * `"ai-signal"` into the Smart Alerts domain type) keeps each consumer's
+ * own key set owned by the module that actually reads it.
+ */
+function pickDisplayedAlertPreferences(raw: Record<string, boolean> | null | undefined) {
+  const smartAlertsV3 = pickRealAlertPreferences(raw);
+  const aiSignal = typeof raw?.["ai-signal"] === "boolean" ? raw["ai-signal"] : undefined;
+  return { ...smartAlertsV3, "ai-signal": aiSignal };
+}
 
 export default async function SecuritySettingsPage() {
   let defaultTwoFactor = false;
   let defaultEmailNotifications = true;
-  let defaultAlertPreferences = DEFAULT_ALERT_PREFERENCES;
+  let defaultAlertPreferences = pickDisplayedAlertPreferences(null);
 
   const { user, isPreview, supabase } = await resolveSession();
 
@@ -29,7 +38,7 @@ export default async function SecuritySettingsPage() {
     if (settings) {
       defaultTwoFactor = settings.two_factor_enabled;
       defaultEmailNotifications = settings.email_alerts_ai;
-      defaultAlertPreferences = { ...DEFAULT_ALERT_PREFERENCES, ...settings.alert_preferences };
+      defaultAlertPreferences = pickDisplayedAlertPreferences(settings.alert_preferences);
     }
   }
 

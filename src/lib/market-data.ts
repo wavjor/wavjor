@@ -515,6 +515,14 @@ type CuratedSymbol = {
  * falling back to `POPULAR_SIMULATED_BASELINE` where it doesn't.
  */
 const CURATED_POPULAR: Partial<Record<AssetCategory, CuratedSymbol[]>> = {
+  // Radar Crypto Coverage Expansion — grown from 7 to 12, every addition
+  // live-verified against the real key before being added here (`MATIC`/
+  // `DOT`/`AVAX`/`LINK`/`LTC` — confirmed real, non-402 quotes on this FMP
+  // plan, same discipline as the original 7's own "crypto majors all
+  // succeeded" verification). This is Radar's TIER 1 ("always monitored") —
+  // see `crypto-discovery.ts` for TIER 2 (a larger, rotating, still
+  // real-verified universe) and `shared-watch-universe.ts` for TIER 3
+  // (every user's own tracked crypto, unconditionally included).
   crypto: [
     { symbol: "BTC", name: "Bitcoin", currency: "USD", category: "crypto" },
     { symbol: "ETH", name: "Ethereum", currency: "USD", category: "crypto" },
@@ -523,6 +531,11 @@ const CURATED_POPULAR: Partial<Record<AssetCategory, CuratedSymbol[]>> = {
     { symbol: "BNB", name: "BNB", currency: "USD", category: "crypto" },
     { symbol: "ADA", name: "Cardano", currency: "USD", category: "crypto" },
     { symbol: "DOGE", name: "Dogecoin", currency: "USD", category: "crypto" },
+    { symbol: "MATIC", name: "Polygon", currency: "USD", category: "crypto" },
+    { symbol: "DOT", name: "Polkadot", currency: "USD", category: "crypto" },
+    { symbol: "AVAX", name: "Avalanche", currency: "USD", category: "crypto" },
+    { symbol: "LINK", name: "Chainlink", currency: "USD", category: "crypto" },
+    { symbol: "LTC", name: "Litecoin", currency: "USD", category: "crypto" },
   ],
   bist: [
     { symbol: "THYAO", name: "Türk Hava Yolları A.O.", currency: "TRY", category: "bist" },
@@ -728,6 +741,48 @@ async function getCuratedCategoryAssets(category: AssetCategory): Promise<LiveAs
     }),
   );
 
+  return results.filter((result): result is LiveAssetSummary => result !== null);
+}
+
+/**
+ * Radar Crypto Coverage Expansion — TIER 2 (rotating discovery). A larger,
+ * still hand-verified (never a blind scan of FMP's full ~4,785-symbol
+ * `/stable/cryptocurrency-list` directory — spot-checked live and most of
+ * that list is single-digit-dollar-market-cap noise, e.g. a real response
+ * with `volume: 2` seen during audit) pool of well-known crypto assets
+ * beyond TIER 1's always-monitored 12. `crypto-discovery.ts` rotates a
+ * bounded subset of `CRYPTO_TIER2_SYMBOLS` through this per scan cycle —
+ * this function is the plain "fetch a real quote for exactly these
+ * symbols" primitive, the same one-request-per-symbol pattern
+ * `getCuratedCategoryAssets` already uses (FMP's stable API has no working
+ * batch-quote endpoint on this plan — confirmed, see `fetchFmpQuotes`'s own
+ * comment). Fail-closed: unlike `getCuratedCategoryAssets`, this never
+ * falls back to a simulated baseline (none of these symbols have one) — a
+ * failed/missing quote just drops that symbol from this cycle's results,
+ * never fabricates one.
+ */
+export async function getCryptoQuotesForSymbols(
+  symbols: { symbol: string; name: string }[],
+): Promise<LiveAssetSummary[]> {
+  const results = await Promise.all(
+    symbols.map(async (item): Promise<LiveAssetSummary | null> => {
+      const fmpSymbol = toFmpSymbol(item.symbol, "crypto");
+      const full = await fetchFullQuote(fmpSymbol);
+      if (!full) return null;
+      return {
+        symbol: item.symbol,
+        name: full.name && full.name !== fmpSymbol ? full.name : item.name,
+        price: full.price,
+        changePercent: full.changePercent,
+        marketCap: full.marketCap,
+        volume: full.volume,
+        currency: "USD",
+        category: "crypto",
+        sentiment: deriveSentiment(full.changePercent),
+        aiSentimentScore: deriveAiScore(full.changePercent, full.volume),
+      };
+    }),
+  );
   return results.filter((result): result is LiveAssetSummary => result !== null);
 }
 

@@ -360,7 +360,14 @@ describe("createProductionExecutors — runGlobalMarketScan", () => {
       // No user-shaped keys (userId, holdings, watchlist, ...) anywhere in the reported counts.
       expect(Object.keys(result.counts).some((key) => /user/i.test(key))).toBe(false);
     }
-    expect(mockRunMarketScanner).toHaveBeenCalledWith({ evaluatedAt: ORCH_FIXTURE_NOW });
+    // Radar Crypto Coverage Expansion — `fetchUniverse` is now also passed
+    // (a fresh closure over `evaluatedAt` each call, so not a stable
+    // reference to assert equality against) to layer TIER 2 rotating
+    // crypto discovery on top of the default universe fetcher.
+    expect(mockRunMarketScanner).toHaveBeenCalledWith({
+      evaluatedAt: ORCH_FIXTURE_NOW,
+      fetchUniverse: expect.any(Function),
+    });
   });
 
   it("fails closed (RETRYABLE) on a genuine provider throw — never fabricates an empty-but-successful scan", async () => {

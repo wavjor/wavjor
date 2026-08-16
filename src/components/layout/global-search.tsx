@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
+import { useTranslations } from "next-intl";
 import { Search } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
@@ -29,6 +30,8 @@ export function GlobalSearch() {
   const open = useUIStore((state) => state.isSearchOpen);
   const setOpen = useUIStore((state) => state.setSearchOpen);
   const router = useRouter();
+  const t = useTranslations("search");
+  const tNav = useTranslations("nav");
   const [query, setQuery] = useState("");
   const { results: assetResults, isLoading } = useAssetSearch(query);
 
@@ -57,19 +60,19 @@ export function GlobalSearch() {
       instrument.symbol.toLowerCase().includes(q) ||
       instrument.name.toLowerCase().includes(q),
   );
-  const navMatches = navItems.filter((item) => !q || item.label.toLowerCase().includes(q));
+  const navMatches = navItems.filter((item) => !q || tNav(item.labelKey).toLowerCase().includes(q));
 
   return (
     <>
       <Button
         variant="outline"
-        aria-label="Search"
+        aria-label={t("search")}
         onClick={() => setOpen(true)}
         className="text-muted-foreground w-9 justify-center gap-2 px-0 font-normal sm:w-56 sm:justify-between sm:px-2.5"
       >
         <span className="flex items-center gap-2">
           <Search className="size-4 shrink-0" aria-hidden="true" />
-          <span className="hidden sm:inline">Search...</span>
+          <span className="hidden sm:inline">{t("searchPlaceholderButton")}</span>
         </span>
         <kbd className="bg-muted text-muted-foreground hidden rounded border px-1.5 py-0.5 text-[10px] font-medium sm:inline-block">
           ⌘K
@@ -82,19 +85,19 @@ export function GlobalSearch() {
           setOpen(next);
           if (!next) setQuery("");
         }}
-        title="Search Wavjor"
-        description="Find markets, watchlists, and settings."
+        title={t("dialogTitle")}
+        description={t("dialogDescription")}
         shouldFilter={false}
       >
         <CommandInput
-          placeholder="Search assets, or jump to a page..."
+          placeholder={t("inputPlaceholder")}
           value={query}
           onValueChange={setQuery}
         />
         <CommandList>
-          <CommandEmpty>{isLoading ? "Searching..." : "No results found."}</CommandEmpty>
+          <CommandEmpty>{isLoading ? t("searching") : t("noResults")}</CommandEmpty>
           {query.trim() && (
-            <CommandGroup heading="Assets">
+            <CommandGroup heading={t("assets")}>
               {assetResults.map((asset) => (
                 <CommandItem
                   key={asset.symbol}
@@ -108,7 +111,7 @@ export function GlobalSearch() {
             </CommandGroup>
           )}
           {watchlistMatches.length > 0 && (
-            <CommandGroup heading="Watchlist">
+            <CommandGroup heading={t("watchlist")}>
               {watchlistMatches.map((instrument) => (
                 <CommandItem
                   key={instrument.symbol}
@@ -122,17 +125,17 @@ export function GlobalSearch() {
             </CommandGroup>
           )}
           <CommandSeparator />
-          <CommandGroup heading="Navigate">
+          <CommandGroup heading={t("navigate")}>
             {navMatches.map((item) => (
               <CommandItem
                 key={item.href}
-                value={item.label}
+                value={tNav(item.labelKey)}
                 disabled={item.comingSoon}
                 onSelect={() => navigateTo(item.href)}
               >
                 <item.icon aria-hidden="true" />
-                {item.label}
-                {item.comingSoon && <CommandShortcut>Soon</CommandShortcut>}
+                {tNav(item.labelKey)}
+                {item.comingSoon && <CommandShortcut>{tNav("comingSoon")}</CommandShortcut>}
               </CommandItem>
             ))}
           </CommandGroup>

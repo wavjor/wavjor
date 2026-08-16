@@ -19,6 +19,7 @@ const DEV_PREVIEW_WATCHLIST = ["NVDA", "BTC", "AAPL"];
 export default async function AppLayout({ children }: { children: React.ReactNode }) {
   const {
     email,
+    avatarUrl,
     holdings,
     cashBalance,
     portfolios,
@@ -53,7 +54,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
       />
       <AppSidebar isAdmin={isAdmin} />
       <div className="flex min-w-0 flex-1 flex-col">
-        <AppTopbar email={email} isPreview={isPreview} isAdmin={isAdmin} />
+        <AppTopbar email={email} avatarUrl={avatarUrl} isPreview={isPreview} isAdmin={isAdmin} />
         <main
           id="main-content"
           className="flex-1 overflow-y-auto p-4 pb-20 md:p-6 md:pb-6"
@@ -79,6 +80,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
  */
 async function loadShellData(): Promise<{
   email: string;
+  avatarUrl: string | null;
   holdings: PortfolioHolding[];
   cashBalance: number;
   portfolios: PortfolioSummary[];
@@ -94,6 +96,7 @@ async function loadShellData(): Promise<{
   if (isPreview) {
     return {
       email: DEV_PREVIEW_USER.email,
+      avatarUrl: null,
       holdings: mockHoldings,
       cashBalance: 6242.5,
       portfolios: [
@@ -147,7 +150,7 @@ async function loadShellData(): Promise<{
       .limit(50),
     supabase
       .from("profiles")
-      .select("admin_role, onboarding_complete")
+      .select("admin_role, onboarding_complete, avatar_url")
       .eq("id", user.id)
       .maybeSingle(),
   ]);
@@ -230,6 +233,7 @@ async function loadShellData(): Promise<{
 
   return {
     email: user.email ?? "",
+    avatarUrl: profile?.avatar_url ?? null,
     holdings,
     cashBalance,
     portfolios,

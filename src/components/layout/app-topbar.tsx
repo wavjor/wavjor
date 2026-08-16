@@ -12,10 +12,12 @@ import { UserMenu } from "@/components/layout/user-menu";
  */
 export function AppTopbar({
   email,
+  avatarUrl = null,
   isPreview,
   isAdmin = false,
 }: {
   email: string;
+  avatarUrl?: string | null;
   isPreview: boolean;
   isAdmin?: boolean;
 }) {
@@ -33,7 +35,7 @@ export function AppTopbar({
         <GlobalSearch />
         <ThemeToggle />
         <NotificationsMenu />
-        <UserMenu email={email} />
+        <UserMenu email={email} avatarUrl={avatarUrl} />
       </div>
     </header>
   );
