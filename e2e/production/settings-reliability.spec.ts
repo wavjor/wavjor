@@ -114,7 +114,12 @@ test.describe("Settings reliability (production, authenticated)", () => {
     await page.goto("/settings/profile");
     await expect(page).toHaveURL(/\/settings\/profile/);
 
-    const uploadButton = page.getByRole("button", { name: /Upload photo|Replace photo/ });
+    // Scoped to the `button` tag specifically: the hidden file input carries
+    // a matching `aria-label` and Chromium exposes `input[type=file]` with
+    // an implicit ARIA role of "button" too, so an unscoped `getByRole`
+    // matches both elements (strict-mode violation) — this is a test-only
+    // ambiguity, not a product issue.
+    const uploadButton = page.locator("button", { hasText: /Upload photo|Replace photo/ });
     await expect(uploadButton).toBeVisible({ timeout: 15_000 });
     await expect(uploadButton).toBeEnabled();
     await expect(page.getByText("Coming soon", { exact: true })).toHaveCount(0);
@@ -139,7 +144,7 @@ test.describe("Settings reliability (production, authenticated)", () => {
 
     // --- Replace with a different fixture — the stored URL must change
     // (cache-busted), proving this is a real overwrite, not a no-op.
-    await expect(page.getByRole("button", { name: "Replace photo" })).toBeVisible();
+    await expect(page.locator("button", { hasText: "Replace photo" })).toBeVisible();
     await fileInput.setInputFiles(TINY_AVATAR_2);
     await expect(page.getByText("Photo updated.", { exact: true })).toBeVisible({ timeout: 15_000 });
     const avatarImgAfterReplace = page.locator('img[alt=""]').first();
@@ -151,11 +156,11 @@ test.describe("Settings reliability (production, authenticated)", () => {
     await page.getByRole("button", { name: "Remove" }).click();
     await expect(page.getByText("Photo removed.", { exact: true })).toBeVisible({ timeout: 15_000 });
     await expect(page.locator('img[alt=""]').first()).toHaveCount(0);
-    await expect(page.getByRole("button", { name: "Upload photo" })).toBeVisible();
+    await expect(page.locator("button", { hasText: "Upload photo" })).toBeVisible();
 
     // --- Refresh once more: removal must also be a real, persisted DB write.
     await page.reload();
-    await expect(page.getByRole("button", { name: "Upload photo" })).toBeVisible({ timeout: 15_000 });
+    await expect(page.locator("button", { hasText: "Upload photo" })).toBeVisible({ timeout: 15_000 });
     await expect(page.locator('img[alt=""]').first()).toHaveCount(0);
 
     assertNoIssues(issues, "Profile photo upload/replace/remove flow");
