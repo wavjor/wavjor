@@ -17,7 +17,10 @@ import {
   RISK_MISMATCH_LABEL,
   THESIS_STATE_LABEL,
 } from "@/features/background-intelligence/labels";
-import { buildHumanActionDecisionFromRadarSituation } from "@/features/human-action-engine/from-radar-situation";
+import {
+  buildHumanActionDecisionFromRadarSituation,
+  buildThesisContext,
+} from "@/features/human-action-engine/from-radar-situation";
 import { buildHumanActionPresentation } from "@/features/human-action-engine/presentation";
 import type { RadarSituationPersonalContext } from "@/features/human-action-engine/from-radar-situation";
 import type { HumanActionPresentation } from "@/features/human-action-engine/presentation";
@@ -815,14 +818,38 @@ function buildHumanActionAndHealthFields(
   // diverging via `stability.ts`'s hysteresis on a `previous: null` recompute.
   const { latestSnapshot, ...humanActionParams } = context;
   if (latestSnapshot && record.lastObservedAt && isSnapshotFreshForRecord(latestSnapshot, record.lastObservedAt)) {
+    // Part 5 §5/§9 follow-up — the SNAPSHOT path's `humanAction`/`thesisHealth`
+    // stay snapshot-sourced (unchanged, still the canonical resolver's own
+    // rule: a fresh persisted decision is ALWAYS preferred over a recompute).
+    // `health`/`newsEvidence` are a SEPARATE, side-channel zero-I/O
+    // computation purely so the thesis-impact badge has something real to
+    // classify against on this — the common — path too. A failure here
+    // degrades to "no badge", never to a fabricated relation and never to
+    // touching the snapshot-sourced fields above.
+    let sideChannelHealth: ThesisHealth | null = null;
+    let sideChannelNewsEvidence: EvidenceItem[] | undefined;
+    try {
+      const thesisContext = buildThesisContext(
+        record,
+        humanActionParams.now,
+        humanActionParams.previousThesisHealth ?? null,
+      );
+      sideChannelHealth = thesisContext.health;
+      sideChannelNewsEvidence = thesisContext.newsEvidence;
+    } catch (error) {
+      console.error(
+        "[background-intelligence/radar-intelligence-presentation] side-channel thesis-impact computation failed on the SNAPSHOT path — degrading to no badge, never affecting the snapshot-sourced decision",
+        error,
+      );
+    }
     return {
       humanAction: buildHumanActionPresentationFromSnapshot(latestSnapshot),
       thesisHealth: {
         label: `${HEALTH_STATE_LABEL[latestSnapshot.thesisHealthState]} · ${HEALTH_TREND_LABEL[latestSnapshot.thesisHealthTrend]}`,
       },
       humanActionSource: "SNAPSHOT",
-      health: null,
-      newsEvidence: undefined,
+      health: sideChannelHealth,
+      newsEvidence: sideChannelNewsEvidence,
     };
   }
 

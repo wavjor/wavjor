@@ -897,6 +897,71 @@ describe("radar-intelligence-presentation — cause.thesisImpact (Part 5 §5/§8
     const presentation = buildRadarIntelligencePresentation(record, CONTEXT);
     expect(presentation.cause?.thesisImpact).toBeNull();
   });
+
+  // Follow-up from Part 5's own final report: thesisImpact was previously
+  // only populated on the FALLBACK_COMPUTED path -- the more common
+  // SNAPSHOT path (a fresh persisted decision) showed nothing. Fixed via a
+  // side-channel zero-I/O computation that never touches the snapshot-
+  // sourced humanAction/thesisHealth fields.
+  it("a real supportive catalyst is also classified on the SNAPSHOT path -- humanAction/thesisHealth stay snapshot-sourced, thesisImpact is a side channel", () => {
+    const record = buildRadarSituationRecordFixture({
+      primarySymbol: "ONDS",
+      lastObservedAt: "2026-08-14T18:05:00.000Z",
+      thesis: buildThesisSnapshot({ state: "CONFIRMED" }),
+      cause: buildCauseSnapshot({
+        classification: "CONFIRMED_CATALYST",
+        primaryDriver: driver({
+          driverType: "EARNINGS",
+          headline: "Company beats on earnings",
+          sourceName: "Reuters",
+          direction: "POSITIVE",
+          evidenceRefId: "ev-snapshot-path-1",
+        }),
+      }),
+    });
+    const latestSnapshot = buildDecisionSnapshotFixture({
+      symbol: "ONDS",
+      action: "CONSIDER_SELLING",
+      thesisHealthState: "WEAK",
+      thesisHealthTrend: "STABLE",
+      observedAt: "2026-08-14T18:05:00.000Z",
+      owned: true,
+    });
+
+    const presentation = buildRadarIntelligencePresentation(record, { ...CONTEXT, latestSnapshot });
+
+    expect(presentation.humanActionSource).toBe("SNAPSHOT");
+    // The canonical resolver's own rule is untouched: action and thesis-health
+    // label still come from the snapshot, never recomputed.
+    expect(presentation.humanAction?.action).toBe("CONSIDER_SELLING");
+    expect(presentation.thesisHealth?.label).toBe("Weak · Stable");
+    // But thesisImpact -- previously always null here -- is now real.
+    expect(presentation.cause?.dataQuality).toBe("COMPLETE");
+    expect(presentation.cause?.thesisImpact).toBe("THESIS_SUPPORTING");
+  });
+
+  it("a side-channel computation failure on the SNAPSHOT path degrades to no badge, never to a fabricated relation or a changed decision", () => {
+    const record = buildRadarSituationRecordFixture({
+      primarySymbol: "ONDS",
+      lastObservedAt: "2026-08-14T18:05:00.000Z",
+      thesis: buildThesisSnapshot({ state: "CONFIRMED" }),
+      cause: null, // no cause at all -- buildThesisContext still succeeds, but there's nothing to classify
+    });
+    const latestSnapshot = buildDecisionSnapshotFixture({
+      symbol: "ONDS",
+      action: "HOLD",
+      thesisHealthState: "HEALTHY",
+      thesisHealthTrend: "STABLE",
+      observedAt: "2026-08-14T18:05:00.000Z",
+      owned: true,
+    });
+
+    const presentation = buildRadarIntelligencePresentation(record, { ...CONTEXT, latestSnapshot });
+
+    expect(presentation.humanActionSource).toBe("SNAPSHOT");
+    expect(presentation.humanAction?.action).toBe("HOLD");
+    expect(presentation.cause).toBeNull();
+  });
 });
 
 describe("radar-intelligence-presentation — Wavjor Radar Expansion: regimeAlignment", () => {

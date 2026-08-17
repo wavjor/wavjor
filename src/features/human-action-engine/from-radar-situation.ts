@@ -41,7 +41,15 @@ import type {
 
 const FALLBACK_SETUP_QUALITY = { score: 0, band: "IGNORE" as const, hardGateApplied: true, reasonCodes: ["human-action:no-decision-guidance-on-record"] };
 
-function buildThesisContext(
+/**
+ * Exported (Part 5 §5/§9 follow-up) so a presentation layer can get real
+ * `health`/`newsEvidence` to classify a news item's thesis relation against
+ * WITHOUT running the full `buildHumanActionDecision()` policy engine —
+ * this is the exact zero-I/O sub-computation that engine already does
+ * internally; exposing it directly avoids computing (and discarding) a
+ * full decision just to reach its `thesisContext`.
+ */
+export function buildThesisContext(
   record: RadarSituationRecord,
   now: string,
   previousThesisHealth: ThesisHealthComparisonInput | null = null,
