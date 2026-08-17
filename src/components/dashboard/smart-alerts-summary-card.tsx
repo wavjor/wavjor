@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { Bell } from "lucide-react";
+import { useTranslations } from "next-intl";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { useNotificationsStore } from "@/stores/notifications-store";
@@ -17,6 +18,7 @@ import { formatRelativeTime } from "@/lib/utils";
  * never a duplicate of that page.
  */
 export function SmartAlertsSummaryCard() {
+  const t = useTranslations("dashboard");
   const notifications = useNotificationsStore((state) => state.notifications);
   const smartAlerts = notifications.filter((n) => n.type === "smart_alert");
   const important = smartAlerts.filter((n) => n.severity === "HIGH" || n.severity === "CRITICAL");
@@ -27,17 +29,17 @@ export function SmartAlertsSummaryCard() {
       <CardHeader>
         <CardTitle className="flex items-center gap-2">
           <Bell className="text-muted-foreground size-4 shrink-0" aria-hidden="true" />
-          Smart Alerts
+          {t("smartAlertsTitle")}
           {important.length > 0 && (
             <Badge variant="loss" className="ml-auto">
-              {important.length} important
+              {t("importantCount", { count: important.length })}
             </Badge>
           )}
         </CardTitle>
       </CardHeader>
       <CardContent className="flex flex-col gap-3">
         {topAlerts.length === 0 ? (
-          <p className="text-muted-foreground text-sm">No alerts right now.</p>
+          <p className="text-muted-foreground text-sm">{t("noAlertsRightNow")}</p>
         ) : (
           <ul className="flex flex-col gap-2">
             {topAlerts.map((alert) => (
@@ -51,7 +53,7 @@ export function SmartAlertsSummaryCard() {
           </ul>
         )}
         <Link href="/alerts" className="text-primary text-xs font-semibold">
-          View all
+          {t("viewAll")}
         </Link>
       </CardContent>
     </Card>

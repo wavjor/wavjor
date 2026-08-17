@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { ArrowRight } from "lucide-react";
+import { useTranslations } from "next-intl";
 import { cn, formatCurrency, formatPercent } from "@/lib/utils";
 import { useLivePortfolio } from "@/hooks/use-live-portfolio";
 import type { BackgroundMonitoringStatus } from "@/features/background-intelligence/types";
@@ -54,6 +55,8 @@ export function PortfolioSummary({
   /** Cash / Deployable Capital V1 — Phase 24: replaces the old `cashBalance`-driven "Cash" stat, which had no real write path and was always $0 for real users (see the feature's final report). `undefined`/`null` renders the same honest "Not set" state as `UNKNOWN`. */
   deployableCapitalContext?: DeployableCapitalContext | null;
 }) {
+  const t = useTranslations("dashboard");
+  const tCommon = useTranslations("common");
   const { holdings, metrics, dailyChange } = useLivePortfolio();
   const capitalDisplay = buildDeployableCapitalDashboardDisplay(deployableCapitalContext);
 
@@ -63,16 +66,16 @@ export function PortfolioSummary({
   if (holdings.length === 0) {
     return (
       <section className={cn("flex flex-col gap-2", className)}>
-        <p className="text-muted-foreground text-xs font-semibold tracking-[0.14em] uppercase">Portfolio Summary</p>
-        <p className="text-foreground text-xl font-semibold">No holdings yet</p>
+        <p className="text-muted-foreground text-xs font-semibold tracking-[0.14em] uppercase">{t("portfolioSummaryLabel")}</p>
+        <p className="text-foreground text-xl font-semibold">{t("noHoldingsTitle")}</p>
         <p className="text-muted-foreground max-w-md text-sm leading-relaxed">
-          Add a position to start tracking your real portfolio value here.
+          {t("noHoldingsDescription")}
         </p>
         <Link
           href="/portfolio"
           className="text-intelligence inline-flex w-fit items-center gap-1 text-xs font-semibold"
         >
-          Open Portfolio
+          {t("openPortfolio")}
           <ArrowRight className="size-3 shrink-0" aria-hidden="true" />
         </Link>
       </section>
@@ -81,12 +84,12 @@ export function PortfolioSummary({
 
   return (
     <section className={cn("flex flex-col gap-4", className)}>
-      <p className="text-muted-foreground text-xs font-semibold tracking-[0.14em] uppercase">Portfolio Summary</p>
+      <p className="text-muted-foreground text-xs font-semibold tracking-[0.14em] uppercase">{t("portfolioSummaryLabel")}</p>
 
       <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
         <div className="flex flex-col gap-1.5">
           <span className="text-muted-foreground/70 text-[10px] font-semibold tracking-[0.1em] uppercase">
-            Total Wallet
+            {t("totalWallet")}
           </span>
           <p className="font-heading text-foreground text-[30px] leading-none font-semibold tabular-nums sm:text-[34px]">
             {formatCurrency(metrics.totalBalance)}
@@ -96,7 +99,7 @@ export function PortfolioSummary({
         <div className="flex flex-wrap items-start gap-x-6 gap-y-2 sm:justify-end">
           <div className="flex flex-col gap-0.5">
             <span className="text-muted-foreground/70 text-[10px] font-semibold tracking-[0.1em] uppercase">
-              Today
+              {t("todayLabel")}
             </span>
             {dailyChange.status === "AVAILABLE" &&
             dailyChange.changeValue !== null &&
@@ -113,14 +116,14 @@ export function PortfolioSummary({
               </span>
             ) : (
               <span className="text-muted-foreground text-xs">
-                {dailyChange.status === "LIMITED" ? "Limited coverage" : "Unavailable"}
+                {dailyChange.status === "LIMITED" ? t("limitedCoverage") : tCommon("unavailable")}
               </span>
             )}
           </div>
 
           <div className="flex flex-col gap-0.5">
             <span className="text-muted-foreground/70 text-[10px] font-semibold tracking-[0.1em] uppercase">
-              Total P&amp;L
+              {t("totalPnl")}
             </span>
             <span
               className={cn(
@@ -137,15 +140,15 @@ export function PortfolioSummary({
 
       <div className="border-border/50 flex flex-wrap items-center gap-x-6 gap-y-1.5 border-t pt-3 text-sm">
         <span className="flex items-baseline gap-1.5">
-          <span className="text-muted-foreground text-xs">Total Invested</span>
+          <span className="text-muted-foreground text-xs">{t("totalInvested")}</span>
           <span className="font-semibold tabular-nums">{formatCurrency(metrics.totalCostBasis)}</span>
         </span>
         <span className="flex items-baseline gap-1.5">
-          <span className="text-muted-foreground text-xs">Holdings</span>
+          <span className="text-muted-foreground text-xs">{t("holdingsLabel")}</span>
           <span className="font-semibold tabular-nums">{holdings.length}</span>
         </span>
         <span className="flex items-baseline gap-1.5">
-          <span className="text-muted-foreground text-xs">Available to invest</span>
+          <span className="text-muted-foreground text-xs">{t("availableToInvest")}</span>
           {capitalDisplay.status === "SET" ? (
             <span className="font-semibold tabular-nums">
               {formatCurrency(capitalDisplay.amount!)}
@@ -155,20 +158,19 @@ export function PortfolioSummary({
             </span>
           ) : (
             <span className="flex items-baseline gap-1.5">
-              <span className="text-muted-foreground font-medium">Not set</span>
+              <span className="text-muted-foreground font-medium">{t("notSet")}</span>
               <Link
                 href="/settings/investment-profile#deployable-capital"
                 className="text-intelligence text-xs font-semibold hover:underline"
               >
-                Set amount
+                {t("setAmount")}
               </Link>
             </span>
           )}
         </span>
         {monitoringStatus.monitoredAssetCount > 0 && (
           <span className="text-muted-foreground text-xs">
-            {monitoringStatus.monitoredAssetCount} asset
-            {monitoringStatus.monitoredAssetCount === 1 ? "" : "s"} monitored
+            {t("assetsMonitored", { count: monitoringStatus.monitoredAssetCount })}
           </span>
         )}
       </div>
@@ -178,7 +180,7 @@ export function PortfolioSummary({
           href="/portfolio"
           className="text-intelligence inline-flex shrink-0 items-center gap-1 font-semibold"
         >
-          Open Portfolio for full analysis
+          {t("openPortfolioForFullAnalysis")}
           <ArrowRight className="size-3 shrink-0" aria-hidden="true" />
         </Link>
       </div>

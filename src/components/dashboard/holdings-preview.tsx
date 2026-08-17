@@ -2,9 +2,9 @@
 
 import Link from "next/link";
 import { ArrowRight } from "lucide-react";
+import { useTranslations } from "next-intl";
 import { cn, formatCurrency, formatPercent } from "@/lib/utils";
 import { useLivePortfolio } from "@/hooks/use-live-portfolio";
-import { HUMAN_ACTION_LABEL } from "@/features/human-action-engine/types";
 import { TONE_BY_ACTION } from "@/features/human-action-engine/presentation";
 import { HUMAN_ACTION_TONE_TEXT_CLASS } from "@/components/dashboard/human-action-tone";
 import { buildHoldingsPreview } from "@/features/portfolio-intelligence/v2-composer";
@@ -35,6 +35,8 @@ const HEALTH_TONE_CLASS: Record<HoldingsPreviewRow["healthTone"], string> = {
  * Human Action Engine itself decided (Action Coherence).
  */
 export function HoldingsPreview({ snapshots, className }: { snapshots: DecisionSnapshot[]; className?: string }) {
+  const t = useTranslations("dashboard");
+  const tAction = useTranslations("humanAction");
   const { holdings, metrics, exchangeRates } = useLivePortfolio();
 
   if (holdings.length === 0) return null;
@@ -45,7 +47,7 @@ export function HoldingsPreview({ snapshots, className }: { snapshots: DecisionS
     <section className={cn("flex flex-col gap-3", className)}>
       <div className="flex items-baseline justify-between gap-3">
         <p className="text-muted-foreground/70 text-[10px] font-semibold tracking-[0.1em] uppercase">
-          {selection.mode === "ATTENTION" ? "Holdings needing attention" : "Largest holdings"}
+          {selection.mode === "ATTENTION" ? t("holdingsNeedingAttention") : t("largestHoldings")}
         </p>
       </div>
 
@@ -63,14 +65,14 @@ export function HoldingsPreview({ snapshots, className }: { snapshots: DecisionS
                   <span className="text-foreground text-sm font-semibold">{row.symbol}</span>
                   {row.action ? (
                     <span className={cn("text-xs font-semibold", HUMAN_ACTION_TONE_TEXT_CLASS[TONE_BY_ACTION[row.action]])}>
-                      {HUMAN_ACTION_LABEL[row.action]}
+                      {tAction(row.action)}
                     </span>
                   ) : (
-                    <span className="text-muted-foreground text-xs">Not yet evaluated</span>
+                    <span className="text-muted-foreground text-xs">{t("notYetEvaluated")}</span>
                   )}
                   {row.isConcentrated && (
                     <span className="text-gold/90 text-[10px] font-semibold tracking-[0.08em] uppercase">
-                      Concentrated
+                      {t("concentrated")}
                     </span>
                   )}
                 </p>
@@ -100,7 +102,7 @@ export function HoldingsPreview({ snapshots, className }: { snapshots: DecisionS
             href="/portfolio"
             className="text-intelligence inline-flex shrink-0 items-center gap-1 font-semibold"
           >
-            {selection.moreCount} more holding{selection.moreCount === 1 ? "" : "s"} on Portfolio
+            {t("moreHoldingsOnPortfolio", { count: selection.moreCount })}
             <ArrowRight className="size-3 shrink-0" aria-hidden="true" />
           </Link>
         </div>

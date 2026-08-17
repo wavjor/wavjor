@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { getTranslations } from "next-intl/server";
 import { cn, formatRelativeTime } from "@/lib/utils";
 import type { WavjorActivityStatus } from "@/features/always-on-status/types";
 import type { DashboardWatchSummary } from "@/components/dashboard/today-types";
@@ -18,7 +19,7 @@ import type { DashboardWatchSummary } from "@/components/dashboard/today-types";
  * `buildWatchSummary()` (`today-composer.ts`), itself derived from data
  * every other Dashboard section already fetched.
  */
-export function WavjorStatus({
+export async function WavjorStatus({
   activityStatus,
   watchSummary,
   className,
@@ -27,8 +28,9 @@ export function WavjorStatus({
   watchSummary: DashboardWatchSummary;
   className?: string;
 }) {
+  const t = await getTranslations("dashboard");
   const checkedText = activityStatus.lastCheckedAt
-    ? `Checked ${formatRelativeTime(activityStatus.lastCheckedAt)}`
+    ? t("checkedAt", { time: formatRelativeTime(activityStatus.lastCheckedAt) })
     : activityStatus.label;
 
   return (
@@ -39,21 +41,21 @@ export function WavjorStatus({
       )}
     >
       <div className="text-muted-foreground flex flex-wrap items-center gap-x-4 gap-y-1">
-        <span className="text-xs font-semibold tracking-[0.12em] uppercase">Wavjor Status</span>
+        <span className="text-xs font-semibold tracking-[0.12em] uppercase">{t("wavjorStatusLabel")}</span>
         <span>{checkedText}</span>
         {watchSummary.monitoredCount > 0 && (
           <span>
-            Monitoring {watchSummary.monitoredCount} situation{watchSummary.monitoredCount === 1 ? "" : "s"}
+            {t("monitoringSituations", { count: watchSummary.monitoredCount })}
           </span>
         )}
         {watchSummary.needsAttentionCount > 0 && (
           <span className="text-foreground/80">
-            {watchSummary.needsAttentionCount} need{watchSummary.needsAttentionCount === 1 ? "s" : ""} attention
+            {t("needsAttentionCount", { count: watchSummary.needsAttentionCount })}
           </span>
         )}
       </div>
       <Link href="/opportunities" className="text-intelligence text-xs font-semibold">
-        Open Opportunities
+        {t("openOpportunities")}
       </Link>
     </section>
   );

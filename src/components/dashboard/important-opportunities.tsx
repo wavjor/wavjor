@@ -3,6 +3,7 @@
 import { useState } from "react";
 import Link from "next/link";
 import { ArrowRight } from "lucide-react";
+import { useTranslations } from "next-intl";
 import { cn } from "@/lib/utils";
 import { RadarIntelligenceDrawer } from "@/components/dashboard/radar-intelligence-drawer";
 import { HUMAN_ACTION_TONE_TEXT_CLASS } from "@/components/dashboard/human-action-tone";
@@ -27,6 +28,7 @@ export function ImportantOpportunities({
   presentations?: Record<string, RadarIntelligencePresentation>;
   className?: string;
 }) {
+  const t = useTranslations("dashboard");
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [drawerOpen, setDrawerOpen] = useState(false);
 
@@ -41,12 +43,12 @@ export function ImportantOpportunities({
   return (
     <section className={cn("flex flex-col gap-4", className)}>
       <p className="text-foreground/85 text-[13px] font-bold tracking-[0.12em] uppercase">
-        Important Opportunities
+        {t("importantOpportunitiesTitle")}
       </p>
 
       {opportunities.length === 0 ? (
         <p className="text-muted-foreground border-border/40 border-t pt-4 text-sm">
-          No strong opportunities right now.
+          {t("noStrongOpportunities")}
         </p>
       ) : (
         <div className="border-border/40 flex flex-col divide-y divide-[var(--border)]/40 border-t">
@@ -82,7 +84,7 @@ export function ImportantOpportunities({
 
       <div className="flex justify-end text-xs">
         <Link href="/opportunities" className="text-intelligence inline-flex shrink-0 items-center gap-1 font-semibold">
-          See all Opportunities
+          {t("seeAllOpportunities")}
           <ArrowRight className="size-3 shrink-0" aria-hidden="true" />
         </Link>
       </div>
