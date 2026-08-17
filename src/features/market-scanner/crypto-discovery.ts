@@ -1,5 +1,5 @@
 import "server-only";
-import { getCryptoQuotesForSymbols } from "@/lib/market-data";
+import { getCryptoQuotesForSymbols, type CryptoFetchCycleMetrics } from "@/lib/market-data";
 import type { MarketUniverseCandidate } from "@/features/market-scanner/types";
 
 /**
@@ -107,7 +107,10 @@ export function cryptoRotationCycleIndex(evaluatedAt: string, now: number = Date
  * curated handful — still never claims to be the FULL market the way
  * `us-stock`'s real `most-actives` discovery is.
  */
-export async function getCryptoTier2RotationCandidates(evaluatedAt: string): Promise<MarketUniverseCandidate[]> {
+export async function getCryptoTier2RotationCandidates(
+  evaluatedAt: string,
+  metrics?: CryptoFetchCycleMetrics,
+): Promise<MarketUniverseCandidate[]> {
   const cycleIndex = cryptoRotationCycleIndex(evaluatedAt);
   const window = selectCryptoRotationWindow(CRYPTO_TIER2_SYMBOLS, cycleIndex, CRYPTO_TIER2_WINDOW_SIZE);
   if (window.length === 0) return [];
@@ -115,7 +118,7 @@ export async function getCryptoTier2RotationCandidates(evaluatedAt: string): Pro
   // `getCryptoQuotesForSymbols` never falls back to a simulated baseline
   // (see its own doc comment) — every entry it returns already passed a
   // real, non-402 FMP quote, so no further provenance filter is needed here.
-  const quotes = await getCryptoQuotesForSymbols(window);
+  const quotes = await getCryptoQuotesForSymbols(window, metrics);
   return quotes.map((quote) => ({
     symbol: quote.symbol,
     name: quote.name,

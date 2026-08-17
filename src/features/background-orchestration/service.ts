@@ -50,6 +50,7 @@ import type {
 } from "@/features/background-orchestration/types";
 import { runMarketScanner } from "@/features/market-scanner/service";
 import { getMarketUniverseCandidatesWithCryptoDiscovery } from "@/features/market-scanner/universe";
+import { createCryptoFetchCycleMetrics } from "@/lib/market-data";
 import {
   runOutcomeEvaluation as runOutcomeEvaluationEngine,
   type EvaluateSituationInput,
@@ -621,6 +622,14 @@ export function createProductionExecutors(options: {
       // `persisted: false` from a degraded store) is still `ok: true` with
       // truthful counts — it is not a failure to find nothing.
       try {
+        // Crypto Coverage Instrumentation — real per-cycle TIER 2
+        // ATTEMPT/FIRST-PASS/RETRY/FINAL numbers, mutated in place by
+        // `getCryptoQuotesForSymbols` during the fetch below and flattened
+        // into this run's `counts` afterward (`Record<string, number>` has
+        // no room for a nested object). Closing over one shared object
+        // across this single scan's crypto fetch is safe — `runGlobalMarketScan`
+        // never runs two scans concurrently for the same job.
+        const cryptoMetrics = createCryptoFetchCycleMetrics();
         const result = await runMarketScanner({
           evaluatedAt: now,
           // Radar Crypto Coverage Expansion — adds TIER 2 rotating crypto
@@ -628,8 +637,14 @@ export function createProductionExecutors(options: {
           // us-stock/etf/commodity/bist), additive and bounded — see
           // `getMarketUniverseCandidatesWithCryptoDiscovery`'s own doc
           // comment for why this isn't folded into the default fetcher.
-          fetchUniverse: () => getMarketUniverseCandidatesWithCryptoDiscovery(now),
+          fetchUniverse: () => getMarketUniverseCandidatesWithCryptoDiscovery(now, cryptoMetrics),
         });
+        const cryptoFailureCounts = Object.fromEntries(
+          Object.entries(cryptoMetrics.failuresByCategory).map(([category, count]) => [
+            `cryptoTier2Failure_${category}`,
+            count,
+          ]),
+        );
         return {
           ok: true,
           counts: {
@@ -637,6 +652,11 @@ export function createProductionExecutors(options: {
             filteredCount: result.filteredCount,
             enrichedCount: result.enrichedCount,
             candidatesPersisted: result.persisted ? result.candidates.length : 0,
+            cryptoTier2Attempted: cryptoMetrics.attempted,
+            cryptoTier2FirstPassSuccess: cryptoMetrics.firstPassSuccess,
+            cryptoTier2RetryRecovered: cryptoMetrics.retryRecovered,
+            cryptoTier2FinalFailure: cryptoMetrics.finalFailure,
+            ...cryptoFailureCounts,
           },
         };
       } catch (error) {

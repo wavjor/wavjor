@@ -345,4 +345,55 @@ describe("getCryptoQuotesForSymbols — bounded burst concurrency", () => {
     await getCryptoQuotesForSymbols([{ symbol: "ONE", name: "One" }]);
     expect(Date.now() - start).toBeLessThan(300);
   });
+
+  it("Crypto Coverage Instrumentation — classifies each symbol's outcome as first-pass success, retry-recovered, or final failure by category", async () => {
+    let attempt = 0;
+    global.fetch = vi.fn(async (url: unknown) => {
+      if (typeof url !== "string" || !url.includes("financialmodelingprep.com")) {
+        return { ok: true, status: 200, json: async () => ({}) };
+      }
+      const symbol = new URL(url).searchParams.get("symbol");
+      if (symbol === "FIRSTPASSUSD") {
+        return { ok: true, status: 200, json: async () => [{ symbol, name: symbol, price: 1, changePercentage: 0 }] };
+      }
+      if (symbol === "RETRYUSD") {
+        attempt += 1;
+        if (attempt === 1) return { ok: false, status: 429 }; // rate-limit: retryable
+        return { ok: true, status: 200, json: async () => [{ symbol, name: symbol, price: 1, changePercentage: 0 }] };
+      }
+      if (symbol === "PLANRESTRICTEDUSD") {
+        return { ok: false, status: 402 }; // plan-restricted: not retryable, permanent
+      }
+      return { ok: true, status: 200, json: async () => [{ symbol, name: symbol, price: 1, changePercentage: 0 }] };
+    }) as unknown as typeof fetch;
+    const { getCryptoQuotesForSymbols, createCryptoFetchCycleMetrics } = await import("@/lib/market-data");
+
+    const metrics = createCryptoFetchCycleMetrics();
+    await getCryptoQuotesForSymbols(
+      [
+        { symbol: "FIRSTPASS", name: "First Pass" },
+        { symbol: "RETRY", name: "Retry" },
+        { symbol: "PLANRESTRICTED", name: "Plan Restricted" },
+      ],
+      metrics,
+    );
+
+    expect(metrics.attempted).toBe(3);
+    expect(metrics.firstPassSuccess).toBe(1);
+    expect(metrics.retryRecovered).toBe(1);
+    expect(metrics.finalFailure).toBe(1);
+    expect(metrics.failuresByCategory["plan-restricted"]).toBe(1);
+  });
+
+  it("Crypto Coverage Instrumentation — omitting the metrics param changes no behavior (existing callers stay untouched)", async () => {
+    global.fetch = vi.fn(async () => ({
+      ok: true,
+      status: 200,
+      json: async () => [{ symbol: "X", name: "X", price: 1, changePercentage: 0 }],
+    })) as unknown as typeof fetch;
+    const { getCryptoQuotesForSymbols } = await import("@/lib/market-data");
+
+    const results = await getCryptoQuotesForSymbols([{ symbol: "ONE", name: "One" }]);
+    expect(results).toHaveLength(1);
+  });
 });

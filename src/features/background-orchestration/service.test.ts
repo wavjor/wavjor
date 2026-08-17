@@ -52,6 +52,13 @@ vi.mock("@/lib/market-data", () => ({
     }
     return map;
   }),
+  createCryptoFetchCycleMetrics: () => ({
+    attempted: 0,
+    firstPassSuccess: 0,
+    retryRecovered: 0,
+    finalFailure: 0,
+    failuresByCategory: {},
+  }),
 }));
 const mockRunMarketScanner = vi.fn();
 vi.mock("@/features/market-scanner/service", () => ({
@@ -356,6 +363,10 @@ describe("createProductionExecutors — runGlobalMarketScan", () => {
         filteredCount: 2,
         enrichedCount: 2,
         candidatesPersisted: 2,
+        cryptoTier2Attempted: 0,
+        cryptoTier2FirstPassSuccess: 0,
+        cryptoTier2RetryRecovered: 0,
+        cryptoTier2FinalFailure: 0,
       });
       // No user-shaped keys (userId, holdings, watchlist, ...) anywhere in the reported counts.
       expect(Object.keys(result.counts).some((key) => /user/i.test(key))).toBe(false);

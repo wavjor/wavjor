@@ -5,7 +5,11 @@ vi.mock("@/features/market-regime/live", () => ({ getLiveMarketRegimeContext: vi
 
 import { createAdminClient } from "@/lib/supabase/admin";
 import { getLiveMarketRegimeContext } from "@/features/market-regime/live";
-import { getRadarCoverageDiagnostics } from "@/features/admin/radar-diagnostics";
+import {
+  getRadarCoverageDiagnostics,
+  getRecentGlobalScanCycles,
+  getLastSuccessByAssetClass,
+} from "@/features/admin/radar-diagnostics";
 
 type SituationRow = {
   user_id: string;
@@ -24,6 +28,12 @@ function mockClient(opts: {
   runs?: RunRow[];
   candidates?: CandidateCounts;
   cryptoCandidates?: CryptoCandidateRow[];
+  /** The most recent GLOBAL_MARKET_SCAN run's payload — consumed only by the `.like(...)`-filtered query `readCryptoTier2Coverage` makes, kept separate from `runs` (the unfiltered `lastRunByJobType` query) so the two don't collide on the same mocked table. */
+  latestScanPayload?: Record<string, unknown> | null;
+  /** All `GLOBAL_MARKET_SCAN` runs, for `getRecentGlobalScanCycles` — same table/filter as `latestScanPayload` but with no `.limit(1)`, so it's a distinct opts field. */
+  allScanRuns?: { started_at: string; completed_at: string | null; payload: Record<string, unknown> | null }[];
+  /** Every `global_candidates` row (unfiltered by asset_class), for `getLastSuccessByAssetClass`'s plain `.select(cols)` with no `.eq()`. */
+  allCandidates?: { asset_class: string; qualifies: boolean; updated_at: string }[];
   throwOnSituations?: boolean;
   throwOnCandidates?: boolean;
 }) {
@@ -51,14 +61,28 @@ function mockClient(opts: {
         };
       }
       if (table === "orchestration_runs") {
+        let filteredByLike = false;
         return {
           select() {
+            return this;
+          },
+          like() {
+            filteredByLike = true;
             return this;
           },
           order() {
             return this;
           },
-          limit() {
+          limit(n: number) {
+            if (filteredByLike) {
+              if (opts.allScanRuns !== undefined) {
+                return Promise.resolve({ data: opts.allScanRuns.slice(0, n), error: null });
+              }
+              return Promise.resolve({
+                data: opts.latestScanPayload === undefined ? [] : [{ payload: opts.latestScanPayload }],
+                error: null,
+              });
+            }
             return Promise.resolve({ data: opts.runs ?? [] });
           },
         };
@@ -84,6 +108,13 @@ function mockClient(opts: {
             return {
               eq() {
                 return Promise.resolve({ data: opts.cryptoCandidates ?? [], error: null });
+              },
+              // `getLastSuccessByAssetClass` calls `.select(cols)` with no
+              // further chaining at all — `await` looks for `.then` on
+              // whatever `.select()` returned, so this object must itself
+              // be thenable to resolve that shape.
+              then(resolve: (v: { data: unknown; error: null }) => unknown) {
+                return resolve({ data: opts.allCandidates ?? [], error: null });
               },
             };
           },
@@ -328,5 +359,152 @@ describe("getRadarCoverageDiagnostics", () => {
 
       expect(result.cryptoTier2Coverage).toBeNull();
     });
+
+    it("Crypto Coverage Instrumentation — surfaces real attempted/first-pass/retry/failure counts from the most recent GLOBAL_MARKET_SCAN run's payload", async () => {
+      vi.mocked(createAdminClient).mockReturnValue(
+        mockClient({
+          situations: [],
+          cryptoCandidates: [],
+          latestScanPayload: {
+            stageResults: [
+              {
+                counts: {
+                  cryptoTier2Attempted: 15,
+                  cryptoTier2FirstPassSuccess: 9,
+                  cryptoTier2RetryRecovered: 3,
+                  cryptoTier2FinalFailure: 3,
+                  cryptoTier2Failure_rate_limit: 2,
+                  cryptoTier2Failure_timeout: 1,
+                },
+              },
+            ],
+          },
+        }),
+      );
+      vi.mocked(getLiveMarketRegimeContext).mockResolvedValue(null);
+
+      const result = await getRadarCoverageDiagnostics();
+
+      expect(result.cryptoTier2Coverage?.attemptedLastCycle).toBe(15);
+      expect(result.cryptoTier2Coverage?.firstPassSuccessLastCycle).toBe(9);
+      expect(result.cryptoTier2Coverage?.retryRecoveredLastCycle).toBe(3);
+      expect(result.cryptoTier2Coverage?.finalFailureLastCycle).toBe(3);
+      expect(result.cryptoTier2Coverage?.failuresByCategoryLastCycle).toEqual({
+        "rate_limit": 2,
+        "timeout": 1,
+      });
+    });
+
+    it("Crypto Coverage Instrumentation — null (never a fabricated zero) when no GLOBAL_MARKET_SCAN run has ever recorded the counts", async () => {
+      vi.mocked(createAdminClient).mockReturnValue(
+        mockClient({ situations: [], cryptoCandidates: [], latestScanPayload: null }),
+      );
+      vi.mocked(getLiveMarketRegimeContext).mockResolvedValue(null);
+
+      const result = await getRadarCoverageDiagnostics();
+
+      expect(result.cryptoTier2Coverage?.attemptedLastCycle).toBeNull();
+      expect(result.cryptoTier2Coverage?.failuresByCategoryLastCycle).toBeNull();
+    });
+  });
+});
+
+describe("getRecentGlobalScanCycles", () => {
+  it("maps the last N real GLOBAL_MARKET_SCAN runs to their own recorded counts, most recent first", async () => {
+    vi.mocked(createAdminClient).mockReturnValue(
+      mockClient({
+        allScanRuns: [
+          {
+            started_at: "2026-08-17T09:00:00.000Z",
+            completed_at: "2026-08-17T09:00:00.300Z",
+            payload: {
+              stageResults: [
+                {
+                  counts: {
+                    universeSize: 60,
+                    enrichedCount: 9,
+                    filteredCount: 9,
+                    candidatesPersisted: 42,
+                    cryptoTier2Attempted: 15,
+                    cryptoTier2FirstPassSuccess: 12,
+                    cryptoTier2RetryRecovered: 2,
+                    cryptoTier2FinalFailure: 1,
+                  },
+                },
+              ],
+            },
+          },
+          {
+            started_at: "2026-08-17T08:40:00.000Z",
+            completed_at: "2026-08-17T08:40:00.200Z",
+            payload: { stageResults: [{ counts: { universeSize: 60, candidatesPersisted: 40 } }] },
+          },
+        ],
+      }),
+    );
+
+    const cycles = await getRecentGlobalScanCycles(10);
+
+    expect(cycles).toHaveLength(2);
+    expect(cycles[0].startedAt).toBe("2026-08-17T09:00:00.000Z");
+    expect(cycles[0].durationMs).toBe(300);
+    expect(cycles[0].universeSize).toBe(60);
+    expect(cycles[0].cryptoTier2Attempted).toBe(15);
+    expect(cycles[0].cryptoTier2FirstPassSuccess).toBe(12);
+    // Second run's payload never recorded crypto instrumentation (pre-existing history) -- honest null, not a fabricated 0.
+    expect(cycles[1].cryptoTier2Attempted).toBeNull();
+    expect(cycles[1].candidatesPersisted).toBe(40);
+  });
+
+  it("degrades to an empty list (never fabricated cycles) on a read failure", async () => {
+    vi.mocked(createAdminClient).mockReturnValue({
+      from() {
+        throw new Error("boom");
+      },
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    } as any);
+
+    const cycles = await getRecentGlobalScanCycles(10);
+    expect(cycles).toEqual([]);
+  });
+});
+
+describe("getLastSuccessByAssetClass", () => {
+  it("splits last-qualifying from last-seen per asset class from real global_candidates rows", async () => {
+    vi.mocked(createAdminClient).mockReturnValue(
+      mockClient({
+        allCandidates: [
+          { asset_class: "crypto", qualifies: false, updated_at: "2026-08-17T09:00:00.000Z" },
+          { asset_class: "crypto", qualifies: true, updated_at: "2026-08-16T09:00:00.000Z" },
+          { asset_class: "us-stock", qualifies: true, updated_at: "2026-08-17T08:00:00.000Z" },
+        ],
+      }),
+    );
+
+    const result = await getLastSuccessByAssetClass();
+    const byClass = Object.fromEntries(result.map((r) => [r.assetClass, r]));
+
+    // crypto was SEEN more recently (09:00) than it last QUALIFIED (08-16) -- a real, honest gap, not collapsed into one timestamp.
+    expect(byClass.crypto.lastSeenAt).toBe("2026-08-17T09:00:00.000Z");
+    expect(byClass.crypto.lastQualifyingAt).toBe("2026-08-16T09:00:00.000Z");
+    expect(byClass["us-stock"].lastQualifyingAt).toBe("2026-08-17T08:00:00.000Z");
+  });
+
+  it("a class with zero qualifying rows ever reports lastQualifyingAt: null, never a fabricated timestamp", async () => {
+    vi.mocked(createAdminClient).mockReturnValue(
+      mockClient({
+        allCandidates: [{ asset_class: "etf", qualifies: false, updated_at: "2026-08-17T09:00:00.000Z" }],
+      }),
+    );
+
+    const result = await getLastSuccessByAssetClass();
+    expect(result[0].lastQualifyingAt).toBeNull();
+    expect(result[0].lastSeenAt).toBe("2026-08-17T09:00:00.000Z");
+  });
+
+  it("degrades to an empty list on a read failure", async () => {
+    vi.mocked(createAdminClient).mockReturnValue(mockClient({ throwOnCandidates: true }));
+    const result = await getLastSuccessByAssetClass();
+    expect(result).toEqual([]);
   });
 });

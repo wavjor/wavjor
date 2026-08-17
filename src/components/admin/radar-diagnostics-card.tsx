@@ -97,8 +97,29 @@ export function RadarDiagnosticsCard({ diagnostics }: { diagnostics: RadarCovera
               <dd className="col-span-2 text-right tabular-nums">
                 {cryptoTier2Coverage.lastScanAt ? formatRelativeTime(cryptoTier2Coverage.lastScanAt) : "Never"}
               </dd>
-              <dt className="text-muted-foreground">Retry recoveries</dt>
-              <dd className="col-span-2 text-right text-muted-foreground/70">Not tracked yet</dd>
+              <dt className="text-muted-foreground">Tier 2 attempted (last cycle)</dt>
+              <dd className="col-span-2 text-right tabular-nums">
+                {cryptoTier2Coverage.attemptedLastCycle ?? "Not available"}
+              </dd>
+              <dt className="text-muted-foreground">First-pass success / Retry-recovered</dt>
+              <dd className="col-span-2 text-right tabular-nums">
+                {cryptoTier2Coverage.firstPassSuccessLastCycle ?? "—"} /{" "}
+                {cryptoTier2Coverage.retryRecoveredLastCycle ?? "—"}
+              </dd>
+              <dt className="text-muted-foreground">Final failures (last cycle)</dt>
+              <dd className="col-span-2 text-right tabular-nums">
+                {cryptoTier2Coverage.finalFailureLastCycle ?? "Not available"}
+              </dd>
+              {cryptoTier2Coverage.failuresByCategoryLastCycle && (
+                <>
+                  <dt className="text-muted-foreground">Failure reasons</dt>
+                  <dd className="col-span-2 text-right text-xs">
+                    {Object.entries(cryptoTier2Coverage.failuresByCategoryLastCycle)
+                      .map(([category, count]) => `${category}:${count}`)
+                      .join(", ")}
+                  </dd>
+                </>
+              )}
             </dl>
           ) : (
             <span className="text-muted-foreground/70 text-sm">Not available</span>

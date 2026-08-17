@@ -1,5 +1,5 @@
 import "server-only";
-import { getPopularAssets } from "@/lib/market-data";
+import { getPopularAssets, type CryptoFetchCycleMetrics } from "@/lib/market-data";
 import { getCryptoTier2RotationCandidates } from "@/features/market-scanner/crypto-discovery";
 import {
   MARKET_UNIVERSE_COVERAGE,
@@ -93,10 +93,11 @@ export async function getMarketUniverseCandidates(): Promise<MarketUniverseCandi
  */
 export async function getMarketUniverseCandidatesWithCryptoDiscovery(
   evaluatedAt: string = new Date().toISOString(),
+  cryptoMetrics?: CryptoFetchCycleMetrics,
 ): Promise<MarketUniverseCandidate[]> {
   const [base, cryptoTier2] = await Promise.all([
     getMarketUniverseCandidates(),
-    getCryptoTier2RotationCandidates(evaluatedAt).catch((error) => {
+    getCryptoTier2RotationCandidates(evaluatedAt, cryptoMetrics).catch((error) => {
       console.error(
         "[market-scanner/universe] crypto TIER 2 rotation failed — continuing with the base universe only",
         error,

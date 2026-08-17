@@ -84,10 +84,14 @@ export type RadarCoverageDiagnostics = {
    * `rotatingScannedThisCycle` are LIVE counts, never the design constants —
    * `rotatingPoolSize`/`rotatingWindowSize` below ARE the design constants,
    * shown alongside so staff can see live vs. intended side by side.
-   * `retryRecoveries`/`firstPassFailures` are honestly `null`: the bounded
-   * single-retry fix (`fetchFmpJson`) only console-logs outcomes today,
-   * nothing persists a per-cycle retry-success counter yet — a real answer
-   * needs a schema addition, not a fabricated number.
+   * `attemptedLastCycle`/`firstPassSuccessLastCycle`/`retryRecoveredLastCycle`/
+   * `finalFailureLastCycle`/`failuresByCategoryLastCycle` are Crypto Coverage
+   * Instrumentation's real numbers (`background-orchestration/service.ts`'s
+   * `runGlobalMarketScan`, flattened into the most recent `GLOBAL_MARKET_SCAN`
+   * run's `orchestration_runs.payload.stageResults[0].counts` — no schema
+   * addition needed, the jsonb column already existed). `null` only if no
+   * GLOBAL_MARKET_SCAN run has ever recorded them (pre-instrumentation
+   * history) — never a fabricated number.
    */
   cryptoTier2Coverage: {
     alwaysOnCount: number;
@@ -97,8 +101,11 @@ export type RadarCoverageDiagnostics = {
     rotatingWindowSize: number;
     neverScanned: number;
     lastScanAt: string | null;
-    retryRecoveries: null;
-    firstPassFailures: null;
+    attemptedLastCycle: number | null;
+    firstPassSuccessLastCycle: number | null;
+    retryRecoveredLastCycle: number | null;
+    finalFailureLastCycle: number | null;
+    failuresByCategoryLastCycle: Record<string, number> | null;
   } | null;
 };
 
@@ -250,11 +257,26 @@ async function readCryptoTier2Coverage(
   supabase: ReturnType<typeof createAdminClient>,
 ): Promise<RadarCoverageDiagnostics["cryptoTier2Coverage"]> {
   try {
-    const { data, error } = await supabase
-      .from("global_candidates")
-      .select("symbol, coverage, updated_at")
-      .eq("asset_class", "crypto");
+    const [{ data, error }, { data: scanRuns }] = await Promise.all([
+      supabase.from("global_candidates").select("symbol, coverage, updated_at").eq("asset_class", "crypto"),
+      supabase
+        .from("orchestration_runs")
+        .select("payload")
+        .like("job_id", "job:GLOBAL_MARKET_SCAN:%")
+        .order("started_at", { ascending: false })
+        .limit(1),
+    ]);
     if (error || !data) return null;
+
+    const lastScanCounts = (scanRuns?.[0]?.payload as { stageResults?: { counts?: Record<string, number> }[] } | null)
+      ?.stageResults?.[0]?.counts;
+    const failuresByCategoryLastCycle = lastScanCounts
+      ? Object.fromEntries(
+          Object.entries(lastScanCounts)
+            .filter(([key]) => key.startsWith("cryptoTier2Failure_"))
+            .map(([key, value]) => [key.replace("cryptoTier2Failure_", ""), value]),
+        )
+      : null;
 
     const alwaysOnCount = data.filter((row) => row.coverage === "LIMITED").length;
     const rotatingRows = data.filter((row) => row.coverage === "SUPPORTED");
@@ -282,12 +304,117 @@ async function readCryptoTier2Coverage(
       rotatingWindowSize: CRYPTO_TIER2_WINDOW_SIZE,
       neverScanned,
       lastScanAt: lastScanMs === null ? null : new Date(lastScanMs).toISOString(),
-      retryRecoveries: null,
-      firstPassFailures: null,
+      attemptedLastCycle: lastScanCounts?.cryptoTier2Attempted ?? null,
+      firstPassSuccessLastCycle: lastScanCounts?.cryptoTier2FirstPassSuccess ?? null,
+      retryRecoveredLastCycle: lastScanCounts?.cryptoTier2RetryRecovered ?? null,
+      finalFailureLastCycle: lastScanCounts?.cryptoTier2FinalFailure ?? null,
+      failuresByCategoryLastCycle:
+        failuresByCategoryLastCycle && Object.keys(failuresByCategoryLastCycle).length > 0
+          ? failuresByCategoryLastCycle
+          : null,
     };
   } catch (error) {
     console.error("[admin/radar-diagnostics] reading crypto Tier 2 coverage failed", error);
     return null;
+  }
+}
+
+export type RecentScanCycle = {
+  startedAt: string;
+  durationMs: number | null;
+  universeSize: number;
+  enrichedCount: number;
+  filteredCount: number;
+  candidatesPersisted: number;
+  cryptoTier2Attempted: number | null;
+  cryptoTier2FirstPassSuccess: number | null;
+  cryptoTier2RetryRecovered: number | null;
+  cryptoTier2FinalFailure: number | null;
+};
+
+/**
+ * Radar admin diagnostics finish (Ultimate Pass Part 4 §3) — the last 10
+ * real `GLOBAL_MARKET_SCAN` cycles, each cycle's REAL counts already
+ * recorded on `orchestration_runs.payload` (Crypto Coverage Instrumentation
+ * + the pre-existing universe/filter/enrich counts) — no new table, no
+ * estimation. Deliberately does NOT try to also report "Radar situations
+ * created this cycle" here: `radar_situations` rows are created by
+ * `USER_EVALUATION`'s own RADAR_EVALUATION stage, a DIFFERENT job type on
+ * its own per-user cadence — joining that onto a `GLOBAL_MARKET_SCAN`
+ * cycle by nearest timestamp would fabricate a causal link that doesn't
+ * really exist between the two independent jobs. `getRecentUserEvaluationActivity`
+ * below reports that side honestly instead.
+ */
+export async function getRecentGlobalScanCycles(limit = 10): Promise<RecentScanCycle[]> {
+  try {
+    const supabase = createAdminClient();
+    const { data, error } = await supabase
+      .from("orchestration_runs")
+      .select("started_at, completed_at, payload")
+      .like("job_id", "job:GLOBAL_MARKET_SCAN:%")
+      .order("started_at", { ascending: false })
+      .limit(limit);
+    if (error || !data) return [];
+
+    return data.map((run) => {
+      const counts =
+        (run.payload as { stageResults?: { counts?: Record<string, number> }[] } | null)?.stageResults?.[0]
+          ?.counts ?? {};
+      const startedMs = Date.parse(run.started_at);
+      const completedMs = run.completed_at ? Date.parse(run.completed_at) : NaN;
+      return {
+        startedAt: run.started_at,
+        durationMs: Number.isFinite(startedMs) && Number.isFinite(completedMs) ? completedMs - startedMs : null,
+        universeSize: counts.universeSize ?? 0,
+        enrichedCount: counts.enrichedCount ?? 0,
+        filteredCount: counts.filteredCount ?? 0,
+        candidatesPersisted: counts.candidatesPersisted ?? 0,
+        cryptoTier2Attempted: counts.cryptoTier2Attempted ?? null,
+        cryptoTier2FirstPassSuccess: counts.cryptoTier2FirstPassSuccess ?? null,
+        cryptoTier2RetryRecovered: counts.cryptoTier2RetryRecovered ?? null,
+        cryptoTier2FinalFailure: counts.cryptoTier2FinalFailure ?? null,
+      };
+    });
+  } catch (error) {
+    console.error("[admin/radar-diagnostics] reading recent scan cycles failed", error);
+    return [];
+  }
+}
+
+export type AssetClassLastSuccess = { assetClass: string; lastQualifyingAt: string | null; lastSeenAt: string | null };
+
+/**
+ * "Last success by asset class" — `lastQualifyingAt` is the real signal an
+ * operator needs (when did this asset class last produce a materiality-
+ * passing candidate, i.e. actual useful output, not just an attempt);
+ * `lastSeenAt` (any row touched, qualifying or not) is included alongside
+ * so a class that's being scanned but never qualifying (a real "quiet
+ * class," not a broken one) is visibly different from a class that isn't
+ * being scanned at all.
+ */
+export async function getLastSuccessByAssetClass(): Promise<AssetClassLastSuccess[]> {
+  try {
+    const supabase = createAdminClient();
+    const { data, error } = await supabase
+      .from("global_candidates")
+      .select("asset_class, qualifies, updated_at");
+    if (error || !data) return [];
+
+    const byClass = new Map<string, { lastQualifyingAt: string | null; lastSeenAt: string | null }>();
+    for (const row of data) {
+      const entry = byClass.get(row.asset_class) ?? { lastQualifyingAt: null, lastSeenAt: null };
+      if (!entry.lastSeenAt || row.updated_at > entry.lastSeenAt) entry.lastSeenAt = row.updated_at;
+      if (row.qualifies && (!entry.lastQualifyingAt || row.updated_at > entry.lastQualifyingAt)) {
+        entry.lastQualifyingAt = row.updated_at;
+      }
+      byClass.set(row.asset_class, entry);
+    }
+    return Array.from(byClass.entries())
+      .map(([assetClass, v]) => ({ assetClass, ...v }))
+      .sort((a, b) => a.assetClass.localeCompare(b.assetClass));
+  } catch (error) {
+    console.error("[admin/radar-diagnostics] reading last-success-by-asset-class failed", error);
+    return [];
   }
 }
 

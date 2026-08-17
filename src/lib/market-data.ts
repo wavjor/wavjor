@@ -210,9 +210,29 @@ function retryDelay(): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, delay));
 }
 
+/**
+ * Crypto Coverage Instrumentation — an optional, additive attempt-outcome
+ * hook. Every existing caller omits it (default `undefined`, checked with
+ * `?.()`), so this changes zero behavior for any pre-existing call site; it
+ * exists so a caller that specifically needs real ATTEMPT/FIRST-PASS/RETRY/
+ * FINAL success-rate numbers (currently only the crypto Tier 1/Tier 2 fetch
+ * path) can observe each attempt's outcome without `fetchFmpJson` itself
+ * knowing anything about crypto, cycles, or persistence.
+ */
+export type FetchAttemptOutcome = {
+  attempt: number;
+  succeeded: boolean;
+  category: ProviderFailureCategory | null;
+};
+
 export async function fetchFmpJson<T>(
   url: string,
-  options: { endpointFamily: string; symbol?: string; timeoutMs: number },
+  options: {
+    endpointFamily: string;
+    symbol?: string;
+    timeoutMs: number;
+    onAttempt?: (outcome: FetchAttemptOutcome) => void;
+  },
 ): Promise<T | null> {
   for (let attempt = 1; attempt <= FETCH_RETRY_MAX_ATTEMPTS; attempt++) {
     const isLastAttempt = attempt === FETCH_RETRY_MAX_ATTEMPTS;
@@ -226,9 +246,11 @@ export async function fetchFmpJson<T>(
     } catch (error) {
       const category = classifyProviderFetchError(error);
       if (!isLastAttempt && RETRYABLE_CATEGORIES.has(category)) {
+        options.onAttempt?.({ attempt, succeeded: false, category });
         await retryDelay();
         continue;
       }
+      options.onAttempt?.({ attempt, succeeded: false, category });
       logProviderFallback({
         provider: "fmp",
         endpointFamily: options.endpointFamily,
@@ -241,9 +263,11 @@ export async function fetchFmpJson<T>(
     if (!response.ok) {
       const category = classifyProviderResponseStatus(response.status);
       if (!isLastAttempt && RETRYABLE_CATEGORIES.has(category)) {
+        options.onAttempt?.({ attempt, succeeded: false, category });
         await retryDelay();
         continue;
       }
+      options.onAttempt?.({ attempt, succeeded: false, category });
       logProviderFallback({
         provider: "fmp",
         endpointFamily: options.endpointFamily,
@@ -254,8 +278,11 @@ export async function fetchFmpJson<T>(
       return null;
     }
     try {
-      return (await response.json()) as T;
+      const parsed = (await response.json()) as T;
+      options.onAttempt?.({ attempt, succeeded: true, category: null });
+      return parsed;
     } catch {
+      options.onAttempt?.({ attempt, succeeded: false, category: "malformed-response" });
       logProviderFallback({
         provider: "fmp",
         endpointFamily: options.endpointFamily,
@@ -653,7 +680,10 @@ type FmpFullQuote = {
   volume?: number;
 };
 
-async function fetchFullQuote(fmpSymbol: string): Promise<{
+async function fetchFullQuote(
+  fmpSymbol: string,
+  onAttempt?: (outcome: FetchAttemptOutcome) => void,
+): Promise<{
   name: string;
   price: number;
   changePercent: number;
@@ -666,6 +696,7 @@ async function fetchFullQuote(fmpSymbol: string): Promise<{
     endpointFamily: "quote",
     symbol: fmpSymbol,
     timeoutMs: 5000,
+    onAttempt,
   });
   if (!data) return null;
 
@@ -822,8 +853,32 @@ function chunk<T>(items: T[], size: number): T[][] {
   return chunks;
 }
 
+/**
+ * Crypto Coverage Instrumentation — real per-cycle ATTEMPT/FIRST-PASS/RETRY/
+ * FINAL numbers for the Tier 1/Tier 2 crypto fetch path, the exact
+ * observability gap `admin/radar-diagnostics.ts` previously left `null`
+ * ("only console-logs outcomes today, nothing persists a per-cycle retry-
+ * success counter yet — a real answer needs a schema addition, not a
+ * fabricated number"). No schema addition needed after all: this is
+ * additive, in-memory, per-call data the caller (`universe.ts`'s crypto
+ * discovery, wired into `background-orchestration/service.ts`) threads into
+ * the existing `orchestration_runs.payload` jsonb.
+ */
+export type CryptoFetchCycleMetrics = {
+  attempted: number;
+  firstPassSuccess: number;
+  retryRecovered: number;
+  finalFailure: number;
+  failuresByCategory: Partial<Record<ProviderFailureCategory, number>>;
+};
+
+export function createCryptoFetchCycleMetrics(): CryptoFetchCycleMetrics {
+  return { attempted: 0, firstPassSuccess: 0, retryRecovered: 0, finalFailure: 0, failuresByCategory: {} };
+}
+
 export async function getCryptoQuotesForSymbols(
   symbols: { symbol: string; name: string }[],
+  metrics?: CryptoFetchCycleMetrics,
 ): Promise<LiveAssetSummary[]> {
   const results: (LiveAssetSummary | null)[] = [];
   const chunks = chunk(symbols, CRYPTO_QUOTE_CHUNK_SIZE);
@@ -832,8 +887,23 @@ export async function getCryptoQuotesForSymbols(
     if (i > 0) await new Promise((resolve) => setTimeout(resolve, CRYPTO_QUOTE_CHUNK_DELAY_MS));
     const chunkResults = await Promise.all(
       chunks[i].map(async (item): Promise<LiveAssetSummary | null> => {
+        if (metrics) metrics.attempted += 1;
+        const outcomes: FetchAttemptOutcome[] = [];
         const fmpSymbol = toFmpSymbol(item.symbol, "crypto");
-        const full = await fetchFullQuote(fmpSymbol);
+        const full = await fetchFullQuote(fmpSymbol, metrics ? (o) => outcomes.push(o) : undefined);
+        if (metrics) {
+          const lastSucceeded = outcomes.at(-1)?.succeeded === true;
+          if (lastSucceeded) {
+            if (outcomes.length === 1) metrics.firstPassSuccess += 1;
+            else metrics.retryRecovered += 1;
+          } else {
+            metrics.finalFailure += 1;
+            const lastCategory = outcomes.at(-1)?.category;
+            if (lastCategory) {
+              metrics.failuresByCategory[lastCategory] = (metrics.failuresByCategory[lastCategory] ?? 0) + 1;
+            }
+          }
+        }
         if (!full) return null;
         return {
           symbol: item.symbol,
