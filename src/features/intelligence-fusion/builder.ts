@@ -260,6 +260,7 @@ function finalizeSituation(draft: SituationDraft, facts: FusionFactsInput): Fuse
     macroRegime: draft.macroRegime,
     evidence,
     conflicts,
+    anchorDirection: draft.direction,
   });
   const relevance = computeFusionRelevance({
     affectedAssets,

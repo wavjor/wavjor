@@ -8,7 +8,7 @@ import type {
   FusionRelevance,
   FusionResearchNeed,
 } from "@/features/intelligence-fusion/types";
-import type { FinancialEvent } from "@/features/event-intelligence/types";
+import type { FinancialEvent, FinancialEventDirection } from "@/features/event-intelligence/types";
 import type { MacroFact } from "@/features/macro-intelligence/types";
 
 /**
@@ -130,6 +130,24 @@ export type ImportanceInput = {
   macroRegime: MacroFact["regime"];
   evidence: FusedEvidence[];
   conflicts: FusionConflict[];
+  /**
+   * Ultimate Pass Part 5 §1/§3 — the situation's own anchoring direction.
+   * Root-caused a real production case: an UNCLASSIFIED news event (no
+   * confident event-type match, `direction: "UNKNOWN"`) on a heavily-covered
+   * symbol (TSLA) still reached `importanceBand: "HIGH"`, purely because
+   * `relationship`/`signal` family evidence — which exists for that ticker
+   * on almost any given day, regardless of this specific article's content —
+   * happened to also be present, satisfying `CROSS_DOMAIN_ALIGNMENT_MIN_FAMILIES`.
+   * The bonus is meant to reward genuine independent corroboration of a
+   * real directional claim (price+volume+relative-strength agreeing IS a
+   * strong signal); it was never meant to reward "this popular ticker has
+   * routine unrelated activity today" for a situation with no directional
+   * read to actually corroborate. Gating on a real (non-UNKNOWN) direction
+   * fixes exactly that case and changes nothing for the common case — every
+   * ASSET_MOVE/SECTOR_MOVE/MARKET_MOVE situation and every confidently-
+   * classified COMPANY_EVENT already has a real direction.
+   */
+  anchorDirection: FinancialEventDirection;
 };
 
 export function computeFusionImportance(input: ImportanceInput): FusionImportance {
@@ -174,9 +192,15 @@ export function computeFusionImportance(input: ImportanceInput): FusionImportanc
   const liveFamilies = new Set(
     input.evidence.filter((item) => !item.isSimulated).map((item) => item.family),
   );
-  if (liveFamilies.size >= CROSS_DOMAIN_ALIGNMENT_MIN_FAMILIES && input.conflicts.length === 0) {
+  if (
+    liveFamilies.size >= CROSS_DOMAIN_ALIGNMENT_MIN_FAMILIES &&
+    input.conflicts.length === 0 &&
+    input.anchorDirection !== "UNKNOWN"
+  ) {
     score += CROSS_DOMAIN_ALIGNMENT_BONUS;
     reasons.push("bonus:cross-domain-alignment");
+  } else if (liveFamilies.size >= CROSS_DOMAIN_ALIGNMENT_MIN_FAMILIES && input.anchorDirection === "UNKNOWN") {
+    reasons.push("no-bonus:cross-domain-alignment-needs-a-real-direction");
   }
 
   const band =

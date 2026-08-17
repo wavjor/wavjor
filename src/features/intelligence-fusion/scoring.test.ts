@@ -103,6 +103,7 @@ describe("computeFusionImportance", () => {
     macroRegime: null,
     evidence: [],
     conflicts: [],
+    anchorDirection: "POSITIVE" as const,
   };
 
   it("bases event importance on 5D materiality", () => {
@@ -172,6 +173,38 @@ describe("computeFusionImportance", () => {
     expect(inverted.score).toBeGreaterThan(trend.score);
   });
 
+  it("Ultimate Pass Part 5 §1/§3 -- an UNCLASSIFIED/undirected COMPANY_EVENT does NOT get the cross-domain-alignment bonus from a heavily-covered ticker's routine unrelated activity (real production case: TSLA, event/relationship/signal families present, direction UNKNOWN, importance wrongly reached HIGH)", () => {
+    const undirected = computeFusionImportance({
+      ...baseInput,
+      situationType: "COMPANY_EVENT",
+      eventMateriality: "MODERATE",
+      anchorDirection: "UNKNOWN",
+      evidence: [
+        evidence({ refId: "a", family: "event" }),
+        evidence({ refId: "b", family: "relationship" }),
+        evidence({ refId: "c", family: "signal" }),
+      ],
+    });
+    expect(undirected.reasons).not.toContain("bonus:cross-domain-alignment");
+    expect(undirected.band).not.toBe("HIGH");
+
+    // The exact same evidence shape, but with a real direction, still earns
+    // the bonus -- this is a directional gate, not a blanket removal.
+    const directed = computeFusionImportance({
+      ...baseInput,
+      situationType: "COMPANY_EVENT",
+      eventMateriality: "MODERATE",
+      anchorDirection: "POSITIVE",
+      evidence: [
+        evidence({ refId: "a", family: "event" }),
+        evidence({ refId: "b", family: "relationship" }),
+        evidence({ refId: "c", family: "signal" }),
+      ],
+    });
+    expect(directed.reasons).toContain("bonus:cross-domain-alignment");
+    expect(directed.band).toBe("HIGH");
+  });
+
   it("takes no personal input — the input contract has no holdings/watchlist/weight field", () => {
     const inputKeys = [
       "situationType",
@@ -180,6 +213,7 @@ describe("computeFusionImportance", () => {
       "macroRegime",
       "evidence",
       "conflicts",
+      "anchorDirection",
     ];
     expect(Object.keys({ ...baseInput, situationType: "ASSET_MOVE" as const }).sort()).toEqual(
       [...inputKeys].sort(),
