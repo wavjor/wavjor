@@ -76,9 +76,16 @@ test.describe("Opportunities (production, authenticated)", () => {
 
       if (rowCount > 0 || hasFeatured) {
         // Open the first available item's detail drawer via a real click —
-        // the exact same interaction a real user performs.
-        const firstClickable = hasFeatured ? featuredCard : rows.first();
-        await firstClickable.click();
+        // the exact same interaction a real user performs. `onOpenDetail`
+        // is bound to the whole row for `opportunity-row`, but only to the
+        // "Why Wavjor thinks this" link inside `opportunity-featured-card`
+        // (opportunity-card.tsx) — clicking the featured card's outer
+        // container does nothing.
+        if (hasFeatured) {
+          await featuredCard.getByRole("button", { name: /Why Wavjor thinks this/i }).click();
+        } else {
+          await rows.first().click();
+        }
 
         const drawer = page.getByTestId("radar-intelligence-drawer");
         await expect(drawer).toBeVisible({ timeout: 10_000 });
