@@ -259,3 +259,90 @@ describe("market-data.ts provider fallback observability", () => {
     expect(quoteA?.currency).toBe(quoteB?.currency);
   });
 });
+
+describe("getCryptoQuotesForSymbols — bounded burst concurrency", () => {
+  const originalEnv = { ...process.env };
+
+  beforeEach(() => {
+    vi.resetModules();
+    process.env.VITE_FMP_API_KEY = "test-fmp-key";
+  });
+
+  afterEach(() => {
+    process.env = { ...originalEnv };
+    vi.unstubAllGlobals();
+  });
+
+  it("never has more than CRYPTO_QUOTE_CHUNK_SIZE (5) FMP requests in flight at once — the exact burst diagnosed live in production", async () => {
+    let inFlight = 0;
+    let maxInFlight = 0;
+    global.fetch = vi.fn(async (url: unknown) => {
+      if (typeof url !== "string" || !url.includes("financialmodelingprep.com")) {
+        return { ok: true, status: 200, json: async () => ({}) };
+      }
+      inFlight++;
+      maxInFlight = Math.max(maxInFlight, inFlight);
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      inFlight--;
+      return { ok: true, status: 200, json: async () => [{ symbol: "X", name: "X", price: 1, changePercentage: 0 }] };
+    }) as unknown as typeof fetch;
+    const { getCryptoQuotesForSymbols } = await import("@/lib/market-data");
+
+    const symbols = Array.from({ length: 15 }, (_, i) => ({ symbol: `SYM${i}`, name: `Symbol ${i}` }));
+    await getCryptoQuotesForSymbols(symbols);
+
+    expect(maxInFlight).toBeLessThanOrEqual(5);
+  });
+
+  it("still returns a result for every symbol across chunk boundaries, in the original order", async () => {
+    global.fetch = vi.fn(async (url: unknown) => {
+      if (typeof url !== "string" || !url.includes("financialmodelingprep.com")) {
+        return { ok: true, status: 200, json: async () => ({}) };
+      }
+      const symbol = new URL(url).searchParams.get("symbol");
+      return { ok: true, status: 200, json: async () => [{ symbol, name: symbol, price: 1, changePercentage: 0 }] };
+    }) as unknown as typeof fetch;
+    const { getCryptoQuotesForSymbols } = await import("@/lib/market-data");
+
+    const symbols = Array.from({ length: 12 }, (_, i) => ({ symbol: `SYM${i}`, name: `Symbol ${i}` }));
+    const results = await getCryptoQuotesForSymbols(symbols);
+
+    expect(results.map((r) => r.symbol)).toEqual(symbols.map((s) => s.symbol));
+  });
+
+  it("filters out a symbol that fails, without dropping the rest of its chunk or later chunks", async () => {
+    global.fetch = vi.fn(async (url: unknown) => {
+      if (typeof url !== "string" || !url.includes("financialmodelingprep.com")) {
+        return { ok: true, status: 200, json: async () => ({}) };
+      }
+      const symbol = new URL(url).searchParams.get("symbol");
+      if (symbol === "FAILUSD") return { ok: false, status: 402 };
+      return { ok: true, status: 200, json: async () => [{ symbol, name: symbol, price: 1, changePercentage: 0 }] };
+    }) as unknown as typeof fetch;
+    const { getCryptoQuotesForSymbols } = await import("@/lib/market-data");
+
+    const symbols = [
+      { symbol: "OK1", name: "OK1" },
+      { symbol: "FAIL", name: "FAIL" },
+      { symbol: "OK2", name: "OK2" },
+    ];
+    const results = await getCryptoQuotesForSymbols(symbols);
+
+    expect(results.map((r) => r.symbol).sort()).toEqual(["OK1", "OK2"]);
+  });
+
+  it("a small symbol list (single chunk) resolves without an inter-chunk delay", async () => {
+    global.fetch = vi.fn(async (url: unknown) => {
+      if (typeof url !== "string" || !url.includes("financialmodelingprep.com")) {
+        return { ok: true, status: 200, json: async () => ({}) };
+      }
+      const symbol = new URL(url).searchParams.get("symbol");
+      return { ok: true, status: 200, json: async () => [{ symbol, name: symbol, price: 1, changePercentage: 0 }] };
+    }) as unknown as typeof fetch;
+    const { getCryptoQuotesForSymbols } = await import("@/lib/market-data");
+
+    const start = Date.now();
+    await getCryptoQuotesForSymbols([{ symbol: "ONE", name: "One" }]);
+    expect(Date.now() - start).toBeLessThan(300);
+  });
+});

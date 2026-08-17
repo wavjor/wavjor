@@ -801,28 +801,57 @@ async function getCuratedCategoryAssets(category: AssetCategory): Promise<LiveAs
  * failed/missing quote just drops that symbol from this cycle's results,
  * never fabricates one.
  */
+/**
+ * Live production evidence (Radar crypto rotation verification): firing the
+ * full Tier 2 rotation window (up to 15 symbols) as one simultaneous
+ * `Promise.all` burst left roughly 40% of symbols failing consistently
+ * across cycles — the SAME symbols, still individually valid when probed in
+ * isolation seconds later — even after `fetchFmpJson`'s own bounded retry
+ * (a short jittered delay wasn't enough to clear whatever burst-concurrency
+ * limit FMP enforces). Chunking the burst itself, not just retrying after
+ * the fact, addresses the cause directly: never more than
+ * `CRYPTO_QUOTE_CHUNK_SIZE` requests in flight to FMP from this call at
+ * once, with a short pause between chunks.
+ */
+const CRYPTO_QUOTE_CHUNK_SIZE = 5;
+const CRYPTO_QUOTE_CHUNK_DELAY_MS = 350;
+
+function chunk<T>(items: T[], size: number): T[][] {
+  const chunks: T[][] = [];
+  for (let i = 0; i < items.length; i += size) chunks.push(items.slice(i, i + size));
+  return chunks;
+}
+
 export async function getCryptoQuotesForSymbols(
   symbols: { symbol: string; name: string }[],
 ): Promise<LiveAssetSummary[]> {
-  const results = await Promise.all(
-    symbols.map(async (item): Promise<LiveAssetSummary | null> => {
-      const fmpSymbol = toFmpSymbol(item.symbol, "crypto");
-      const full = await fetchFullQuote(fmpSymbol);
-      if (!full) return null;
-      return {
-        symbol: item.symbol,
-        name: full.name && full.name !== fmpSymbol ? full.name : item.name,
-        price: full.price,
-        changePercent: full.changePercent,
-        marketCap: full.marketCap,
-        volume: full.volume,
-        currency: "USD",
-        category: "crypto",
-        sentiment: deriveSentiment(full.changePercent),
-        aiSentimentScore: deriveAiScore(full.changePercent, full.volume),
-      };
-    }),
-  );
+  const results: (LiveAssetSummary | null)[] = [];
+  const chunks = chunk(symbols, CRYPTO_QUOTE_CHUNK_SIZE);
+
+  for (let i = 0; i < chunks.length; i++) {
+    if (i > 0) await new Promise((resolve) => setTimeout(resolve, CRYPTO_QUOTE_CHUNK_DELAY_MS));
+    const chunkResults = await Promise.all(
+      chunks[i].map(async (item): Promise<LiveAssetSummary | null> => {
+        const fmpSymbol = toFmpSymbol(item.symbol, "crypto");
+        const full = await fetchFullQuote(fmpSymbol);
+        if (!full) return null;
+        return {
+          symbol: item.symbol,
+          name: full.name && full.name !== fmpSymbol ? full.name : item.name,
+          price: full.price,
+          changePercent: full.changePercent,
+          marketCap: full.marketCap,
+          volume: full.volume,
+          currency: "USD",
+          category: "crypto",
+          sentiment: deriveSentiment(full.changePercent),
+          aiSentimentScore: deriveAiScore(full.changePercent, full.volume),
+        };
+      }),
+    );
+    results.push(...chunkResults);
+  }
+
   return results.filter((result): result is LiveAssetSummary => result !== null);
 }
 
