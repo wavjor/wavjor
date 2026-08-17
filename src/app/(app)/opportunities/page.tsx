@@ -60,11 +60,23 @@ export default async function OpportunitiesPage({
   // parallel session model). Only resolved when there's a real feed to
   // attach a status line to.
   let statusBanner: OpportunitiesStatusBanner | null = null;
+  // Ultimate Pass Part 4 §4 — RADAR_LAST_CHECKED, a REAL and DIFFERENT
+  // signal from `result.scanStatus.lastScannedAt` ("last time evidence
+  // actually changed"): this is the heartbeat, `getServerWavjorActivityStatus()`'s
+  // `lastCheckedAt`, which advances every ~10-20min cycle regardless of
+  // whether anything material happened. Both were already computed on this
+  // page (`activityStatus` was fetched only to feed `resolveOpportunitiesStatusBanner`
+  // and then discarded) — this just also renders the raw timestamp instead
+  // of collapsing it into the SYSTEM_DELAYED/STALE/MARKET_CLOSED banner
+  // alone, so a healthy-but-quiet state reads as "Radar checked 8m ago ·
+  // Last new opportunity 2d ago" rather than one ambiguous line.
+  let radarLastCheckedAt: string | null = null;
   if (result.status === "OK") {
     const [activityStatus, marketStatus] = await Promise.all([
       getServerWavjorActivityStatus(),
       getServerMarketStatusForUser(),
     ]);
+    radarLastCheckedAt = activityStatus.lastCheckedAt;
     statusBanner = resolveOpportunitiesStatusBanner({
       isStale: result.scanStatus.isStale,
       activityState: activityStatus.state,
@@ -86,10 +98,11 @@ export default async function OpportunitiesPage({
             <p className="text-muted-foreground text-xs">
               {result.scanStatus.scannedCount} scanned · {result.totalMatching} opportunit
               {result.totalMatching === 1 ? "y" : "ies"} available
+              {radarLastCheckedAt && <> · Radar checked {formatRelativeTime(radarLastCheckedAt)}</>}
               {result.scanStatus.lastScannedAt && (
                 <>
                   {" "}
-                  · Opportunity data updated {formatRelativeTime(result.scanStatus.lastScannedAt)}
+                  · Last new opportunity {formatRelativeTime(result.scanStatus.lastScannedAt)}
                 </>
               )}
             </p>
