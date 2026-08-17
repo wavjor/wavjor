@@ -9,7 +9,6 @@ import { RadarIntelligenceDrawer } from "@/components/dashboard/radar-intelligen
 import { HUMAN_ACTION_TONE_TEXT_CLASS } from "@/components/dashboard/human-action-tone";
 import type { DashboardToday, DashboardTodayItem } from "@/components/dashboard/today-types";
 import type { RadarIntelligencePresentation } from "@/features/background-intelligence/radar-intelligence-presentation";
-import { buildConfidenceDisplay } from "@/features/human-action-engine/presentation";
 
 /**
  * Dashboard Intelligence Consolidation V2 — "Today," the ONE primary
@@ -26,37 +25,44 @@ import { buildConfidenceDisplay } from "@/features/human-action-engine/presentat
 const CARD_CLASS =
   "group border-border/50 bg-white/[0.02] hover:border-intelligence/30 hover:shadow-edge-intelligence flex h-full flex-col gap-2.5 rounded-2xl border p-5 text-left transition-colors duration-200 hover:-translate-y-0.5 hover:bg-white/[0.035] focus-visible:ring-ring/50 focus-visible:ring-2 focus-visible:outline-none";
 
+/** Locale-aware equivalent of `human-action-engine/presentation.ts`'s `buildConfidenceDisplay` — same exact logic, rendered from the raw `confidenceBand` enum via `t()` instead of a pre-baked English string. Kept local to this component rather than changing the shared helper's signature, since that helper has other non-Dashboard callers not audited in this pass. */
+function useConfidenceText(item: DashboardTodayItem): string {
+  const t = useTranslations("dashboard");
+  const tBand = useTranslations("confidenceBand");
+  if (item.confidencePercent <= 0) {
+    return item.isCriticalOverride ? t("criticalOverride") : t("confidenceUnavailable");
+  }
+  return t("confidenceWithPercent", { label: tBand(item.confidenceBand), percent: item.confidencePercent });
+}
+
 function TodayCardBody({ item }: { item: DashboardTodayItem }) {
   const t = useTranslations("dashboard");
+  const tAction = useTranslations("humanAction");
+  const tBasis = useTranslations("decisionBasis");
+  const confidenceText = useConfidenceText(item);
   return (
     <>
       <div className="flex items-baseline justify-between gap-3">
         <span className="text-muted-foreground text-xs font-semibold tracking-[0.12em] uppercase">
           {item.symbol}
         </span>
-        {item.changedFromLabel && (
+        {item.changedFrom && (
           <span className="text-muted-foreground/70 shrink-0 text-[11px] font-medium">
-            {item.changedFromLabel}
+            {t("changedFrom", { label: tAction(item.changedFrom) })}
           </span>
         )}
       </div>
       <p className={cn("font-heading text-lg leading-tight font-bold", HUMAN_ACTION_TONE_TEXT_CLASS[item.tone])}>
-        {item.actionLabel}
+        {tAction(item.action)}
       </p>
       <span className="text-muted-foreground/70 text-[10px] font-semibold tracking-[0.14em] uppercase">
-        {t("basedOn", { basis: item.decisionBasisLabel })}
+        {t("basedOn", { basis: tBasis(item.decisionBasis) })}
       </span>
       <p className="text-foreground/85 text-sm leading-relaxed">{item.reason}</p>
       {item.watchNext.length > 0 && (
         <p className="text-muted-foreground/70 text-xs">{t("watching", { items: item.watchNext.join(" · ") })}</p>
       )}
-      <p className="text-muted-foreground mt-auto text-xs">
-        {buildConfidenceDisplay({
-          confidenceLabel: item.confidenceLabel,
-          confidencePercent: item.confidencePercent,
-          isCriticalOverride: item.isCriticalOverride,
-        }).text}
-      </p>
+      <p className="text-muted-foreground mt-auto text-xs">{confidenceText}</p>
     </>
   );
 }

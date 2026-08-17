@@ -187,6 +187,29 @@
     "monitoringSituations": "{count, plural, one {# durum izleniyor} other {# durum izleniyor}}",
     "needsAttentionCount": "{count, plural, one {# dikkat gerektiriyor} other {# dikkat gerektiriyor}}",
     "openOpportunities": "Fırsatları Aç",
-    "checkedAt": "{time} kontrol edildi"
+    "checkedAt": "{time} kontrol edildi",
+    "criticalOverride": "Kritik geçersiz kılma",
+    "confidenceUnavailable": "Güven değeri yok",
+    "confidenceWithPercent": "{label} · %{percent}",
+    "changedFrom": "Önceki: {label}"
+  },
+  "decisionBasis": {
+    "MARKET_THESIS": "Piyasa kanıtı",
+    "PERSONAL_RISK_FIT": "Risk profiliniz",
+    "POSITION_RISK": "Bu pozisyon",
+    "CONCENTRATION": "Portföy yoğunlaşması",
+    "CAPITAL": "Kullanılabilir sermaye",
+    "MIXED": "Birden fazla faktör"
+  },
+  "confidenceBand": {
+    "LOW": "Düşük güven",
+    "MODERATE": "Orta güven",
+    "HIGH": "Yüksek güven"
+  },
+  "urgency": {
+    "LOW": "Düşük aciliyet",
+    "MEDIUM": "Orta aciliyet",
+    "HIGH": "Yüksek aciliyet",
+    "CRITICAL": "Kritik"
   }
 }

@@ -187,6 +187,29 @@
     "monitoringSituations": "{count, plural, one {Monitoring # situation} other {Monitoring # situations}}",
     "needsAttentionCount": "{count, plural, one {# needs attention} other {# need attention}}",
     "openOpportunities": "Open Opportunities",
-    "checkedAt": "Checked {time}"
+    "checkedAt": "Checked {time}",
+    "criticalOverride": "Critical override",
+    "confidenceUnavailable": "Confidence unavailable",
+    "confidenceWithPercent": "{label} · {percent}%",
+    "changedFrom": "Changed from {label}"
+  },
+  "decisionBasis": {
+    "MARKET_THESIS": "Market evidence",
+    "PERSONAL_RISK_FIT": "Your risk profile",
+    "POSITION_RISK": "This position",
+    "CONCENTRATION": "Portfolio concentration",
+    "CAPITAL": "Available capital",
+    "MIXED": "Multiple factors"
+  },
+  "confidenceBand": {
+    "LOW": "Low confidence",
+    "MODERATE": "Moderate confidence",
+    "HIGH": "High confidence"
+  },
+  "urgency": {
+    "LOW": "Low urgency",
+    "MEDIUM": "Medium urgency",
+    "HIGH": "High urgency",
+    "CRITICAL": "Critical"
   }
 }

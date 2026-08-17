@@ -67,7 +67,7 @@ describe("composeDashboardToday — qualification (Phase 4/11/12)", () => {
     const transitions = [transition({ symbol: "TSLA", from: "CONSIDER_REDUCING", to: "HOLD", recovery: true })];
     const today = composeDashboardToday({ snapshots, recentTransitions: transitions });
     expect(today.items).toHaveLength(1);
-    expect(today.items[0].changedFromLabel).toBe("Changed from Consider reducing");
+    expect(today.items[0].changedFrom).toBe("CONSIDER_REDUCING");
   });
 
   it("only material transitions count — a non-material one never qualifies a HOLD", () => {
@@ -80,12 +80,12 @@ describe("composeDashboardToday — qualification (Phase 4/11/12)", () => {
   it("Production Decision Consistency Fix Phase 27/28 — a superseded transition (Hold->Sell->Hold) never shows a stale 'Changed from' badge", () => {
     // Only the LATEST transition (Sell -> Hold) is in the lookback window
     // here — `transition.to` (HOLD) DOES match the current snapshot action
-    // (HOLD), so the badge should read "Changed from Consider selling", not
-    // be suppressed. This is the CORRECT outcome for a real recovery.
+    // (HOLD), so `changedFrom` should carry CONSIDER_SELLING, not be
+    // suppressed. This is the CORRECT outcome for a real recovery.
     const snapshots = [snapshot({ symbol: "TSLA", action: "HOLD", owned: true })];
     const transitions = [transition({ symbol: "TSLA", from: "CONSIDER_SELLING", to: "HOLD", recovery: true })];
     const today = composeDashboardToday({ snapshots, recentTransitions: transitions });
-    expect(today.items[0].changedFromLabel).toBe("Changed from Consider selling");
+    expect(today.items[0].changedFrom).toBe("CONSIDER_SELLING");
   });
 
   it("Production Decision Consistency Fix Phase 27/28 — a transition whose `to` no longer matches the current action is never shown as 'Changed from'", () => {
@@ -97,7 +97,7 @@ describe("composeDashboardToday — qualification (Phase 4/11/12)", () => {
     const snapshots = [snapshot({ symbol: "TSLA", action: "CONSIDER_REDUCING", owned: true })];
     const transitions = [transition({ symbol: "TSLA", from: "HOLD", to: "CONSIDER_SELLING" })];
     const today = composeDashboardToday({ snapshots, recentTransitions: transitions });
-    expect(today.items[0].changedFromLabel).toBeNull();
+    expect(today.items[0].changedFrom).toBeNull();
   });
 });
 

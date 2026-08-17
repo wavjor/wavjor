@@ -4,7 +4,6 @@ import { buildRadarIntelligencePresentation } from "@/features/background-intell
 import { buildHumanActionPresentationFromSnapshot } from "@/features/decision-tracking/presentation";
 import { buildDecisionSnapshotFixture } from "@/features/decision-tracking/test-fixtures";
 import { buildRadarSituationRecordFixture } from "@/features/thesis-lifecycle/test-fixtures";
-import { HUMAN_ACTION_LABEL } from "@/features/human-action-engine/types";
 
 /**
  * Production Decision Consistency Fix Phase 34/35/36 — the permanent
@@ -47,19 +46,19 @@ describe("Cross-surface decision consistency canary", () => {
     latestSnapshot: ONDS_SNAPSHOT,
   };
 
-  it("ownership+action invariant — Dashboard Today, and the shared Radar/Opportunities/Drawer presentation, agree on the exact same action label", () => {
+  it("ownership+action invariant — Dashboard Today, and the shared Radar/Opportunities/Drawer presentation, agree on the exact same canonical action — locale-independent by construction, since Dashboard Today now carries the raw enum, never a pre-baked label", () => {
     const today = composeDashboardToday({ snapshots: [ONDS_SNAPSHOT], recentTransitions: [] });
-    const dashboardLabel = today.items[0].actionLabel;
+    const dashboardAction = today.items[0].action;
 
     // The SAME function `opportunity-card.tsx`, `wavjor-radar.tsx`, and
     // `radar-intelligence-drawer.tsx` all consume — standing in for all
     // three since they share this one presentation object.
     const sharedPresentation = buildRadarIntelligencePresentation(ONDS_RECORD, HUMAN_ACTION_CONTEXT);
-    const sharedLabel = sharedPresentation.humanAction?.label;
+    const sharedAction = sharedPresentation.humanAction?.action;
 
-    expect(dashboardLabel).toBe("Consider selling");
-    expect(sharedLabel).toBe("Consider selling");
-    expect(dashboardLabel).toBe(sharedLabel);
+    expect(dashboardAction).toBe("CONSIDER_SELLING");
+    expect(sharedAction).toBe("CONSIDER_SELLING");
+    expect(dashboardAction).toBe(sharedAction);
     expect(sharedPresentation.humanActionSource).toBe("SNAPSHOT");
   });
 
@@ -67,7 +66,7 @@ describe("Cross-surface decision consistency canary", () => {
     const today = composeDashboardToday({ snapshots: [ONDS_SNAPSHOT], recentTransitions: [] });
     const sharedPresentation = buildRadarIntelligencePresentation(ONDS_RECORD, HUMAN_ACTION_CONTEXT);
 
-    expect(today.items[0].actionLabel).not.toBe(HUMAN_ACTION_LABEL.WAIT);
+    expect(today.items[0].action).not.toBe("WAIT");
     expect(sharedPresentation.humanAction?.action).not.toBe("WAIT");
   });
 

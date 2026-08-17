@@ -29,6 +29,7 @@ export function ImportantOpportunities({
   className?: string;
 }) {
   const t = useTranslations("dashboard");
+  const tAction = useTranslations("humanAction");
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [drawerOpen, setDrawerOpen] = useState(false);
 
@@ -60,7 +61,7 @@ export function ImportantOpportunities({
                   <p className="flex items-baseline gap-2">
                     <span className="text-foreground text-sm font-semibold">{item.symbol}</span>
                     <span className={cn("text-sm font-semibold", HUMAN_ACTION_TONE_TEXT_CLASS[item.tone])}>
-                      {item.actionLabel}
+                      {tAction(item.action)}
                     </span>
                   </p>
                   <p className="text-muted-foreground truncate text-xs leading-relaxed">{item.reason}</p>

@@ -1,7 +1,6 @@
 import { HUMAN_ACTION_LABEL } from "@/features/human-action-engine/types";
 import type { HumanAction } from "@/features/human-action-engine/types";
-import { CONFIDENCE_LABEL, TONE_BY_ACTION } from "@/features/human-action-engine/presentation";
-import { DECISION_BASIS_LABEL } from "@/features/human-action-engine/decision-basis";
+import { TONE_BY_ACTION } from "@/features/human-action-engine/presentation";
 import type { DecisionSnapshot, DecisionTransition } from "@/features/decision-tracking/types";
 import type { RadarIntelligencePresentation } from "@/features/background-intelligence/radar-intelligence-presentation";
 import type {
@@ -93,7 +92,7 @@ function buildTodayItem(
     id: snapshot.symbol,
     symbol: snapshot.symbol,
     owned: snapshot.owned,
-    actionLabel: HUMAN_ACTION_LABEL[snapshot.action],
+    action: snapshot.action,
     tone: TONE_BY_ACTION[snapshot.action],
     reason: snapshot.reason,
     // Production Decision Consistency Fix Phase 27/28 — only ever show
@@ -101,13 +100,10 @@ function buildTodayItem(
     // CURRENT snapshot's action; a transition superseded by a later action
     // change (e.g. Hold -> Sell -> Hold) must never be shown as if it were
     // current.
-    changedFromLabel:
-      transition && transition.from && transition.to === snapshot.action
-        ? `Changed from ${HUMAN_ACTION_LABEL[transition.from]}`
-        : null,
+    changedFrom: transition && transition.from && transition.to === snapshot.action ? transition.from : null,
     confidencePercent: snapshot.humanActionConfidenceScore,
-    confidenceLabel: CONFIDENCE_LABEL[snapshot.humanActionConfidence],
-    decisionBasisLabel: DECISION_BASIS_LABEL[snapshot.decisionBasis],
+    confidenceBand: snapshot.humanActionConfidence,
+    decisionBasis: snapshot.decisionBasis,
     isCriticalOverride: snapshot.criticalOverrideApplied,
     watchNext: snapshot.watchNext,
     href: `/assets/${snapshot.symbol}`,
