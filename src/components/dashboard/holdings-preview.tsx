@@ -61,8 +61,8 @@ export function HoldingsPreview({ snapshots, className }: { snapshots: DecisionS
               className="flex items-center gap-3 py-2.5 text-left"
             >
               <div className="min-w-0 flex-1">
-                <p className="flex items-baseline gap-2">
-                  <span className="text-foreground text-sm font-semibold">{row.symbol}</span>
+                <span className="text-foreground text-sm font-semibold">{row.symbol}</span>
+                <p className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
                   {row.action ? (
                     <span className={cn("text-xs font-semibold", HUMAN_ACTION_TONE_TEXT_CLASS[TONE_BY_ACTION[row.action]])}>
                       {tAction(row.action)}
