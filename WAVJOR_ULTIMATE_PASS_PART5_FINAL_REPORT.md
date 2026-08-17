@@ -2,6 +2,16 @@
 
 Continuation of Part 4 (`WAVJOR_ULTIMATE_PASS_PART4_FINAL_REPORT.md`, `FINAL_STATUS: PARTIAL`, 4 named gaps). This pass closes all four.
 
+## ADDENDUM (post-report)
+
+**Deployment reliability P0** (raised by the user after this report was first written): a manual Vercel dashboard inspection showed many historical per-commit deployments in ERROR state, contradicting this report's own deploy claims. Investigated with everything available without Vercel API/CLI access (which this session does not have): fresh, uncached `/api/health` responses with genuine Vercel infrastructure headers, and — the most decisive evidence — live database rows written by the actual background orchestration worker containing field names/string literals (`cryptoTier2Attempted`, `news-relevance:no-material-news`) that only exist in this pass's newest code, proving that code was genuinely executing in production regardless of what the historical deployment list showed. Root cause, confirmed by the user: the same GitHub repository was connected to **three** Vercel projects; the two duplicates (source of the stale ERROR entries) have been deleted, leaving one canonical project. Post-cleanup sanity check: origin/main SHA `aafb101` matched `/api/health`'s `commitSha` exactly, 28/28 production E2E passed. **DEPLOYMENT_INCIDENT: CLOSED.**
+
+**Follow-up #2 closed** (of this report's own 3 `SAFE_ACTIONABLE_WORK_REMAINING` items): the thesis-impact badge was previously only populated on the `FALLBACK_COMPUTED` presentation path. Extended to the far more common `SNAPSHOT` path via a side-channel, zero-I/O computation (`buildThesisContext()`, now exported) that runs purely to feed the badge — the snapshot-sourced `humanAction`/`thesisHealth` fields remain completely untouched, still following the canonical resolver's own rule that a fresh persisted decision is always preferred over a recompute. Deployed as commit `d5bf57d`, confirmed live via `/api/health`, 28/28 E2E re-confirmed green (one unrelated avatar-upload test flake reproduced as a pass in isolation, confirmed unrelated to this change).
+
+**Follow-up #3 re-checked with fresh data**: queried all `USER_EVALUATION` runs across every real user since the closed-market trigger's deploy (~11 hours of production activity) — 207 real invocations of the news-relevance check, 0 material-event fires. The mechanism is genuinely running on schedule with no false positives; a real qualifying closed-market event simply hasn't occurred yet for any tracked symbol. `LIVE_CLOSED_MARKET_EVENT_OBSERVED` stands as `NO`, now with 11 hours of corroborating evidence rather than a single-point-in-time observation.
+
+**Follow-up #1 (News page / Asset Detail wiring) deliberately not attempted this session**: investigated and found that Asset Detail currently has no RadarSituation/Cause Attribution data pathway at all (a materially larger scope than "wire an existing classifier into existing UI" — it would mean building a new per-symbol situation-fetch into a page that doesn't have one today). Given this addendum follows directly on a deployment-trust incident, expanding scope into a new, more invasive integration was deliberately deferred rather than rushed. Remains open, honestly disclosed.
+
 ## UNCLASSIFIED_HIGH_MISMATCH
 **ROOT_CAUSED.**
 
