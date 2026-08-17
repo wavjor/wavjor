@@ -149,8 +149,13 @@ test.describe("Settings reliability (production, authenticated)", () => {
     await expect(page.getByText("Photo updated.", { exact: true })).toBeVisible({ timeout: 15_000 });
     const avatarImgAfterReplace = page.locator('img[alt=""]').first();
     await expect(avatarImgAfterReplace).toBeVisible();
-    const srcAfterReplace = await avatarImgAfterReplace.getAttribute("src");
-    expect(srcAfterReplace).not.toBe(srcAfterUpload);
+    // Poll rather than a single-shot read: the toast and the <img src> DOM
+    // update both come out of the same state update but aren't guaranteed
+    // to commit in the same paint, so a same-tick read can catch the old
+    // src mid-transition.
+    await expect(async () => {
+      expect(await avatarImgAfterReplace.getAttribute("src")).not.toBe(srcAfterUpload);
+    }).toPass({ timeout: 5_000 });
 
     // --- Remove: falls back to initials (AvatarFallback), no broken image.
     await page.getByRole("button", { name: "Remove" }).click();
