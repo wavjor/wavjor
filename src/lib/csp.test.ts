@@ -40,9 +40,9 @@ describe("buildContentSecurityPolicy", () => {
     expect(scriptSrc).toContain("'nonce-");
   });
 
-  it("allows img-src from the real Supabase Storage origin — uploaded avatars render from there", () => {
+  it("allows img-src from the real Supabase Storage origin and blob: — uploaded avatars and their optimistic local preview both render from there", () => {
     const csp = buildContentSecurityPolicy(params);
-    expect(csp).toContain("img-src 'self' data: https://myproject.supabase.co");
+    expect(csp).toContain("img-src 'self' data: blob: https://myproject.supabase.co");
   });
 
   it("derives connect-src from the real Supabase URL, both https and wss", () => {

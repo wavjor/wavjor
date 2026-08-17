@@ -13,13 +13,17 @@
  * - No `next/image` usage anywhere in this app (grepped) and no remote
  *   `images.remotePatterns` configured — beyond `'self' data:` (a data: URI
  *   is used for the favicon/small inline assets Next itself may emit),
- *   `img-src` also needs the Supabase Storage origin: uploaded profile
- *   avatars (`features/settings/actions.ts`'s `uploadAvatar`) render as a
- *   plain `<img src>` pointing at `{supabaseUrl}/storage/v1/object/public/
- *   avatars/...` — omitting it silently blocks every avatar from ever
- *   rendering (caught live via authenticated production E2E: the image
- *   request failed with CSP as its failure reason, `AvatarFallback` masked
- *   it as "just still showing initials").
+ *   `img-src` also needs: the Supabase Storage origin, since uploaded
+ *   profile avatars (`features/settings/actions.ts`'s `uploadAvatar`)
+ *   render as a plain `<img src>` pointing at `{supabaseUrl}/storage/v1/
+ *   object/public/avatars/...`; and the `blob:` scheme, since
+ *   `profile-form.tsx`'s optimistic local preview renders the just-picked
+ *   file via `URL.createObjectURL()` before the real upload resolves.
+ *   Omitting either silently blocks the avatar from ever rendering (caught
+ *   live via authenticated production E2E across two separate runs: first
+ *   the stored-URL image failed with CSP as its failure reason, then —
+ *   after fixing that — the `blob:` preview did too; `AvatarFallback`
+ *   masked both as "just still showing initials").
  * - Fonts are `next/font/google` (Geist/Geist Mono/Instrument Serif) —
  *   self-hosted by Next at build time, never fetched from
  *   fonts.googleapis.com at runtime — `font-src 'self'` is sufficient.
@@ -61,7 +65,7 @@ export function buildContentSecurityPolicy(params: { nonce: string; supabaseUrl:
     `default-src 'self'`,
     `script-src 'self' 'nonce-${params.nonce}' 'strict-dynamic' 'unsafe-inline'`,
     `style-src 'self' 'unsafe-inline'`,
-    `img-src 'self' data: ${supabaseOrigin}`,
+    `img-src 'self' data: blob: ${supabaseOrigin}`,
     `font-src 'self'`,
     `connect-src 'self' ${supabaseOrigin} ${supabaseWsOrigin}`,
     `frame-ancestors 'none'`,
