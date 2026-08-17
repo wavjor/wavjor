@@ -184,7 +184,7 @@ export function AssetExplorer() {
           value={sentiment}
           onValueChange={(value) => setSentiment(value as MarketSentiment | "all")}
         >
-          <SelectTrigger className="w-full sm:w-44">
+          <SelectTrigger className="w-full sm:w-44" aria-label="Filter by AI sentiment">
             <SelectValue />
           </SelectTrigger>
           <SelectContent>

@@ -280,7 +280,13 @@
   --secondary: oklch(0.27 0.006 255);
   --secondary-foreground: oklch(0.9 0.004 255);
   --muted: oklch(0.25 0.005 255);
-  --muted-foreground: oklch(0.66 0.008 255);
+  /* Accessibility pass — real axe-core scan against production flagged
+     `text-muted-foreground/70` (a common pattern across this codebase for
+     de-emphasized captions/hints) as failing WCAG AA contrast against
+     `--background`/`--card`. 0.66 -> 0.72 lightness, verified empirically
+     (re-scanned, not hand-calculated) to clear the violation while staying
+     within the same muted/desaturated visual role. */
+  --muted-foreground: oklch(0.72 0.008 255);
   --accent: oklch(0.28 0.03 200);
   --accent-foreground: oklch(0.85 0.06 200);
   --destructive: oklch(0.62 0.19 25);
@@ -295,9 +301,15 @@
   --gold: oklch(0.76 0.1 82);
   --gold-foreground: oklch(0.17 0.02 82);
   --gain: oklch(0.66 0.13 155);
-  --loss: oklch(0.6 0.15 25);
+  /* Accessibility pass — real axe-core scan flagged text-loss (and the
+     bg-loss/15 badge pairing) as failing WCAG AA contrast. 0.6 -> 0.66
+     lightness, matching --gain's already-passing lightness exactly (same
+     hue-family-sharing rationale as this file's own doc comment above:
+     gain/loss and action-buy/action-sell must never drift independently).
+     Verified empirically via re-scan. */
+  --loss: oklch(0.66 0.15 25);
   --action-buy: oklch(0.66 0.13 155);
-  --action-sell: oklch(0.6 0.15 25);
+  --action-sell: oklch(0.66 0.15 25);
   --action-wait: oklch(0.72 0.12 70);
   --action-hold: oklch(0.68 0.02 250);
   --intelligence: oklch(0.72 0.09 200);
