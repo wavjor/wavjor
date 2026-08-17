@@ -63,6 +63,7 @@ export function buildHumanActionPresentationFromSnapshot(snapshot: DecisionSnaps
     watchNext: snapshot.watchNext,
     whatWouldChange: buildWhatWouldChangeDecision(snapshot.action),
     confidenceLabel: CONFIDENCE_LABEL[snapshot.humanActionConfidence],
+    confidence: snapshot.humanActionConfidence,
     confidencePercent: snapshot.humanActionConfidenceScore,
     urgency: snapshot.urgency,
     urgencyLabel: URGENCY_LABEL[snapshot.urgency],

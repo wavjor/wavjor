@@ -1,11 +1,14 @@
+"use client";
+
 import Link from "next/link";
 import { ArrowRight } from "lucide-react";
+import { useTranslations } from "next-intl";
 import { Badge } from "@/components/ui/badge";
 import { cn } from "@/lib/utils";
 import type { OpportunityItem } from "@/features/opportunities/types";
 import type { PersonalRelevancePresentation } from "@/features/background-intelligence/radar-intelligence-presentation";
 import { HUMAN_ACTION_TONE_TEXT_CLASS } from "@/components/dashboard/human-action-tone";
-import { buildConfidenceDisplay } from "@/features/human-action-engine/presentation";
+import { confidenceText } from "@/components/dashboard/human-action-confidence-text";
 import { formatRelativeTime } from "@/lib/utils";
 
 /**
@@ -52,6 +55,10 @@ export function OpportunityCard({
   compact?: boolean;
   onOpenDetail: () => void;
 }) {
+  const tAction = useTranslations("humanAction");
+  const tBasis = useTranslations("decisionBasis");
+  const t = useTranslations("dashboard");
+  const tBand = useTranslations("confidenceBand");
   const { presentation } = item;
   const symbol = presentation.symbol ?? "Market";
   const relevance = presentation.personalRelevance;
@@ -116,19 +123,19 @@ export function OpportunityCard({
               HUMAN_ACTION_TONE_TEXT_CLASS[presentation.humanAction.tone],
             )}
           >
-            {presentation.humanAction.label}
+            {tAction(presentation.humanAction.action)}
           </p>
           {!compact && (
             <span className="text-muted-foreground/70 text-[10px] font-semibold tracking-[0.14em] uppercase">
-              Based on: {presentation.humanAction.decisionBasisLabel}
+              {t("basedOn", { basis: tBasis(presentation.humanAction.decisionBasis) })}
             </span>
           )}
           <p className="text-foreground/85 text-sm leading-relaxed">
             {presentation.humanAction.reason}
           </p>
-          {presentation.humanAction.stabilityStatusLabel && (
+          {presentation.humanAction.stabilityHeld && (
             <p className="text-muted-foreground/70 text-xs">
-              {presentation.humanAction.stabilityStatusLabel}
+              {t("stabilityUnchanged")}
             </p>
           )}
           {isStaleAction && presentation.lastEvaluatedAt && (
@@ -193,7 +200,7 @@ export function OpportunityCard({
             </p>
           )}
           <p className="text-muted-foreground text-xs">
-            {buildConfidenceDisplay(presentation.humanAction).text}
+            {confidenceText(presentation.humanAction, t, tBand)}
           </p>
         </div>
       ) : (

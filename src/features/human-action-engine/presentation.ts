@@ -86,6 +86,8 @@ export type HumanActionPresentation = {
   watchNext: string[];
   whatWouldChange: string[];
   confidenceLabel: string;
+  /** Raw band — Locale-Aware Decision Presentation V1: lets a render site translate via the `confidenceBand` i18n namespace instead of consuming `confidenceLabel`'s baked English. `confidenceLabel` is kept for any not-yet-migrated consumer. */
+  confidence: HumanActionConfidenceBand;
   /** 0-100 — the real underlying score, never a per-band fixed constant. */
   confidencePercent: number;
   urgency: HumanActionUrgency;
@@ -121,6 +123,7 @@ export function buildHumanActionPresentation(decision: HumanActionDecision): Hum
     watchNext: decision.watchNext,
     whatWouldChange: decision.whatWouldChangeDecision,
     confidenceLabel: CONFIDENCE_LABEL[decision.confidence],
+    confidence: decision.confidence,
     confidencePercent: decision.confidenceScore,
     urgency: decision.urgency,
     urgencyLabel: URGENCY_LABEL[decision.urgency],

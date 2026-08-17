@@ -191,7 +191,8 @@
     "criticalOverride": "Critical override",
     "confidenceUnavailable": "Confidence unavailable",
     "confidenceWithPercent": "{label} · {percent}%",
-    "changedFrom": "Changed from {label}"
+    "changedFrom": "Changed from {label}",
+    "stabilityUnchanged": "No meaningful change since the last evaluation."
   },
   "decisionBasis": {
     "MARKET_THESIS": "Market evidence",

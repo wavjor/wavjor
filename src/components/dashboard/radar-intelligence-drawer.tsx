@@ -3,13 +3,14 @@
 import { useState } from "react";
 import Link from "next/link";
 import { ArrowRight, ChevronDown } from "lucide-react";
+import { useTranslations } from "next-intl";
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { Badge } from "@/components/ui/badge";
 import { FreshnessBadge } from "@/components/decision/freshness-badge";
 import { cn, formatRelativeTime } from "@/lib/utils";
 import type { RadarIntelligencePresentation } from "@/features/background-intelligence/radar-intelligence-presentation";
 import { HUMAN_ACTION_TONE_TEXT_CLASS } from "@/components/dashboard/human-action-tone";
-import { buildConfidenceDisplay } from "@/features/human-action-engine/presentation";
+import { confidenceText } from "@/components/dashboard/human-action-confidence-text";
 
 function Section({ title, children }: { title: string; children: React.ReactNode }) {
   return (
@@ -105,6 +106,11 @@ function DrawerBody({
   detailsOpen: boolean;
   setDetailsOpen: (fn: (value: boolean) => boolean) => void;
 }) {
+  const tAction = useTranslations("humanAction");
+  const tBasis = useTranslations("decisionBasis");
+  const t = useTranslations("dashboard");
+  const tBand = useTranslations("confidenceBand");
+  const tUrgency = useTranslations("urgency");
   const owned = presentation.personalRelevance?.relevanceClass === "DIRECTLY_AFFECTS_YOU";
   const watchNextItems = presentation.humanAction?.watchNext.length
     ? presentation.humanAction.watchNext
@@ -120,17 +126,17 @@ function DrawerBody({
               HUMAN_ACTION_TONE_TEXT_CLASS[presentation.humanAction.tone],
             )}
           >
-            {presentation.humanAction.label}
+            {tAction(presentation.humanAction.action)}
           </span>
           <span className="text-muted-foreground/70 text-[10px] font-semibold tracking-[0.14em] uppercase">
-            Based on: {presentation.humanAction.decisionBasisLabel}
+            {t("basedOn", { basis: tBasis(presentation.humanAction.decisionBasis) })}
           </span>
           <p className="text-foreground/90 text-sm leading-relaxed">
             {presentation.humanAction.reason}
           </p>
-          {presentation.humanAction.stabilityStatusLabel && (
+          {presentation.humanAction.stabilityHeld && (
             <p className="text-muted-foreground/70 text-xs">
-              {presentation.humanAction.stabilityStatusLabel}
+              {t("stabilityUnchanged")}
             </p>
           )}
           {presentation.humanAction.supportingReasons.length > 0 && (
@@ -150,9 +156,9 @@ function DrawerBody({
             </ul>
           )}
           <p className="text-muted-foreground text-xs">
-            {buildConfidenceDisplay(presentation.humanAction).text}
+            {confidenceText(presentation.humanAction, t, tBand)}
             {" · "}
-            {presentation.humanAction.urgencyLabel}
+            {tUrgency(presentation.humanAction.urgency)}
           </p>
           {presentation.actionFreshness && presentation.lastEvaluatedAt && (
             <FreshnessBadge

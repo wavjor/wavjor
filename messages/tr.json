@@ -191,7 +191,8 @@
     "criticalOverride": "Kritik geçersiz kılma",
     "confidenceUnavailable": "Güven değeri yok",
     "confidenceWithPercent": "{label} · %{percent}",
-    "changedFrom": "Önceki: {label}"
+    "changedFrom": "Önceki: {label}",
+    "stabilityUnchanged": "Son değerlendirmeden bu yana anlamlı bir değişiklik yok."
   },
   "decisionBasis": {
     "MARKET_THESIS": "Piyasa kanıtı",
