@@ -164,4 +164,56 @@ describe("buildFinancialEvents", () => {
     expect(event.publishedAt).toBe("2026-08-08T09:00:00.000Z");
     expect(event.effectiveAt).toBe(event.publishedAt);
   });
+
+  describe("News Content Intelligence V1 — contentLevel + summary-aware classification", () => {
+    it("an event's contentLevel is HEADLINE_ONLY when its canonical article had no summary", () => {
+      const [event] = build([buildNewsItem({ summary: null })]);
+      expect(event.contentLevel).toBe("HEADLINE_ONLY");
+    });
+
+    it("an event's contentLevel is PROVIDER_SUMMARY when its canonical article carried real summary text", () => {
+      const [event] = build([
+        buildNewsItem({ summary: "The company raised its full-year guidance." }),
+      ]);
+      expect(event.contentLevel).toBe("PROVIDER_SUMMARY");
+    });
+
+    it("classification actually uses the summary — a vague headline classifies correctly once real summary content backs it", () => {
+      const events = build([
+        buildNewsItem({
+          headline: "Apple shares in focus this week",
+          summary: "The company raised its full-year guidance, citing stronger demand.",
+        }),
+      ]);
+      expect(events).toHaveLength(1);
+      expect(events[0].eventType).toBe("GUIDANCE");
+      expect(events[0].direction).toBe("POSITIVE");
+      expect(events[0].contentLevel).toBe("PROVIDER_SUMMARY");
+    });
+
+    it("contentLevel reflects the CANONICAL article specifically (dedup.ts: earliest publication, articleId tie-break), never 'richest in the cluster'", () => {
+      // Same publishedAt on both (buildNewsItem's default) -> dedup.ts ties
+      // on articleId, so "a1" (no summary) is canonical, even though the
+      // clustered duplicate "a2" carries real summary content.
+      const events = build([
+        buildNewsItem({
+          id: "https://news.example.com/a1",
+          headline: "Apple reports record quarterly earnings",
+          summary: null,
+        }),
+        buildNewsItem({
+          id: "https://news.example.com/a2",
+          headline: "Apple reports record quarterly earnings",
+          summary: "Apple beat analyst estimates on both revenue and EPS this quarter.",
+        }),
+      ]);
+      expect(events).toHaveLength(1);
+      const [event] = events;
+      expect(event.sourceCount).toBe(2);
+      expect(event.sourceArticleIds).toContain("https://news.example.com/a2");
+      // The canonical article (a1, first by tie-break) had no summary, so
+      // the event honestly reports HEADLINE_ONLY despite a2's richer content.
+      expect(event.contentLevel).toBe("HEADLINE_ONLY");
+    });
+  });
 });

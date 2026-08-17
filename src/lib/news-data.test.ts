@@ -348,4 +348,61 @@ describe("news-data.ts", () => {
     expect(fallbackLogEntries()).toEqual([]);
     expect(items[0]).toMatchObject({ isMock: false, headline: "Real headline" });
   });
+
+  describe("News Content Intelligence V1 — summary field", () => {
+    it("maps FMP's real `text` field to NewsItem.summary, never discarding it", async () => {
+      global.fetch = vi.fn(async () => ({
+        ok: true,
+        status: 200,
+        json: async () => [
+          fmpArticle({
+            text: "Rhythm Pharmaceuticals is expanding commercialization of its rare-disease treatment while advancing its pipeline, the CFO said during a fireside chat.",
+          }),
+        ],
+      })) as unknown as typeof fetch;
+      const { getNewsForSymbol } = await import("@/lib/news-data");
+
+      const items = await getNewsForSymbol("AAPL", 5);
+
+      expect(items[0].summary).toBe(
+        "Rhythm Pharmaceuticals is expanding commercialization of its rare-disease treatment while advancing its pipeline, the CFO said during a fireside chat.",
+      );
+    });
+
+    it("is honestly null when FMP returns no text field at all", async () => {
+      global.fetch = vi.fn(async () => ({
+        ok: true,
+        status: 200,
+        json: async () => [fmpArticle()], // fmpArticle() never sets `text`
+      })) as unknown as typeof fetch;
+      const { getNewsForSymbol } = await import("@/lib/news-data");
+
+      const items = await getNewsForSymbol("AAPL", 5);
+
+      expect(items[0].summary).toBeNull();
+    });
+
+    it("is honestly null when FMP's text field is present but empty/whitespace-only — never a fabricated empty-string summary", async () => {
+      global.fetch = vi.fn(async () => ({
+        ok: true,
+        status: 200,
+        json: async () => [fmpArticle({ text: "   " })],
+      })) as unknown as typeof fetch;
+      const { getNewsForSymbol } = await import("@/lib/news-data");
+
+      const items = await getNewsForSymbol("AAPL", 5);
+
+      expect(items[0].summary).toBeNull();
+    });
+
+    it("mock-pool fallback items always have summary: null — never a fabricated summary for illustrative content", async () => {
+      global.fetch = vi.fn(async () => ({ ok: false, status: 402 })) as unknown as typeof fetch;
+      const { getLatestNews } = await import("@/lib/news-data");
+
+      const items = await getLatestNews(5);
+
+      expect(items.length).toBeGreaterThan(0);
+      expect(items.every((item) => item.summary === null)).toBe(true);
+    });
+  });
 });

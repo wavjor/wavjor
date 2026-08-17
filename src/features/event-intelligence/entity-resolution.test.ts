@@ -14,6 +14,8 @@ function article(overrides: Partial<NormalizedNewsArticle> = {}): NormalizedNews
     symbols: [],
     publishedAt: "2026-08-08T09:00:00.000Z",
     isSimulated: false,
+    summary: null,
+    contentLevel: "HEADLINE_ONLY",
     ...overrides,
   };
 }

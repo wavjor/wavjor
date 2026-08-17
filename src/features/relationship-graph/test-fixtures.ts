@@ -204,6 +204,7 @@ export function buildFinancialEventFixture(params: {
       heldAffectedSymbols: [],
       watchedAffectedSymbols: [],
     },
+    contentLevel: "HEADLINE_ONLY",
   };
 }
 

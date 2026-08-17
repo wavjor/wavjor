@@ -1,5 +1,5 @@
 import type { NewsItem } from "@/lib/news-data";
-import type { NormalizedNewsArticle } from "@/features/event-intelligence/types";
+import type { ContentLevel, NormalizedNewsArticle } from "@/features/event-intelligence/types";
 
 /**
  * Phase 5D — the ONE entry point news takes into `event-intelligence`.
@@ -53,6 +53,8 @@ export function normalizeNewsItems(items: NewsItem[], now: Date): NormalizedNews
     if (!title) continue;
 
     const hasPlaceholderUrl = !item.url || item.url.trim() === PLACEHOLDER_URL;
+    const summary = item.summary?.trim() || null;
+    const contentLevel: ContentLevel = summary ? "PROVIDER_SUMMARY" : "HEADLINE_ONLY";
     normalized.push({
       articleId: item.id,
       title,
@@ -67,6 +69,8 @@ export function normalizeNewsItems(items: NewsItem[], now: Date): NormalizedNews
       ),
       publishedAt: estimateIsoFromRelativeTime(item.publishedAt, now),
       isSimulated: isSimulatedNewsItem(item),
+      summary,
+      contentLevel,
     });
   }
 

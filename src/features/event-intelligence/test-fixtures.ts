@@ -18,6 +18,7 @@ export function buildNewsItem(overrides: Partial<NewsItem> = {}): NewsItem {
     publishedAt: "3 hr ago",
     symbols: ["AAPL"],
     isMock: false,
+    summary: null,
     ...overrides,
   };
 }

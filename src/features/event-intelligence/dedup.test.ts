@@ -25,6 +25,8 @@ function classified(overrides: {
     publishedAt:
       overrides.publishedAt === undefined ? "2026-08-08T09:00:00.000Z" : overrides.publishedAt,
     isSimulated: overrides.isSimulated ?? false,
+    summary: null,
+    contentLevel: "HEADLINE_ONLY",
   };
   const primarySymbol = overrides.primarySymbol === undefined ? "ACME" : overrides.primarySymbol;
   const classification: EventClassification = {

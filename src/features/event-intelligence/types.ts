@@ -13,10 +13,25 @@ import type { SourceProvenanceStatus } from "@/features/research-engine/types";
  * already-normalized `NewsItem` data (`taxonomy.ts`), never an AI call. AI
  * may later explain an event; it may never create one.
  *
- * There is intentionally NO `summary` field: the news layer's `NewsItem`
- * carries only a headline (no article body/text), so a summary could not be
- * source-derived — and this contract never carries a fabricated field.
+ * News Content Intelligence V1 — `contentLevel` (below, on both
+ * `NormalizedNewsArticle` and `FinancialEvent`) makes explicit whether
+ * classification/materiality had real provider summary content to work
+ * with or only a headline. Never claim richer analysis than the input
+ * actually supported.
  */
+
+/**
+ * Honest content-provenance for one article. `PROVIDER_SUMMARY` — FMP's
+ * `text` field, confirmed live as a genuine 250-700 char lede, not a full
+ * article — is the richest content level this app can source without a new
+ * paid provider (Wavjor News Content Intelligence V1). `FULL_ARTICLE` is
+ * defined for a future provider upgrade; nothing in this codebase produces
+ * it today. `HEADLINE_ONLY` when no summary was available for this
+ * article; `FETCH_FAILED` is reserved for a future explicit content-fetch
+ * stage (not applicable to the current provider-inline `text` field, which
+ * either arrives with the article or doesn't).
+ */
+export type ContentLevel = "FULL_ARTICLE" | "PROVIDER_SUMMARY" | "HEADLINE_ONLY" | "FETCH_FAILED";
 
 /**
  * V1 taxonomy. `OTHER` is part of the contract for a future rule family
@@ -90,6 +105,10 @@ export type NormalizedNewsArticle = {
   publishedAt: string | null;
   /** Fail-closed: `true` unless the item explicitly carried `isMock: false` AND a real (non-placeholder) URL — same rule as the Research news connector's `provenanceForNewsItem()`. */
   isSimulated: boolean;
+  /** `NewsItem.summary` verbatim — FMP's real lede/summary text when the provider returned one, `null` otherwise. Never fabricated. */
+  summary: string | null;
+  /** Derived from `summary`'s presence — `PROVIDER_SUMMARY` when non-null, `HEADLINE_ONLY` otherwise. A mock-pool item is always `HEADLINE_ONLY` (mocks never carry a summary). */
+  contentLevel: ContentLevel;
 };
 
 export type FinancialEventEntity = {
@@ -148,4 +167,6 @@ export type FinancialEvent = {
   /** Reuses the Research Engine's provenance vocabulary — `LIVE` for real-article events, `MOCK` for simulated ones. Same trust rule as `isEvidentiaryProvenance()`: only `LIVE` events may ever be treated as real evidence downstream. */
   provenance: SourceProvenanceStatus;
   relevance: FinancialEventRelevance;
+  /** The content level of the CANONICAL article specifically — the one `classifyHeadline()` actually read to produce `eventType`/`direction`/`confidence` — never "richest across the cluster," which could overstate what classification actually used if a different, non-canonical clustered article happened to carry a summary. Tells a downstream consumer (Ask Wavjor, a future UI) whether "analyzed" here means real summary content was read or the event is headline-derived only. */
+  contentLevel: ContentLevel;
 };

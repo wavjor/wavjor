@@ -25,6 +25,18 @@ export type NewsItem = {
    * to express at all.
    */
   isMock: boolean;
+  /**
+   * News Content Intelligence V1 — FMP's news schema carries a real `text`
+   * field (confirmed live: a genuine 250-700 char lede/summary, not a full
+   * article, but genuinely more than the headline) that this module
+   * previously parsed as part of `FmpNewsEntry` and then silently
+   * discarded when mapping to `NewsItem`. `event-intelligence`'s own prior
+   * doc comments explicitly assumed no summary ever existed here — that
+   * assumption was wrong, not a permanent constraint. `null` for the mock
+   * pool (illustrative headlines only, never a fabricated summary) and for
+   * any real item whose `text` FMP returned empty/missing.
+   */
+  summary: string | null;
 };
 
 /**
@@ -90,6 +102,7 @@ type FmpNewsEntry = {
  * evidence and BTCUSD-derived event evidence diverged in provenance).
  */
 function mapFmpEntry(entry: FmpNewsEntry, fallbackSymbols: string[]): NewsItem {
+  const trimmedSummary = entry.text?.trim();
   return {
     id: entry.url,
     headline: entry.title,
@@ -99,6 +112,7 @@ function mapFmpEntry(entry: FmpNewsEntry, fallbackSymbols: string[]): NewsItem {
     publishedAt: formatRelativeTime(entry.publishedDate),
     symbols: fallbackSymbols.length > 0 ? fallbackSymbols : entry.symbol ? [entry.symbol] : [],
     isMock: false,
+    summary: trimmedSummary && trimmedSummary.length > 0 ? trimmedSummary : null,
   };
 }
 
@@ -157,6 +171,7 @@ const MOCK_NEWS_POOL: NewsItem[] = mockAssets.flatMap((asset) =>
     publishedAt: item.publishedAt,
     symbols: [asset.symbol],
     isMock: true,
+    summary: null,
   })),
 );
 

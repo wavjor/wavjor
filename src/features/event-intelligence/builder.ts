@@ -139,6 +139,7 @@ function buildEventFromCluster(
     isSimulated,
     provenance: isSimulated ? "MOCK" : "LIVE",
     relevance: buildRelevance(affectedAssets, input.portfolioSymbols, input.watchlistSymbols),
+    contentLevel: canonical.article.contentLevel,
   };
 }
 
@@ -153,7 +154,7 @@ export function buildFinancialEvents(input: BuildFinancialEventsInput): Financia
   const classified: ClassifiedArticle[] = normalized.map((article) => ({
     article,
     resolution: resolveArticleEntities(article, input.knownAssets),
-    classification: classifyHeadline(article.title),
+    classification: classifyHeadline(article.title, article.summary),
   }));
 
   const clusters = clusterArticles(classified, input.observedAt);

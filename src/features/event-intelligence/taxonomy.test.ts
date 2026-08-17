@@ -120,4 +120,38 @@ describe("classifyHeadline — taxonomy", () => {
   it("resolves an empty headline to UNCLASSIFIED", () => {
     expect(classifyHeadline("").eventType).toBe("UNCLASSIFIED");
   });
+
+  describe("News Content Intelligence V1 — classifying from summary content, not headline alone", () => {
+    it("a vague headline that alone is UNCLASSIFIED becomes classifiable once real summary content is available", () => {
+      const headlineOnly = classifyHeadline("Acme shares in focus this week");
+      expect(headlineOnly.eventType).toBe("UNCLASSIFIED");
+
+      const withSummary = classifyHeadline(
+        "Acme shares in focus this week",
+        "The company raised its full-year guidance, citing stronger-than-expected demand.",
+      );
+      expect(withSummary.eventType).toBe("GUIDANCE");
+      expect(withSummary.direction).toBe("POSITIVE");
+    });
+
+    it("a null/undefined summary is identical to omitting the parameter — exact prior headline-only behavior preserved", () => {
+      const omitted = classifyHeadline("Acme raises full-year guidance");
+      expect(classifyHeadline("Acme raises full-year guidance", null)).toEqual(omitted);
+      expect(classifyHeadline("Acme raises full-year guidance", undefined)).toEqual(omitted);
+    });
+
+    it("an empty-string summary does not change the outcome", () => {
+      const withoutSummary = classifyHeadline("Acme shares in focus this week");
+      const withEmptySummary = classifyHeadline("Acme shares in focus this week", "");
+      expect(withEmptySummary).toEqual(withoutSummary);
+    });
+
+    it("summary content alone (headline contributes nothing) can still qualify a classification via two distinct weak cues", () => {
+      const result = classifyHeadline(
+        "Acme in the news",
+        "Earnings and revenue both came in for the period.",
+      );
+      expect(result.eventType).toBe("EARNINGS");
+    });
+  });
 });

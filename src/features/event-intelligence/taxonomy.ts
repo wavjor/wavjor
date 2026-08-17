@@ -395,8 +395,18 @@ const UNCLASSIFIED: EventClassification = {
   matchedRuleIds: [],
 };
 
-export function classifyHeadline(title: string): EventClassification {
-  const text = normalizeTitle(title);
+/**
+ * News Content Intelligence V1 — `summary` (FMP's real lede/summary text,
+ * when the article carried one) is appended to the title before rule
+ * matching, so a real material fact only stated in the summary (never in
+ * the headline itself) can still qualify/strengthen a classification —
+ * never analyzing from headline sentiment alone when richer content is
+ * actually available, per the same rule engine, no new NLP. Omitting
+ * `summary` (or passing `null`) preserves the exact prior headline-only
+ * behavior — every existing caller/test is unaffected.
+ */
+export function classifyHeadline(title: string, summary?: string | null): EventClassification {
+  const text = normalizeTitle(summary ? `${title} ${summary}` : title);
   if (!text) return UNCLASSIFIED;
 
   const matchesByType = new Map<FinancialEventType, ClassificationRule[]>();
