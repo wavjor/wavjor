@@ -23,19 +23,28 @@ test.describe("Opportunities (production, authenticated)", () => {
     await page.goto("/opportunities");
     await expect(page).toHaveURL(/\/opportunities/);
 
-    // The page's own honest states: "not available yet" (rollout gate) or
-    // "couldn't load" (degraded) are BOTH acceptable non-crash outcomes —
-    // this test only asserts the deeper semantics when the real feed loads.
-    const notEligible = page.getByText("Opportunities is not available yet.");
+    // The E2E production account is explicitly enrolled in the
+    // `market_intelligence_v2_discovery` rollout flag's `target_user_ids`
+    // (see feature_flags row, fixed 2026-08-17 after discovering this exact
+    // test had silently never exercised the real feed for the account's
+    // entire history — it previously accepted "Opportunities is not
+    // available yet" as a passing outcome, which is what a mis-configured
+    // rollout flag actually produced in production). A degraded "couldn't
+    // load" state is still an acceptable non-crash outcome, but the rollout
+    // gate message is NOT — seeing it again means the flag regressed.
     const unavailable = page.getByText("Wavjor couldn't load Opportunities right now.");
     // The scope tabs (`OpportunityScopeTabs`) are plain server-rendered
     // links, always present once the real feed loads (status "OK") —
     // "Market Wide" is the least likely label to collide with anything else.
     const scopeTabsLoaded = page.getByRole("link", { name: "Market Wide", exact: true });
 
-    await expect(notEligible.or(unavailable).or(scopeTabsLoaded).first()).toBeVisible({
+    await expect(unavailable.or(scopeTabsLoaded).first()).toBeVisible({
       timeout: 15_000,
     });
+    await expect(
+      page.getByText("Opportunities is not available yet."),
+      "the E2E account is enrolled in the rollout flag's target_user_ids — seeing the rollout gate again means the flag regressed",
+    ).not.toBeVisible();
 
     if (await scopeTabsLoaded.isVisible().catch(() => false)) {
       // The real feed loaded — exercise the deeper semantics.
