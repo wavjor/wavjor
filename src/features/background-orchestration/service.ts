@@ -20,6 +20,7 @@ import {
   listRecentlySucceededUserIdsForProduction,
   checkProtectionFreshnessForProduction,
 } from "@/features/background-orchestration/persistence";
+import { checkNewsRelevanceForSymbols } from "@/features/background-orchestration/news-relevance-check";
 import { PERIODIC_USER_EVALUATION_BUCKET_MINUTES } from "@/features/background-orchestration/idempotency";
 import type { EligibleUsersPage } from "@/features/background-orchestration/eligible-users";
 import type { BootstrapSymbolResolution } from "@/features/background-orchestration/user-context";
@@ -515,6 +516,11 @@ export function createProductionExecutors(options: {
   }) => Promise<UserPipelineResult>;
   /** Full Portfolio Protection V1 — injectable for tests; defaults to `checkProtectionFreshnessForProduction`. Absent in a test that doesn't inject it → the runner's own `stale: false` default (zero behavior change). */
   checkProtectionFreshness?: (job: OrchestrationJob) => Promise<{ stale: boolean; reasons: string[] }>;
+  /** Ultimate Pass Part 5 §10-14 — injectable for tests; defaults to `checkNewsRelevanceForSymbols`. Absent in a test that doesn't inject it → the runner's own `relevant: false` default (zero behavior change). */
+  checkNewsRelevance?: (params: {
+    job: OrchestrationJob;
+    previousSnapshotCapturedAt: string | null;
+  }) => Promise<{ relevant: boolean; reasons: string[] }>;
   /** Injectable for tests; defaults to the real, service-role-backed cross-user read (`outcome-evaluation-source.ts`). */
   resolveOutcomeEvaluationSituations?: () => Promise<EvaluateSituationInput[]>;
   /** Injectable for tests; defaults to the real, service-role-backed `outcome_evaluations` repository. */
@@ -525,6 +531,7 @@ export function createProductionExecutors(options: {
 }): OrchestrationStageExecutors {
   const { repository, affinityProvider, userPipeline, now } = options;
   const checkProtectionFreshness = options.checkProtectionFreshness;
+  const checkNewsRelevance = options.checkNewsRelevance;
   const resolveOutcomeEvaluationSituations =
     options.resolveOutcomeEvaluationSituations ?? resolveOutcomeEvaluationSituationsForProduction;
   const resolveOutcomeEvaluationRepository =
@@ -608,6 +615,11 @@ export function createProductionExecutors(options: {
     async checkProtectionFreshness(job) {
       if (!checkProtectionFreshness) return { stale: false, reasons: ["protection:not-wired"] };
       return checkProtectionFreshness(job);
+    },
+
+    async checkNewsRelevance(params) {
+      if (!checkNewsRelevance) return { relevant: false, reasons: ["news-relevance:not-wired"] };
+      return checkNewsRelevance(params);
     },
 
     async runGlobalMarketScan(): Promise<GlobalMarketScanExecutorResult> {
@@ -755,6 +767,8 @@ export async function runDueOrchestration(params: {
         userPipeline,
         now,
         checkProtectionFreshness: (job) => checkProtectionFreshnessForProduction(job, now),
+        checkNewsRelevance: ({ job, previousSnapshotCapturedAt }) =>
+          checkNewsRelevanceForSymbols({ symbols: job.symbols, previousSnapshotCapturedAt }),
       });
     } catch (error) {
       console.error("[background-orchestration/service] executor wiring failed", error);

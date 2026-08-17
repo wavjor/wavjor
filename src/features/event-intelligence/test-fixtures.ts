@@ -16,6 +16,7 @@ export function buildNewsItem(overrides: Partial<NewsItem> = {}): NewsItem {
     url: id.startsWith("http") ? id : "https://news.example.com/articles/1",
     imageUrl: null,
     publishedAt: "3 hr ago",
+    publishedAtIso: null,
     symbols: ["AAPL"],
     isMock: false,
     summary: null,

@@ -96,6 +96,54 @@ describe("stage plan", () => {
       "planned:meaningful-change",
     );
   });
+
+  // Ultimate Pass Part 5 §10-14 -- Closed-Market Non-Price Reevaluation
+  it("material, novel news warrants heavy stages even with no price change and no protection staleness", () => {
+    const plan = planStages({
+      jobType: "USER_EVALUATION",
+      changeClass: "NO_CHANGE",
+      sharedChangeSettled: false,
+      newsRelevant: true,
+    });
+    expect(plan.every((entry) => entry.planned)).toBe(true);
+    expect(plan.find((entry) => entry.stage === "SIGNAL_EVALUATION")?.reasonCode).toBe(
+      "planned:material-news-detected",
+    );
+  });
+
+  it("newsRelevant absent/false changes nothing (backward compatible default)", () => {
+    const plan = planStages({
+      jobType: "USER_EVALUATION",
+      changeClass: "NO_CHANGE",
+      sharedChangeSettled: false,
+    });
+    expect(plan.every((entry) => !entry.planned || !GATED_STAGE_NAMES.has(entry.stage))).toBe(true);
+  });
+
+  it("newsRelevant never overrides a genuinely meaningful price change's own reason code", () => {
+    const plan = planStages({
+      jobType: "USER_EVALUATION",
+      changeClass: "MEANINGFUL_CHANGE",
+      sharedChangeSettled: false,
+      newsRelevant: true,
+    });
+    expect(plan.find((entry) => entry.stage === "SIGNAL_EVALUATION")?.reasonCode).toBe(
+      "planned:meaningful-change",
+    );
+  });
+
+  it("protectionStale's own reason code still wins when both protection and news are true (protection checked first)", () => {
+    const plan = planStages({
+      jobType: "USER_EVALUATION",
+      changeClass: "NO_CHANGE",
+      sharedChangeSettled: false,
+      protectionStale: true,
+      newsRelevant: true,
+    });
+    expect(plan.find((entry) => entry.stage === "SIGNAL_EVALUATION")?.reasonCode).toBe(
+      "planned:protection-freshness-stale",
+    );
+  });
 });
 
 const GATED_STAGE_NAMES = new Set([

@@ -59,6 +59,14 @@ export type FanoutExecutorResult =
  */
 export type ProtectionFreshnessExecutorResult = { stale: boolean; reasons: string[] };
 
+/**
+ * Ultimate Pass Part 5 §10-14 — Closed-Market Non-Price Reevaluation.
+ * Always `ok`-shaped implicitly true (no failure state at all, same
+ * discipline as `ProtectionFreshnessExecutorResult`): a check that fails to
+ * run degrades to `relevant: false`, never a source of pipeline failure.
+ */
+export type NewsRelevanceExecutorResult = { relevant: boolean; reasons: string[] };
+
 export type GlobalMarketScanExecutorResult =
   { ok: true; counts: Record<string, number> } | { ok: false; failure: OrchestrationFailure };
 
@@ -113,6 +121,21 @@ export type OrchestrationStageExecutors = {
    * (protection coverage is a per-user, owned-holdings concern).
    */
   checkProtectionFreshness?(job: OrchestrationJob): Promise<ProtectionFreshnessExecutorResult>;
+  /**
+   * Ultimate Pass Part 5 §10-14 — Closed-Market Non-Price Reevaluation.
+   * Optional; absent behaves exactly like every pre-existing test/caller
+   * (`relevant: false`, zero behavior change). Called under the SAME
+   * conditions as `checkProtectionFreshness` — only for `USER_EVALUATION`
+   * jobs whose price-based gate alone would otherwise skip the heavy
+   * stages, never for a job that's already heavy-warranted (no wasted
+   * fetch), and never for `SHARED_CHEAP_WATCH`. `previousSnapshotCapturedAt`
+   * is threaded through so the check can use the SAME "since last cycle"
+   * cursor the price gate already maintains — no new persisted state.
+   */
+  checkNewsRelevance?(params: {
+    job: OrchestrationJob;
+    previousSnapshotCapturedAt: string | null;
+  }): Promise<NewsRelevanceExecutorResult>;
   /**
    * `GLOBAL_MARKET_SCAN` — runs the Global Market Scanner
    * (features/market-scanner/service.ts). Deliberately NOT routed through
@@ -343,6 +366,12 @@ export async function executeOrchestrationJob(params: {
   // meaningful change was already established by the shared watch).
   const sharedChangeSettled = job.jobType === "USER_EVALUATION" && job.sharedChangeKey !== null;
   let outcome: CheapWatchOutcome | null = null;
+  // Ultimate Pass Part 5 §10-14 — the PREVIOUS snapshot's `capturedAt`,
+  // hoisted out of the `else` block below so the news-relevance check
+  // (which needs "since last cycle", not "since this cycle's own new
+  // snapshot") can read it too. `null` on the shared-change-settled branch
+  // (no per-user snapshot was read this tick) and on a genuine baseline.
+  let previousSnapshotCapturedAt: string | null = null;
   if (sharedChangeSettled) {
     results.set(
       "CHEAP_WATCH",
@@ -353,6 +382,7 @@ export async function executeOrchestrationJob(params: {
   } else {
     const scopeKey = snapshotScopeKey(job.scopeKind, job.userId, job.symbols);
     const previous = await repository.getSnapshot(scopeKey);
+    previousSnapshotCapturedAt = previous?.capturedAt ?? null;
     outcome = detectCheapWatchChange({
       scopeKey,
       previous,
@@ -399,12 +429,39 @@ export async function executeOrchestrationJob(params: {
     }
   }
 
+  // Ultimate Pass Part 5 §10-14 — Closed-Market Non-Price Reevaluation, the
+  // THIRD independent reason to warrant the heavy stack. Same "only when it
+  // could actually change the outcome" gate as protection freshness above,
+  // additionally skipped when protection already warranted heavy work (no
+  // point fetching news for a symbol whose heavy stack is running anyway).
+  let newsRelevant = false;
+  if (
+    job.jobType === "USER_EVALUATION" &&
+    !sharedChangeSettled &&
+    !bootstrap &&
+    !protectionStale &&
+    !isHeavyWorkWarranted(outcome?.overallClass ?? "NO_CHANGE") &&
+    executors.checkNewsRelevance
+  ) {
+    try {
+      const relevance = await executors.checkNewsRelevance({ job, previousSnapshotCapturedAt });
+      newsRelevant = relevance.relevant;
+      reasonCodes.push(...relevance.reasons);
+    } catch (error) {
+      console.error(
+        "[background-orchestration/runner] checkNewsRelevance threw — treating as not relevant, never blocking the job",
+        error,
+      );
+    }
+  }
+
   const plan = planStages({
     jobType: job.jobType,
     changeClass: outcome?.overallClass ?? "NO_CHANGE",
     sharedChangeSettled,
     bootstrap,
     protectionStale,
+    newsRelevant,
   });
   const plannedByStage = new Map(plan.map((entry) => [entry.stage, entry]));
 

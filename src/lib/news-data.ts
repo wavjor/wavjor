@@ -13,6 +13,16 @@ export type NewsItem = {
   imageUrl: string | null;
   /** Pre-formatted relative string ("3 hr ago") — computed once here via `formatRelativeTime`, same as `AlertRule.lastTriggered`, so callers never need a second date-parsing path for real vs. mock items. */
   publishedAt: string;
+  /**
+   * Ultimate Pass Part 5 §10-14 — the real, parseable ISO timestamp
+   * `publishedAt` deliberately discards (it's pre-formatted for display).
+   * `null` for the mock pool (no real publication instant to report) and
+   * for any real item whose `publishedDate` FMP returned empty/unparseable.
+   * Additive: every existing consumer of `NewsItem` predates this field and
+   * never reads it — unlike `publishedAt`, this is for machine comparison
+   * (novelty/"since" gates), never for display.
+   */
+  publishedAtIso: string | null;
   symbols: string[];
   /**
    * Additive (Research Engine Phase 2B) — `true` for every item drawn from
@@ -110,6 +120,7 @@ function mapFmpEntry(entry: FmpNewsEntry, fallbackSymbols: string[]): NewsItem {
     url: entry.url,
     imageUrl: entry.image || null,
     publishedAt: formatRelativeTime(entry.publishedDate),
+    publishedAtIso: Number.isFinite(Date.parse(entry.publishedDate)) ? entry.publishedDate : null,
     symbols: fallbackSymbols.length > 0 ? fallbackSymbols : entry.symbol ? [entry.symbol] : [],
     isMock: false,
     summary: trimmedSummary && trimmedSummary.length > 0 ? trimmedSummary : null,
@@ -169,6 +180,7 @@ const MOCK_NEWS_POOL: NewsItem[] = mockAssets.flatMap((asset) =>
     url: "#",
     imageUrl: null,
     publishedAt: item.publishedAt,
+    publishedAtIso: null,
     symbols: [asset.symbol],
     isMock: true,
     summary: null,

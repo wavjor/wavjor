@@ -464,6 +464,149 @@ describe("orchestration runner", () => {
     );
   });
 
+  // Ultimate Pass Part 5 §10-14 -- Closed-Market Non-Price Reevaluation
+  it("a quiet PERIODIC tick still runs the heavy pipeline when material, novel news is detected", async () => {
+    const repository = createInMemoryOrchestrationRepository();
+    const job = buildPeriodicUserEvaluationJob({
+      userId: "user-1",
+      symbols: ["AAPL"],
+      evaluatedAt: ORCH_FIXTURE_NOW,
+    });
+    if (!job) throw new Error("test: failed to build periodic job");
+    await repository.enqueueJob(job);
+
+    let pipelineCalls = 0;
+    let newsCalls = 0;
+    let receivedSinceBound: string | null | undefined;
+    const { run } = await executeOrchestrationJob({
+      jobId: job.jobId,
+      repository,
+      executors: executors({
+        runUserPipeline: async () => {
+          pipelineCalls += 1;
+          return { ok: true, stageCounts: {}, reusedUpstreamResult: false };
+        },
+        checkNewsRelevance: async ({ previousSnapshotCapturedAt }) => {
+          newsCalls += 1;
+          receivedSinceBound = previousSnapshotCapturedAt;
+          return { relevant: true, reasons: ["news-relevance:material-event:AAPL"] };
+        },
+      }),
+      workerId: "w1",
+      now: ORCH_FIXTURE_NOW,
+    });
+
+    expect(newsCalls).toBe(1);
+    expect(receivedSinceBound).toBeNull(); // no prior snapshot -- a genuine baseline, honestly threaded through as "no since bound" rather than fabricated
+    expect(pipelineCalls).toBe(1); // material news warranted the SAME heavy pipeline
+    expect(run?.status).toBe("SUCCEEDED");
+    expect(run?.reasonCodes).toContain("news-relevance:material-event:AAPL");
+    expect(run?.stageResults.map((entry) => `${entry.stage}:${entry.status}`)).toEqual([
+      "ACQUIRE_CONTEXT:RAN",
+      "CHEAP_WATCH:RAN",
+      "INTELLIGENCE_FUSION:RAN",
+      "SIGNAL_EVALUATION:RAN",
+      "RADAR_EVALUATION:RAN",
+      "PERSIST_RESULTS:RAN",
+    ]);
+  });
+
+  it("a quiet PERIODIC tick with no material news stays skipped -- no fabricated heavy work", async () => {
+    const repository = createInMemoryOrchestrationRepository();
+    const job = buildPeriodicUserEvaluationJob({
+      userId: "user-1",
+      symbols: ["AAPL"],
+      evaluatedAt: ORCH_FIXTURE_NOW,
+    });
+    if (!job) throw new Error("test: failed to build periodic job");
+    await repository.enqueueJob(job);
+
+    let pipelineCalls = 0;
+    const { run } = await executeOrchestrationJob({
+      jobId: job.jobId,
+      repository,
+      executors: executors({
+        runUserPipeline: async () => {
+          pipelineCalls += 1;
+          return { ok: true, stageCounts: {}, reusedUpstreamResult: false };
+        },
+        checkNewsRelevance: async () => ({ relevant: false, reasons: ["news-relevance:no-material-news"] }),
+      }),
+      workerId: "w1",
+      now: ORCH_FIXTURE_NOW,
+    });
+
+    expect(pipelineCalls).toBe(0);
+    expect(run?.status).toBe("SUCCEEDED");
+    expect(run?.stageResults.find((entry) => entry.stage === "SIGNAL_EVALUATION")?.status).toBe(
+      "SKIPPED",
+    );
+  });
+
+  it("a genuinely meaningful price change never wastes a news-relevance fetch", async () => {
+    const repository = createInMemoryOrchestrationRepository();
+    await repository.saveSnapshot({
+      scopeKey: snapshotScopeKey("user", "user-1", ["AAPL"]),
+      entries: [buildEntry({ symbol: "AAPL", price: 100, changePercent: 0 })],
+      capturedAt: "2026-08-10T11:00:00.000Z",
+    });
+    const job = buildPeriodicUserEvaluationJob({
+      userId: "user-1",
+      symbols: ["AAPL"],
+      evaluatedAt: ORCH_FIXTURE_NOW,
+    });
+    if (!job) throw new Error("test: failed to build periodic job");
+    await repository.enqueueJob(job);
+
+    let newsCalls = 0;
+    const { run } = await executeOrchestrationJob({
+      jobId: job.jobId,
+      repository,
+      executors: executors({
+        acquireContext: async () => ({
+          ok: true,
+          entries: [buildEntry({ symbol: "AAPL", price: 110, changePercent: 10 })], // >= URGENT threshold
+          activeState: null,
+          providerStageCalled: true,
+          reusedUpstreamResult: false,
+        }),
+        checkNewsRelevance: async () => {
+          newsCalls += 1;
+          return { relevant: false, reasons: [] };
+        },
+      }),
+      workerId: "w1",
+      now: ORCH_FIXTURE_NOW,
+    });
+
+    expect(newsCalls).toBe(0); // already heavy-warranted by price -- no wasted fetch
+    expect(run?.status).toBe("SUCCEEDED");
+  });
+
+  it("a missing checkNewsRelevance executor degrades to not-relevant -- zero behavior change for callers that don't inject it", async () => {
+    const repository = createInMemoryOrchestrationRepository();
+    const job = buildPeriodicUserEvaluationJob({
+      userId: "user-1",
+      symbols: ["AAPL"],
+      evaluatedAt: ORCH_FIXTURE_NOW,
+    });
+    if (!job) throw new Error("test: failed to build periodic job");
+    await repository.enqueueJob(job);
+
+    const { run } = await executeOrchestrationJob({
+      jobId: job.jobId,
+      repository,
+      executors: executors(), // no checkNewsRelevance at all
+      workerId: "w1",
+      now: ORCH_FIXTURE_NOW,
+    });
+
+    expect(run?.status).toBe("SUCCEEDED");
+    expect(run?.stageResults.find((entry) => entry.stage === "SIGNAL_EVALUATION")?.status).toBe(
+      "SKIPPED",
+    );
+  });
+
   it("a PERIODIC tick still runs the heavy pipeline when cheap watch finds a genuinely meaningful change", async () => {
     const repository = createInMemoryOrchestrationRepository();
     // Seed a prior snapshot so this run compares against it (not BASELINE).

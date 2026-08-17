@@ -89,11 +89,22 @@ export function planStages(params: {
    * SAME existing heavy stack a meaningful price move would have.
    */
   protectionStale?: boolean;
+  /**
+   * Ultimate Pass Part 5 §10-14 — Closed-Market Non-Price Reevaluation:
+   * true when a material, novel news event was detected for at least one
+   * of this user's tracked symbols since the last cycle, independent of
+   * price movement. Same "bypass the gate, never fabricate a change
+   * classification" discipline as `bootstrap`/`protectionStale` — cheap
+   * watch still runs honestly; this only warrants the SAME existing heavy
+   * stack a meaningful price move would have.
+   */
+  newsRelevant?: boolean;
 }): PlannedStage[] {
   const heavyWarranted =
     params.sharedChangeSettled ||
     params.bootstrap === true ||
     params.protectionStale === true ||
+    params.newsRelevant === true ||
     isHeavyWorkWarranted(params.changeClass);
   return STAGE_ORDER_BY_JOB_TYPE[params.jobType].map((stage) => {
     if (stage === "CHEAP_WATCH" && params.sharedChangeSettled) {
@@ -114,6 +125,9 @@ export function planStages(params: {
     }
     if (params.protectionStale === true) {
       return { stage, planned: true, reasonCode: "planned:protection-freshness-stale" };
+    }
+    if (params.newsRelevant === true) {
+      return { stage, planned: true, reasonCode: "planned:material-news-detected" };
     }
     return { stage, planned: true, reasonCode: "planned:bootstrap-user-context" };
   });
