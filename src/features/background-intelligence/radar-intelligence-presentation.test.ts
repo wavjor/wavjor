@@ -825,6 +825,80 @@ describe("News Intelligence V2 — buildCausePresentation data quality + provena
   });
 });
 
+describe("radar-intelligence-presentation — cause.thesisImpact (Part 5 §5/§8/§9)", () => {
+  const CONTEXT = {
+    now: "2026-08-14T12:00:00.000Z",
+    personal: { decisionProfile: null, hasDeployableCapital: null, assetExcluded: false },
+    position: null,
+  };
+
+  it("null when no humanActionContext is supplied at all (SNAPSHOT-free, no live recompute to classify against)", () => {
+    const record = buildRadarSituationRecordFixture({
+      cause: buildCauseSnapshot({
+        classification: "CONFIRMED_CATALYST",
+        primaryDriver: driver({
+          driverType: "EARNINGS",
+          headline: "Company beats on earnings",
+          sourceName: "Reuters",
+          direction: "POSITIVE",
+        }),
+      }),
+    });
+    const presentation = buildRadarIntelligencePresentation(record);
+    expect(presentation.cause?.thesisImpact).toBeNull();
+  });
+
+  it("a real, complete-data-quality supportive catalyst classifies as THESIS_SUPPORTING", () => {
+    const record = buildRadarSituationRecordFixture({
+      thesis: buildThesisSnapshot({ state: "CONFIRMED" }),
+      cause: buildCauseSnapshot({
+        classification: "CONFIRMED_CATALYST",
+        primaryDriver: driver({
+          driverType: "EARNINGS",
+          headline: "Company beats on earnings",
+          sourceName: "Reuters",
+          direction: "POSITIVE",
+          evidenceRefId: "ev-earnings-1",
+        }),
+      }),
+    });
+    const presentation = buildRadarIntelligencePresentation(record, CONTEXT);
+    expect(presentation.cause?.dataQuality).toBe("COMPLETE");
+    expect(presentation.cause?.thesisImpact).toBe("THESIS_SUPPORTING");
+  });
+
+  it("MINIMAL data quality (no headline, no source) caps thesisImpact to INSUFFICIENT_EVIDENCE regardless of direction -- 'never show strong thesis relation based only on weak headline evidence'", () => {
+    const record = buildRadarSituationRecordFixture({
+      thesis: buildThesisSnapshot({ state: "CONFIRMED" }),
+      cause: buildCauseSnapshot({
+        classification: "CONFIRMED_CATALYST",
+        primaryDriver: driver({
+          driverType: "EARNINGS",
+          headline: null,
+          sourceName: null,
+          direction: "POSITIVE",
+          evidenceRefId: "ev-minimal-1",
+        }),
+      }),
+    });
+    const presentation = buildRadarIntelligencePresentation(record, CONTEXT);
+    expect(presentation.cause?.dataQuality).toBe("MINIMAL");
+    expect(presentation.cause?.thesisImpact).toBe("INSUFFICIENT_EVIDENCE");
+  });
+
+  it("a non-catalyst driver type (MOMENTUM, never mapped to NEWS_CATALYST) has no matching evidence -- thesisImpact stays null, never a fabricated relation for non-news evidence", () => {
+    const record = buildRadarSituationRecordFixture({
+      thesis: buildThesisSnapshot({ state: "CONFIRMED" }),
+      cause: buildCauseSnapshot({
+        classification: "LIKELY_DRIVER",
+        primaryDriver: driver({ driverType: "MOMENTUM", direction: "POSITIVE" }),
+      }),
+    });
+    const presentation = buildRadarIntelligencePresentation(record, CONTEXT);
+    expect(presentation.cause?.thesisImpact).toBeNull();
+  });
+});
+
 describe("radar-intelligence-presentation — Wavjor Radar Expansion: regimeAlignment", () => {
   it("REGIME_UNKNOWN when the 4th (regime) parameter is omitted -- every pre-existing call site keeps working unchanged", () => {
     const record = buildRadarSituationRecordFixture({ direction: "POSITIVE" });

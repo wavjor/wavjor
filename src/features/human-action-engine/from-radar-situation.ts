@@ -62,6 +62,7 @@ function buildThesisContext(
     causeClassification: record.cause?.classification ?? null,
     setupQuality: record.decisionGuidance?.setupQuality ?? FALLBACK_SETUP_QUALITY,
     technicalActionConfidenceBand: record.decisionGuidance?.actionConfidence.band ?? "LOW",
+    newsEvidence: bundle.items.filter((item) => item.family === "NEWS_CATALYST"),
   };
 }
 

@@ -12,6 +12,20 @@ import type { RadarIntelligencePresentation } from "@/features/background-intell
 import { HUMAN_ACTION_TONE_TEXT_CLASS } from "@/components/dashboard/human-action-tone";
 import { confidenceText } from "@/components/dashboard/human-action-confidence-text";
 
+/**
+ * Part 5 §6/§7 — calm, non-alarming color mapping. Only THESIS_INVALIDATING
+ * (a real threat to a key assumption) reads as urgent (`loss`); WEAKENING is
+ * shown but deliberately not alarmed the same way, matching this drawer's
+ * existing `cautionReasons` restraint elsewhere.
+ */
+const THESIS_IMPACT_BADGE_VARIANT: Record<string, "profit" | "loss" | "outline"> = {
+  THESIS_SUPPORTING: "profit",
+  THESIS_WEAKENING: "outline",
+  THESIS_INVALIDATING: "loss",
+  NEUTRAL: "outline",
+  INSUFFICIENT_EVIDENCE: "outline",
+};
+
 function Section({ title, children }: { title: string; children: React.ReactNode }) {
   return (
     <div className="flex flex-col gap-2">
@@ -111,6 +125,7 @@ function DrawerBody({
   const t = useTranslations("dashboard");
   const tBand = useTranslations("confidenceBand");
   const tUrgency = useTranslations("urgency");
+  const tThesisImpact = useTranslations("thesisImpact");
   const owned = presentation.personalRelevance?.relevanceClass === "DIRECTLY_AFFECTS_YOU";
   const watchNextItems = presentation.humanAction?.watchNext.length
     ? presentation.humanAction.watchNext
@@ -234,6 +249,16 @@ function DrawerBody({
               <p className="text-foreground/90 text-sm leading-relaxed">
                 {presentation.cause.summary}
               </p>
+            )}
+            {presentation.cause.thesisImpact && (
+              <Badge
+                variant={THESIS_IMPACT_BADGE_VARIANT[presentation.cause.thesisImpact]}
+                data-testid="thesis-impact-badge"
+                data-thesis-impact={presentation.cause.thesisImpact}
+                className="w-fit"
+              >
+                {tThesisImpact(presentation.cause.thesisImpact)}
+              </Badge>
             )}
             {presentation.cause.dataQuality === "MINIMAL" && (
               <p className="text-muted-foreground/70 text-xs italic">

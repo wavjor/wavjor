@@ -212,5 +212,12 @@
     "MEDIUM": "Medium urgency",
     "HIGH": "High urgency",
     "CRITICAL": "Critical"
+  },
+  "thesisImpact": {
+    "THESIS_SUPPORTING": "Supports the thesis",
+    "THESIS_WEAKENING": "Weakens the thesis",
+    "THESIS_INVALIDATING": "Threatens a key thesis assumption",
+    "NEUTRAL": "Neutral to the thesis",
+    "INSUFFICIENT_EVIDENCE": "Not enough evidence to judge"
   }
 }

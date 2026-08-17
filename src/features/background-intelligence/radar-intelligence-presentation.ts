@@ -27,7 +27,12 @@ import {
   isSnapshotFreshForRecord,
 } from "@/features/decision-tracking/presentation";
 import type { DecisionSnapshot, DecisionTransitionPresentation } from "@/features/decision-tracking/types";
-import type { ThesisHealthComparisonInput } from "@/features/evidence-engine/health-types";
+import type { ThesisHealth, ThesisHealthComparisonInput } from "@/features/evidence-engine/health-types";
+import type { EvidenceItem } from "@/features/evidence-engine/types";
+import {
+  classifyNewsThesisRelation,
+  type NewsThesisRelation,
+} from "@/features/evidence-engine/news-thesis-relation";
 import {
   classifyHumanActionFreshness,
   type HumanActionFreshness,
@@ -353,6 +358,8 @@ export type CausePresentation = {
   whatHappened: string | null;
   whyItMatters: string | null;
   dataQuality: NewsDataQuality;
+  /** Part 5 §5/§8/§9 — `null` when no NEWS_CATALYST evidence for this cause was available to classify (see `resolveThesisImpact`'s own doc comment for exactly when that is). */
+  thesisImpact: NewsThesisRelation | null;
 };
 
 function buildCauseSummary(record: RadarSituationRecord): string {
@@ -386,10 +393,43 @@ function buildCauseSummary(record: RadarSituationRecord): string {
   return "Wavjor identified supporting evidence for this move without a single dominant driver.";
 }
 
-export function buildCausePresentation(record: RadarSituationRecord): CausePresentation | null {
+/**
+ * Part 5 §5/§8/§9 — the news item's relation to thesis health, gated by the
+ * SAME `dataQuality` this presentation already computes from real source
+ * completeness (never a second, independent content-confidence signal).
+ * `MINIMAL` data quality (no headline, no source name — the closest
+ * existing proxy for `HEADLINE_ONLY`/`FETCH_FAILED`) is capped down to
+ * `INSUFFICIENT_EVIDENCE` regardless of what the classifier itself
+ * computed — "never show strong thesis relation based only on weak
+ * headline evidence" (Part 5's own instruction), enforced here rather than
+ * trusted to the caller. `null` when there's no matching NEWS_CATALYST
+ * evidence item at all (most situations, and every SNAPSHOT-sourced
+ * drawer open — `health`/`newsEvidence` are only available on the rarer
+ * FALLBACK_COMPUTED path, a disclosed scope boundary, not a fabricated
+ * "always available" feature).
+ */
+function resolveThesisImpact(
+  primary: CauseDriver | null,
+  dataQuality: NewsDataQuality,
+  health: ThesisHealth | null,
+  newsEvidence: EvidenceItem[] | undefined,
+): NewsThesisRelation | null {
+  if (!primary || !health || !newsEvidence || newsEvidence.length === 0) return null;
+  const matched = newsEvidence.find((item) => item.source.refId === primary.evidenceRefId);
+  if (!matched) return null;
+  const relation = classifyNewsThesisRelation(matched, health);
+  return dataQuality === "MINIMAL" && relation !== "INSUFFICIENT_EVIDENCE" ? "INSUFFICIENT_EVIDENCE" : relation;
+}
+
+export function buildCausePresentation(
+  record: RadarSituationRecord,
+  health?: ThesisHealth | null,
+  newsEvidence?: EvidenceItem[],
+): CausePresentation | null {
   const cause = record.cause;
   if (!cause) return null;
   const primary = cause.primaryDriver;
+  const dataQuality = classifyNewsDataQuality(primary ?? null);
   return {
     classification: cause.classification,
     label: CAUSE_CLASSIFICATION_LABEL[cause.classification],
@@ -401,7 +441,8 @@ export function buildCausePresentation(record: RadarSituationRecord): CausePrese
     sourceUrl: primary?.sourceUrl ?? null,
     whatHappened: buildCauseWhatHappened(record),
     whyItMatters: buildCauseWhyItMatters(record),
-    dataQuality: classifyNewsDataQuality(primary ?? null),
+    dataQuality,
+    thesisImpact: resolveThesisImpact(primary ?? null, dataQuality, health ?? null, newsEvidence),
   };
 }
 
@@ -759,8 +800,13 @@ function buildHumanActionAndHealthFields(
   humanAction: HumanActionPresentation | null;
   thesisHealth: { label: string } | null;
   humanActionSource: "SNAPSHOT" | "FALLBACK_COMPUTED" | null;
+  /** Part 5 §5/§9 — `null` on the SNAPSHOT path (no live recompute, nothing to classify a news item against) and on failure; real only on FALLBACK_COMPUTED. */
+  health: ThesisHealth | null;
+  newsEvidence: EvidenceItem[] | undefined;
 } {
-  if (!context) return { humanAction: null, thesisHealth: null, humanActionSource: null };
+  if (!context) {
+    return { humanAction: null, thesisHealth: null, humanActionSource: null, health: null, newsEvidence: undefined };
+  }
 
   // Production Decision Consistency Fix Phase 4/5 — the canonical resolver:
   // a fresh persisted DecisionSnapshot for this symbol is ALWAYS preferred
@@ -775,6 +821,8 @@ function buildHumanActionAndHealthFields(
         label: `${HEALTH_STATE_LABEL[latestSnapshot.thesisHealthState]} · ${HEALTH_TREND_LABEL[latestSnapshot.thesisHealthTrend]}`,
       },
       humanActionSource: "SNAPSHOT",
+      health: null,
+      newsEvidence: undefined,
     };
   }
 
@@ -785,13 +833,15 @@ function buildHumanActionAndHealthFields(
       humanAction: buildHumanActionPresentation(decision),
       thesisHealth: { label: `${HEALTH_STATE_LABEL[health.state]} · ${HEALTH_TREND_LABEL[health.trend]}` },
       humanActionSource: "FALLBACK_COMPUTED",
+      health,
+      newsEvidence: decision.thesisContext.newsEvidence,
     };
   } catch (error) {
     console.error(
       "[background-intelligence/radar-intelligence-presentation] Human Action computation failed — falling back to technical guidance only",
       error,
     );
-    return { humanAction: null, thesisHealth: null, humanActionSource: null };
+    return { humanAction: null, thesisHealth: null, humanActionSource: null, health: null, newsEvidence: undefined };
   }
 }
 
@@ -814,7 +864,10 @@ export function buildRadarIntelligencePresentation(
 ): RadarIntelligencePresentation {
   const thesis = record.thesis ?? null;
   const guidance = record.decisionGuidance ?? null;
-  const { humanAction, thesisHealth, humanActionSource } = buildHumanActionAndHealthFields(record, humanActionContext);
+  const { humanAction, thesisHealth, humanActionSource, health, newsEvidence } = buildHumanActionAndHealthFields(
+    record,
+    humanActionContext,
+  );
   const recentTransitionRaw = record.primarySymbol
     ? (recentTransitionContext?.recentTransitionsBySymbol.get(record.primarySymbol) ?? null)
     : null;
@@ -890,7 +943,7 @@ export function buildRadarIntelligencePresentation(
     whatHappened: buildRadarWhatHappened(record),
     whyOnRadar: buildWhyOnRadar(record),
 
-    cause: buildCausePresentation(record),
+    cause: buildCausePresentation(record, health, newsEvidence),
     personalRelevance: buildPersonalRelevancePresentation(record),
     decisionGuidance: buildDecisionGuidancePresentation(record),
 

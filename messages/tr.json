@@ -212,5 +212,12 @@
     "MEDIUM": "Orta aciliyet",
     "HIGH": "Yüksek aciliyet",
     "CRITICAL": "Kritik"
+  },
+  "thesisImpact": {
+    "THESIS_SUPPORTING": "Tezi destekliyor",
+    "THESIS_WEAKENING": "Tezi zayıflatıyor",
+    "THESIS_INVALIDATING": "Tezin temel varsayımlarından birini tehdit ediyor",
+    "NEUTRAL": "Tez açısından nötr",
+    "INSUFFICIENT_EVIDENCE": "Değerlendirmek için yeterli kanıt yok"
   }
 }

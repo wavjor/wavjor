@@ -4,6 +4,7 @@ import type { DecisionUserProfile } from "@/features/investment-profile/types";
 import type { PersonalRelevanceAssessment } from "@/features/personal-relevance/types";
 import type { ThesisState } from "@/features/thesis-lifecycle/types";
 import type { ContradictionSeverityLevel, ThesisHealth } from "@/features/evidence-engine/health-types";
+import type { EvidenceItem } from "@/features/evidence-engine/types";
 import type { DeployableCapitalContext } from "@/features/deployable-capital/types";
 import type { DecisionBasis } from "@/features/human-action-engine/decision-basis";
 
@@ -118,6 +119,15 @@ export type HumanActionThesisContext = {
   causeClassification: CauseClassification | null;
   setupQuality: SetupQualityAssessment;
   technicalActionConfidenceBand: "LOW" | "MODERATE" | "HIGH";
+  /**
+   * Part 5 §5/§9 — the SAME `NEWS_CATALYST` evidence items `health` was
+   * already computed from (`collectEvidence()`'s bundle, filtered), exposed
+   * so a presentation layer can classify a specific news item's thesis
+   * relation (`evidence-engine/news-thesis-relation.ts`) without a second,
+   * independent evidence computation. Optional and defaults to `[]` —
+   * no existing caller/test needs to change.
+   */
+  newsEvidence?: EvidenceItem[];
 };
 
 export type HumanActionPersonalContext = {
