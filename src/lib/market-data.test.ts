@@ -169,6 +169,77 @@ describe("market-data.ts provider fallback observability", () => {
     expect(quotes.get("AAPL")).toMatchObject({ isSimulated: false, price: 230 });
   });
 
+  // `trackFmpCall()` fires its own (un-awaited) telemetry ping through this
+  // same mocked global `fetch`, so every count below is filtered to the
+  // real FMP quote URL specifically — a blanket call counter would also
+  // catch that unrelated ping and over-count.
+  function isFmpQuoteUrl(url: unknown): boolean {
+    return typeof url === "string" && url.includes("financialmodelingprep.com");
+  }
+
+  it("a transient timeout recovers on the single bounded retry — no fallback logged, real quote returned", async () => {
+    let fmpCalls = 0;
+    global.fetch = vi.fn(async (url: unknown) => {
+      if (!isFmpQuoteUrl(url)) return { ok: true, status: 200, json: async () => ({}) };
+      fmpCalls++;
+      if (fmpCalls === 1) throw new DOMException("The operation timed out.", "TimeoutError");
+      return { ok: true, status: 200, json: async () => [{ symbol: "AAPL", name: "Apple Inc.", price: 230, changePercentage: 1.2 }] };
+    }) as unknown as typeof fetch;
+    const { getQuotes } = await import("@/lib/market-data");
+
+    const quotes = await getQuotes(["AAPL"]);
+
+    expect(fmpCalls).toBe(2);
+    expect(fallbackLogEntries()).toEqual([]);
+    expect(quotes.get("AAPL")).toMatchObject({ isSimulated: false, price: 230 });
+  });
+
+  it("a persistent timeout retries exactly once (bounded, never unbounded) then logs a single fallback", async () => {
+    let fmpCalls = 0;
+    global.fetch = vi.fn(async (url: unknown) => {
+      if (!isFmpQuoteUrl(url)) return { ok: true, status: 200, json: async () => ({}) };
+      fmpCalls++;
+      throw new DOMException("The operation timed out.", "TimeoutError");
+    }) as unknown as typeof fetch;
+    const { getQuotes } = await import("@/lib/market-data");
+
+    const quotes = await getQuotes(["AAPL"]);
+
+    expect(fmpCalls).toBe(2);
+    expect(fallbackLogEntries()).toEqual([
+      expect.objectContaining({ category: "timeout", symbol: "AAPL" }),
+    ]);
+    expect(quotes.get("AAPL")?.isSimulated).toBe(true);
+  });
+
+  it("429 (rate-limit) also gets the bounded retry, not just timeout/network", async () => {
+    let fmpCalls = 0;
+    global.fetch = vi.fn(async (url: unknown) => {
+      if (!isFmpQuoteUrl(url)) return { ok: true, status: 200, json: async () => ({}) };
+      fmpCalls++;
+      return { ok: false, status: 429 };
+    }) as unknown as typeof fetch;
+    const { getQuotes } = await import("@/lib/market-data");
+
+    await getQuotes(["AAPL"]);
+
+    expect(fmpCalls).toBe(2);
+  });
+
+  it("a permanent category (402 plan-restricted) never retries — retrying a permanently-unsupported call only burns quota", async () => {
+    let fmpCalls = 0;
+    global.fetch = vi.fn(async (url: unknown) => {
+      if (!isFmpQuoteUrl(url)) return { ok: true, status: 200, json: async () => ({}) };
+      fmpCalls++;
+      return { ok: false, status: 402 };
+    }) as unknown as typeof fetch;
+    const { getQuotes } = await import("@/lib/market-data");
+
+    await getQuotes(["AAPL"]);
+
+    expect(fmpCalls).toBe(1);
+  });
+
   it("the fallback quote shape/behavior is identical across different failure categories — logging never changes the result", async () => {
     global.fetch = vi.fn(async () => ({ ok: false, status: 401 })) as unknown as typeof fetch;
     const { getQuotes: getQuotesA } = await import("@/lib/market-data");

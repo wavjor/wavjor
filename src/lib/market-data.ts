@@ -6,6 +6,7 @@ import {
   classifyProviderFetchError,
   classifyProviderResponseStatus,
   logProviderFallback,
+  type ProviderFailureCategory,
 } from "@/lib/provider-diagnostics";
 
 /**
@@ -185,47 +186,86 @@ type FmpQuoteResponse = {
  * this diagnostics pass, just now with the failure reason logged
  * server-side instead of silently discarded). Never throws.
  */
+/**
+ * Categories worth one bounded retry: genuinely transient (a timeout, a
+ * dropped connection, a rate-limit under a concurrent burst — exactly what
+ * a burst of ~15 simultaneous per-symbol crypto Tier 2 calls can trigger,
+ * confirmed live: symbols that silently dropped from a scan cycle returned
+ * valid quotes seconds later on an isolated single-symbol probe). `auth`/
+ * `plan-restricted` are permanent for a given key/endpoint — retrying those
+ * only burns quota on a call that will never succeed.
+ */
+const RETRYABLE_CATEGORIES = new Set<ProviderFailureCategory>([
+  "timeout",
+  "network",
+  "rate-limit",
+]);
+
+const FETCH_RETRY_MAX_ATTEMPTS = 2;
+const FETCH_RETRY_BASE_DELAY_MS = 150;
+const FETCH_RETRY_JITTER_MS = 250;
+
+function retryDelay(): Promise<void> {
+  const delay = FETCH_RETRY_BASE_DELAY_MS + Math.random() * FETCH_RETRY_JITTER_MS;
+  return new Promise((resolve) => setTimeout(resolve, delay));
+}
+
 export async function fetchFmpJson<T>(
   url: string,
   options: { endpointFamily: string; symbol?: string; timeoutMs: number },
 ): Promise<T | null> {
-  let response: Response;
-  try {
-    response = await fetch(url, {
-      signal: AbortSignal.timeout(options.timeoutMs),
-      next: { revalidate: FMP_REVALIDATE_SECONDS },
-    });
-  } catch (error) {
-    logProviderFallback({
-      provider: "fmp",
-      endpointFamily: options.endpointFamily,
-      category: classifyProviderFetchError(error),
-      symbol: options.symbol,
-    });
-    return null;
+  for (let attempt = 1; attempt <= FETCH_RETRY_MAX_ATTEMPTS; attempt++) {
+    const isLastAttempt = attempt === FETCH_RETRY_MAX_ATTEMPTS;
+
+    let response: Response;
+    try {
+      response = await fetch(url, {
+        signal: AbortSignal.timeout(options.timeoutMs),
+        next: { revalidate: FMP_REVALIDATE_SECONDS },
+      });
+    } catch (error) {
+      const category = classifyProviderFetchError(error);
+      if (!isLastAttempt && RETRYABLE_CATEGORIES.has(category)) {
+        await retryDelay();
+        continue;
+      }
+      logProviderFallback({
+        provider: "fmp",
+        endpointFamily: options.endpointFamily,
+        category,
+        symbol: options.symbol,
+      });
+      return null;
+    }
+    trackFmpCall();
+    if (!response.ok) {
+      const category = classifyProviderResponseStatus(response.status);
+      if (!isLastAttempt && RETRYABLE_CATEGORIES.has(category)) {
+        await retryDelay();
+        continue;
+      }
+      logProviderFallback({
+        provider: "fmp",
+        endpointFamily: options.endpointFamily,
+        category,
+        status: response.status,
+        symbol: options.symbol,
+      });
+      return null;
+    }
+    try {
+      return (await response.json()) as T;
+    } catch {
+      logProviderFallback({
+        provider: "fmp",
+        endpointFamily: options.endpointFamily,
+        category: "malformed-response",
+        symbol: options.symbol,
+      });
+      return null;
+    }
   }
-  trackFmpCall();
-  if (!response.ok) {
-    logProviderFallback({
-      provider: "fmp",
-      endpointFamily: options.endpointFamily,
-      category: classifyProviderResponseStatus(response.status),
-      status: response.status,
-      symbol: options.symbol,
-    });
-    return null;
-  }
-  try {
-    return (await response.json()) as T;
-  } catch {
-    logProviderFallback({
-      provider: "fmp",
-      endpointFamily: options.endpointFamily,
-      category: "malformed-response",
-      symbol: options.symbol,
-    });
-    return null;
-  }
+  return null;
 }
 
 /**
