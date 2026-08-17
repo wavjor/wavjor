@@ -16,12 +16,14 @@ type SituationRow = {
 type JobRow = { job_id: string; job_type: string };
 type RunRow = { job_id: string; status: string; completed_at: string };
 type CandidateCounts = { generated: number; qualifying: number };
+type CryptoCandidateRow = { symbol: string; coverage: "LIMITED" | "SUPPORTED"; updated_at: string };
 
 function mockClient(opts: {
   situations?: SituationRow[];
   jobs?: JobRow[];
   runs?: RunRow[];
   candidates?: CandidateCounts;
+  cryptoCandidates?: CryptoCandidateRow[];
   throwOnSituations?: boolean;
   throwOnCandidates?: boolean;
 }) {
@@ -65,12 +67,23 @@ function mockClient(opts: {
         if (opts.throwOnCandidates) throw new Error("boom");
         return {
           select(_cols: string, params?: { count?: string; head?: boolean }) {
+            // Count-query shape (readCandidateMateriality): `.select(cols, {count,head}).eq(...)`
+            // resolves directly to `{ count }`. Row-query shape
+            // (readCryptoTier2Coverage): `.select(cols).eq("asset_class", "crypto")`
+            // resolves to `{ data, error }` — distinguished by whether `params.count` was passed.
+            if (params?.count) {
+              return {
+                eq() {
+                  return Promise.resolve({ count: opts.candidates?.qualifying ?? 0 });
+                },
+                then(resolve: (v: { count: number | null }) => unknown) {
+                  return resolve({ count: opts.candidates?.generated ?? 0 });
+                },
+              };
+            }
             return {
               eq() {
-                return Promise.resolve({ count: params?.count ? (opts.candidates?.qualifying ?? 0) : null });
-              },
-              then(resolve: (v: { count: number | null }) => unknown) {
-                return resolve({ count: params?.count ? (opts.candidates?.generated ?? 0) : null });
+                return Promise.resolve({ data: opts.cryptoCandidates ?? [], error: null });
               },
             };
           },
@@ -228,6 +241,7 @@ describe("getRadarCoverageDiagnostics", () => {
     expect(result.candidateMateriality).toBeNull();
     expect(result.duplicatesSuppressed).toBeNull();
     expect(result.perDomainDegradation).toBeNull();
+    expect(result.cryptoTier2Coverage).toBeNull();
   });
 
   it("excludes terminal (RESOLVED/INVALIDATED) situations from every coverage count", async () => {
@@ -245,5 +259,74 @@ describe("getRadarCoverageDiagnostics", () => {
     const result = await getRadarCoverageDiagnostics();
 
     expect(result.assetsMonitored).toBe(1);
+  });
+
+  describe("cryptoTier2Coverage", () => {
+    it("splits always-on (LIMITED) from rotating (SUPPORTED) coverage using real global_candidates rows", async () => {
+      const now = new Date().toISOString();
+      vi.mocked(createAdminClient).mockReturnValue(
+        mockClient({
+          situations: [],
+          cryptoCandidates: [
+            { symbol: "BTC", coverage: "LIMITED", updated_at: now },
+            { symbol: "ETH", coverage: "LIMITED", updated_at: now },
+            { symbol: "ATOM", coverage: "SUPPORTED", updated_at: now },
+            { symbol: "XLM", coverage: "SUPPORTED", updated_at: now },
+          ],
+        }),
+      );
+      vi.mocked(getLiveMarketRegimeContext).mockResolvedValue(null);
+
+      const result = await getRadarCoverageDiagnostics();
+
+      expect(result.cryptoTier2Coverage?.alwaysOnCount).toBe(2);
+      expect(result.cryptoTier2Coverage?.rotatingScannedThisCycle).toBe(2);
+      expect(result.cryptoTier2Coverage?.rotatingEverScanned).toBe(2);
+      expect(result.cryptoTier2Coverage?.lastScanAt).toBe(now);
+    });
+
+    it("only counts SUPPORTED rows updated within the recent-cycle window as 'scanned this cycle' -- a stale row from an earlier cycle still counts toward 'ever scanned' but not 'this cycle'", async () => {
+      const now = new Date();
+      const thisCycle = now.toISOString();
+      const staleCycle = new Date(now.getTime() - 60 * 60 * 1000).toISOString(); // 1h old -- a much earlier cycle
+      vi.mocked(createAdminClient).mockReturnValue(
+        mockClient({
+          situations: [],
+          cryptoCandidates: [
+            { symbol: "ATOM", coverage: "SUPPORTED", updated_at: thisCycle },
+            { symbol: "XLM", coverage: "SUPPORTED", updated_at: staleCycle },
+          ],
+        }),
+      );
+      vi.mocked(getLiveMarketRegimeContext).mockResolvedValue(null);
+
+      const result = await getRadarCoverageDiagnostics();
+
+      expect(result.cryptoTier2Coverage?.rotatingScannedThisCycle).toBe(1);
+      expect(result.cryptoTier2Coverage?.rotatingEverScanned).toBe(2);
+    });
+
+    it("computes neverScanned against the real CRYPTO_TIER2_SYMBOLS pool size, never a hardcoded 40", async () => {
+      vi.mocked(createAdminClient).mockReturnValue(
+        mockClient({ situations: [], cryptoCandidates: [] }),
+      );
+      vi.mocked(getLiveMarketRegimeContext).mockResolvedValue(null);
+
+      const result = await getRadarCoverageDiagnostics();
+
+      expect(result.cryptoTier2Coverage?.neverScanned).toBe(result.cryptoTier2Coverage?.rotatingPoolSize);
+      expect(result.cryptoTier2Coverage?.lastScanAt).toBeNull();
+    });
+
+    it("degrades to null (never a fabricated zero) when the global_candidates read fails", async () => {
+      vi.mocked(createAdminClient).mockReturnValue(
+        mockClient({ situations: [], throwOnCandidates: true }),
+      );
+      vi.mocked(getLiveMarketRegimeContext).mockResolvedValue(null);
+
+      const result = await getRadarCoverageDiagnostics();
+
+      expect(result.cryptoTier2Coverage).toBeNull();
+    });
   });
 });

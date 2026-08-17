@@ -4,6 +4,7 @@ import { resolveCategory } from "@/lib/market-data";
 import { isEvidentiaryProvenance } from "@/features/research-engine/types";
 import { EVIDENCE_STALE_AFTER_HOURS } from "@/features/radar-engine/freshness";
 import { getLiveMarketRegimeContext } from "@/features/market-regime/live";
+import { CRYPTO_TIER2_SYMBOLS, CRYPTO_TIER2_WINDOW_SIZE } from "@/features/market-scanner/crypto-discovery";
 
 /**
  * Wavjor Radar Expansion (sections 25/26) — the one place staff can see
@@ -76,6 +77,29 @@ export type RadarCoverageDiagnostics = {
   duplicatesSuppressed: null;
   /** Not derivable — `orchestration-diagnostics.ts`'s failure tracking is per-run, not per-intelligence-domain (sector/macro/regime don't have their own success/failure counters). Honestly `null`. */
   perDomainDegradation: null;
+  /**
+   * Radar Crypto Coverage Expansion — makes the Tier 1 (always-on) / Tier 2
+   * (rotating) split objectively visible from real `global_candidates` rows
+   * rather than trusting "the scheduler ran." `alwaysOnCount`/
+   * `rotatingScannedThisCycle` are LIVE counts, never the design constants —
+   * `rotatingPoolSize`/`rotatingWindowSize` below ARE the design constants,
+   * shown alongside so staff can see live vs. intended side by side.
+   * `retryRecoveries`/`firstPassFailures` are honestly `null`: the bounded
+   * single-retry fix (`fetchFmpJson`) only console-logs outcomes today,
+   * nothing persists a per-cycle retry-success counter yet — a real answer
+   * needs a schema addition, not a fabricated number.
+   */
+  cryptoTier2Coverage: {
+    alwaysOnCount: number;
+    rotatingScannedThisCycle: number;
+    rotatingEverScanned: number;
+    rotatingPoolSize: number;
+    rotatingWindowSize: number;
+    neverScanned: number;
+    lastScanAt: string | null;
+    retryRecoveries: null;
+    firstPassFailures: null;
+  } | null;
 };
 
 const EMPTY_DIAGNOSTICS: RadarCoverageDiagnostics = {
@@ -91,6 +115,7 @@ const EMPTY_DIAGNOSTICS: RadarCoverageDiagnostics = {
   candidateMateriality: null,
   duplicatesSuppressed: null,
   perDomainDegradation: null,
+  cryptoTier2Coverage: null,
 };
 
 const OWNED_RELEVANCE_CLASSES = new Set(["DIRECTLY_AFFECTS_YOU", "RELEVANT_TO_YOU"]);
@@ -102,7 +127,7 @@ export async function getRadarCoverageDiagnostics(): Promise<RadarCoverageDiagno
     const supabase = createAdminClient();
     const nowMs = Date.now();
 
-    const [{ data: situationRows }, { data: jobRows }, { data: runRows }, candidateStats, regime] =
+    const [{ data: situationRows }, { data: jobRows }, { data: runRows }, candidateStats, regime, cryptoTier2Coverage] =
       await Promise.all([
         supabase
           .from("radar_situations")
@@ -116,6 +141,7 @@ export async function getRadarCoverageDiagnostics(): Promise<RadarCoverageDiagno
           .limit(MAX_BOUNDED_ROWS),
         readCandidateMateriality(supabase),
         getLiveMarketRegimeContext().catch(() => null),
+        readCryptoTier2Coverage(supabase),
       ]);
 
     const rows = (situationRows ?? []) as RadarSituationDiagnosticsRow[];
@@ -206,6 +232,7 @@ export async function getRadarCoverageDiagnostics(): Promise<RadarCoverageDiagno
       candidateMateriality: candidateStats,
       duplicatesSuppressed: null,
       perDomainDegradation: null,
+      cryptoTier2Coverage,
     };
   } catch (error) {
     console.error(
@@ -213,6 +240,54 @@ export async function getRadarCoverageDiagnostics(): Promise<RadarCoverageDiagno
       error,
     );
     return EMPTY_DIAGNOSTICS;
+  }
+}
+
+/** "This cycle" = the most recent `updated_at` batch among rotating (SUPPORTED-coverage) crypto rows — a scan cycle upserts every symbol in its window with the same run's timestamp, so the max timestamp identifies the latest cycle without needing a separate run-id column. */
+const RECENT_CYCLE_WINDOW_MS = 5 * 60 * 1000;
+
+async function readCryptoTier2Coverage(
+  supabase: ReturnType<typeof createAdminClient>,
+): Promise<RadarCoverageDiagnostics["cryptoTier2Coverage"]> {
+  try {
+    const { data, error } = await supabase
+      .from("global_candidates")
+      .select("symbol, coverage, updated_at")
+      .eq("asset_class", "crypto");
+    if (error || !data) return null;
+
+    const alwaysOnCount = data.filter((row) => row.coverage === "LIMITED").length;
+    const rotatingRows = data.filter((row) => row.coverage === "SUPPORTED");
+    const rotatingEverScanned = new Set(rotatingRows.map((row) => row.symbol)).size;
+
+    const timestamps = data.map((row) => Date.parse(row.updated_at)).filter((ms) => Number.isFinite(ms));
+    const lastScanMs = timestamps.length > 0 ? Math.max(...timestamps) : null;
+    const rotatingScannedThisCycle =
+      lastScanMs === null
+        ? 0
+        : new Set(
+            rotatingRows
+              .filter((row) => lastScanMs - Date.parse(row.updated_at) <= RECENT_CYCLE_WINDOW_MS)
+              .map((row) => row.symbol),
+          ).size;
+
+    const everScannedSymbols = new Set(rotatingRows.map((row) => row.symbol));
+    const neverScanned = CRYPTO_TIER2_SYMBOLS.filter(({ symbol }) => !everScannedSymbols.has(symbol)).length;
+
+    return {
+      alwaysOnCount,
+      rotatingScannedThisCycle,
+      rotatingEverScanned,
+      rotatingPoolSize: CRYPTO_TIER2_SYMBOLS.length,
+      rotatingWindowSize: CRYPTO_TIER2_WINDOW_SIZE,
+      neverScanned,
+      lastScanAt: lastScanMs === null ? null : new Date(lastScanMs).toISOString(),
+      retryRecoveries: null,
+      firstPassFailures: null,
+    };
+  } catch (error) {
+    console.error("[admin/radar-diagnostics] reading crypto Tier 2 coverage failed", error);
+    return null;
   }
 }
 

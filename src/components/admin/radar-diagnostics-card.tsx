@@ -24,6 +24,7 @@ export function RadarDiagnosticsCard({ diagnostics }: { diagnostics: RadarCovera
     regimeHealthy,
     lastRunByJobType,
     candidateMateriality,
+    cryptoTier2Coverage,
   } = diagnostics;
 
   const jobTypeEntries = Object.entries(lastRunByJobType).sort(([a], [b]) => a.localeCompare(b));
@@ -72,6 +73,36 @@ export function RadarDiagnosticsCard({ diagnostics }: { diagnostics: RadarCovera
             {situationsFused.symbolGroupsFusable} symbol{situationsFused.symbolGroupsFusable === 1 ? "" : "s"} ·{" "}
             {situationsFused.situationsAbsorbable} signal{situationsFused.situationsAbsorbable === 1 ? "" : "s"} folded
           </span>
+        </div>
+
+        <div className="border-border/50 flex flex-col gap-2 border-t pt-3">
+          <span className="text-muted-foreground text-xs font-semibold tracking-wide uppercase">
+            Crypto rotation coverage
+          </span>
+          {cryptoTier2Coverage ? (
+            <dl className="grid grid-cols-3 gap-x-4 gap-y-1.5 text-sm">
+              <dt className="text-muted-foreground">Always-on (Tier 1)</dt>
+              <dd className="col-span-2 text-right tabular-nums">{cryptoTier2Coverage.alwaysOnCount}</dd>
+              <dt className="text-muted-foreground">Scanned this cycle</dt>
+              <dd className="col-span-2 text-right tabular-nums">
+                {cryptoTier2Coverage.rotatingScannedThisCycle} / {cryptoTier2Coverage.rotatingWindowSize} window
+              </dd>
+              <dt className="text-muted-foreground">Rotating pool ever scanned</dt>
+              <dd className="col-span-2 text-right tabular-nums">
+                {cryptoTier2Coverage.rotatingEverScanned} / {cryptoTier2Coverage.rotatingPoolSize}
+              </dd>
+              <dt className="text-muted-foreground">Never scanned</dt>
+              <dd className="col-span-2 text-right tabular-nums">{cryptoTier2Coverage.neverScanned}</dd>
+              <dt className="text-muted-foreground">Last scan</dt>
+              <dd className="col-span-2 text-right tabular-nums">
+                {cryptoTier2Coverage.lastScanAt ? formatRelativeTime(cryptoTier2Coverage.lastScanAt) : "Never"}
+              </dd>
+              <dt className="text-muted-foreground">Retry recoveries</dt>
+              <dd className="col-span-2 text-right text-muted-foreground/70">Not tracked yet</dd>
+            </dl>
+          ) : (
+            <span className="text-muted-foreground/70 text-sm">Not available</span>
+          )}
         </div>
 
         <div className="border-border/50 flex items-center justify-between border-t pt-3 text-sm">
