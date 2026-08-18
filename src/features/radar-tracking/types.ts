@@ -1,0 +1,69 @@
+import type { HumanAction } from "@/features/human-action-engine/types";
+import type { HumanActionPresentation } from "@/features/human-action-engine/presentation";
+import type {
+  DecisionEventSeverity,
+  DecisionTransitionPresentation,
+} from "@/features/decision-tracking/types";
+
+/**
+ * Radar Tracking Foundation V1 (Phase 3) — read-model contracts for the
+ * three Radar tiers Phase 4's UI will render. Every field here is composed
+ * from ALREADY-COMPUTED output (Human Action Engine presentations, Decision
+ * Tracking snapshots/transitions, Phase 2's own holdings-row math) — nothing
+ * in this feature re-scores, re-evaluates, or re-runs the Decision Engine.
+ * See `composer.ts`'s own doc comment for the exact reuse chain.
+ */
+
+export type RadarPositionSummary = {
+  value: number;
+  weightPercent: number;
+  pnlValue: number;
+  pnlPercent: number;
+};
+
+/** "Portföyündekiler" — an owned position. Deep + priority tracking, derived from real portfolio_holdings; no separate tracking record needed for these. */
+export type RadarOwnedItem = {
+  symbol: string;
+  name: string;
+  action: HumanAction | null;
+  /** `null` when Wavjor hasn't evaluated this symbol yet — never a fabricated decision. */
+  presentation: HumanActionPresentation | null;
+  position: RadarPositionSummary;
+  isConcentrated: boolean;
+  /** Most recent MATERIAL decision-tracking transition for this symbol, if any within the lookback window `loadDashboardDecisionDataForUser` already uses. */
+  lastTransition: DecisionTransitionPresentation | null;
+};
+
+/** A material plan change for a CANDIDATE/unowned symbol — reuses features/decision-tracking's existing DecisionTransition, never a second "opportunity" scoring concept. */
+export type RadarOpportunityItem = {
+  symbol: string;
+  transition: DecisionTransitionPresentation;
+  reason: string;
+  severity: DecisionEventSeverity;
+  /** Deterministic, derived only from `severity` (see `WHY_IMPORTANT_LABEL` in composer.ts) — never an invented sentence. */
+  whyImportantLabel: string;
+  /** The action this transition landed on (mirrors `transition.toAction`). */
+  recommendedAction: HumanAction;
+  /**
+   * Always `null` in V1: the Human Action Engine deliberately does not
+   * produce position sizing / dollar allocation recommendations (see
+   * CASH_DEPLOYABLE_CAPITAL_V1_REPORT.md's `POSITION_SIZING_IMPLEMENTED: NO`)
+   * — "missing data stays missing" rather than a fabricated dollar figure.
+   */
+  recommendedAmount: null;
+};
+
+/** "Değerlendirebileceklerin" — an explicitly-tracked unowned candidate (features/watchlist's watchlist_items, reused verbatim — see this feature's service.ts doc comment for why no separate table/column was added). */
+export type RadarCandidateItem = {
+  symbol: string;
+  action: HumanAction | null;
+  presentation: HumanActionPresentation | null;
+  /** `DecisionSnapshot.observedAt` — when Wavjor last checked this symbol. `null` if never evaluated. */
+  lastCheckedAt: string | null;
+};
+
+export type RadarTrackingData = {
+  owned: RadarOwnedItem[];
+  opportunities: RadarOpportunityItem[];
+  candidates: RadarCandidateItem[];
+};

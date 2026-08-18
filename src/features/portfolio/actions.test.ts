@@ -230,6 +230,13 @@ function createRpcSupabaseMock(options: {
     const builder = {
       select: () => builder,
       eq: () => builder,
+      delete: () => builder,
+      // openPosition's success path also calls
+      // clearCandidateTrackingOnPositionOpened (Radar Tracking Foundation
+      // V1), which awaits the `.eq().eq()` chain directly rather than
+      // `.maybeSingle()` — `builder` itself is a thenable-free plain object,
+      // so `await builder` here just resolves to itself; the real assertion
+      // is that this never throws.
       maybeSingle: () => Promise.resolve({ data: options.holding ?? null }),
     };
     return builder;
@@ -279,6 +286,10 @@ describe("openPosition", () => {
       expect.objectContaining({ p_quantity: 10 }),
     );
     expect(mockedTrigger).toHaveBeenCalledWith({ userId: "user-1", reasonCode: "position-opened" });
+    // Radar Tracking Foundation V1 — Global Position Transition Rule: a
+    // successful open must clear any watchlist_items ("candidate") row for
+    // the same symbol.
+    expect(supabase.from).toHaveBeenCalledWith("watchlist_items");
   });
 
   it("a business-rule failure returns a clean error and never schedules bootstrap", async () => {

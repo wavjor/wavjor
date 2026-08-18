@@ -31,6 +31,7 @@ import {
   reducePositionAtomic,
 } from "@/features/portfolio/position-service";
 import type { PositionOperationErrorCode } from "@/features/portfolio/position-types";
+import { clearCandidateTrackingOnPositionOpened } from "@/features/radar-tracking/service";
 
 type SupabaseServerClient = Awaited<ReturnType<typeof createClient>>;
 
@@ -524,9 +525,18 @@ export async function openPosition(input: unknown): Promise<
     return { error: POSITION_ERROR_MESSAGES[result.errorCode] };
   }
 
+  // Radar Tracking Foundation V1 — Global Position Transition Rule: a
+  // symbol that just became a real owned position can no longer also be a
+  // Radar "candidate" (watchlist_items row) — see
+  // features/radar-tracking/service.ts's doc comment for why this is a
+  // plain delete rather than a status/resolved column. Best-effort: a
+  // failure here never blocks the (already-committed) position open.
+  await clearCandidateTrackingOnPositionOpened(supabase, user.id, parsed.data.symbol);
+
   await triggerUserContextBootstrap({ userId: user.id, reasonCode: "position-opened" });
   revalidatePath("/portfolio");
   revalidatePath("/dashboard");
+  revalidatePath("/watchlist");
   return {
     success: true,
     holdingId: result.holdingId,
