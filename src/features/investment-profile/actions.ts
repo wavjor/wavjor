@@ -27,7 +27,7 @@ import {
 function revalidateProfilePaths() {
   revalidatePath("/settings/investment-profile");
   revalidatePath("/onboarding");
-  revalidatePath("/dashboard");
+  revalidatePath("/today");
 }
 
 export async function saveInvestmentGoal(

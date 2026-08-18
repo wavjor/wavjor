@@ -25,6 +25,20 @@ const nextConfig: NextConfig = {
   async headers() {
     return [{ source: "/:path*", headers: SECURITY_HEADERS }];
   },
+  // Navigation Migration V1 (Phase 8) — the old Dashboard/Watchlist/
+  // Opportunities/Activity routes are superseded by Today/Radar/Radar/
+  // History respectively. Redirected (not deleted) so bookmarks and old
+  // links still resolve; `permanent: false` (307) since the product is
+  // still pre-launch and this mapping could still change before a real
+  // release. The old page files are deliberately left in place.
+  async redirects() {
+    return [
+      { source: "/dashboard", destination: "/today", permanent: false },
+      { source: "/watchlist", destination: "/radar", permanent: false },
+      { source: "/opportunities", destination: "/radar", permanent: false },
+      { source: "/activity", destination: "/history", permanent: false },
+    ];
+  },
 };
 
 // Internationalization / Language Infrastructure V1 (Phase 12) — cookie-based

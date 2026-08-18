@@ -5,12 +5,14 @@ import { buildContentSecurityPolicy, generateNonce } from "@/lib/csp";
 import { env } from "@/lib/env";
 
 const PROTECTED_PREFIXES = [
-  "/dashboard",
-  "/watchlist",
+  "/today",
+  "/radar",
   "/portfolio",
+  "/assets",
+  "/history",
   "/alerts",
   "/news",
-  "/assistant",
+  "/ai-analysis",
   "/settings",
   "/admin",
   "/onboarding",
@@ -75,9 +77,9 @@ export async function middleware(request: NextRequest) {
       return NextResponse.redirect(new URL(ONBOARDING_ROUTE, request.url));
     }
     // Conversely, a user who already finished it has no reason to see the
-    // wizard again — send them straight to the dashboard.
+    // wizard again — send them straight to the new landing page.
     if (onboardingComplete && isOnboardingRoute) {
-      return NextResponse.redirect(new URL("/dashboard", request.url));
+      return NextResponse.redirect(new URL("/today", request.url));
     }
   }
 
@@ -90,17 +92,17 @@ export async function middleware(request: NextRequest) {
   // set to 'admin'/'super_admin'.
   if (pathname.startsWith(ADMIN_PREFIX)) {
     if (!user) {
-      return NextResponse.redirect(new URL("/dashboard", request.url));
+      return NextResponse.redirect(new URL("/today", request.url));
     }
     if (!profile?.admin_role || !PANEL_ROLES.has(profile.admin_role)) {
-      return NextResponse.redirect(new URL("/dashboard", request.url));
+      return NextResponse.redirect(new URL("/today", request.url));
     }
   }
 
   if (isAuthRoute && user) {
     const onboardingComplete = profile?.onboarding_complete ?? false;
     return NextResponse.redirect(
-      new URL(onboardingComplete ? "/dashboard" : ONBOARDING_ROUTE, request.url),
+      new URL(onboardingComplete ? "/today" : ONBOARDING_ROUTE, request.url),
     );
   }
 

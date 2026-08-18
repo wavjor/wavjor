@@ -16,12 +16,11 @@
     "fresh": "Fresh"
   },
   "nav": {
-    "dashboard": "Dashboard",
-    "opportunities": "Opportunities",
+    "today": "Today",
+    "radar": "Radar",
     "portfolio": "Portfolio",
-    "activity": "Activity",
-    "assetExplorer": "Asset Explorer",
-    "watchlist": "Watchlist",
+    "history": "History",
+    "assetExplorer": "Assets",
     "news": "News",
     "aiAnalysisEngine": "AI Analysis Engine",
     "smartAlerts": "Smart Alerts",
@@ -65,7 +64,8 @@
     "thesisChangesDescription": "Notify when a held position's thesis health changes materially, even without an action change.",
     "criticalOnlyLabel": "Critical alerts only",
     "criticalOnlyDescription": "Downgrade every non-critical alert to your Activity history instead of notifying you — critical alerts still always reach you.",
-    "internalIntelligenceNote": "Wavjor keeps watching everything internally regardless of these settings — this only controls what reaches you as a notification."
+    "internalIntelligenceNote": "Wavjor keeps watching everything internally regardless of these settings — this only controls what reaches you as a notification.",
+    "manageAlertRules": "Manage individual alert rules"
   },
   "settingsProfile": {
     "brandingTitle": "Profile photo",

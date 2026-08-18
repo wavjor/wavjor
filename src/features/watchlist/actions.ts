@@ -28,8 +28,8 @@ export async function addWatchlistSymbol(
 
   await triggerUserContextBootstrap({ userId: user.id, reasonCode: "watchlist-added" });
 
-  revalidatePath("/watchlist");
-  revalidatePath("/dashboard");
+  revalidatePath("/radar");
+  revalidatePath("/today");
   return { success: true };
 }
 
@@ -60,7 +60,7 @@ export async function removeWatchlistSymbol(
   // bootstrap should still be scheduled to reflect, not skipped.
   await triggerUserContextBootstrap({ userId: user.id, reasonCode: "watchlist-removed" });
 
-  revalidatePath("/watchlist");
-  revalidatePath("/dashboard");
+  revalidatePath("/radar");
+  revalidatePath("/today");
   return { success: true };
 }

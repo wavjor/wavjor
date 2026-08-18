@@ -2,13 +2,12 @@ import {
   BrainCircuit,
   Bell,
   Compass,
-  Eye,
   History,
-  LayoutDashboard,
   Newspaper,
   PieChart,
+  Radar,
   Settings,
-  Telescope,
+  Sunrise,
   type LucideIcon,
 } from "lucide-react";
 
@@ -23,22 +22,33 @@ export type NavItem = {
 };
 
 /**
- * Final Design Implementation Pass — `primary` marks the 4 destinations the
- * mobile bottom nav always shows (Dashboard/Opportunities/Portfolio/
- * Activity); everything else lives under "More" on mobile and in the full
- * list on desktop. Order here is the desktop sidebar's own order.
+ * Navigation Migration V1 (Phase 8) — the first 6 entries are the final
+ * primary navigation, in the exact required order: Today / Radar /
+ * Portfolio / Assets / History / Settings. News, AI Analysis Engine, and
+ * Smart Alerts are real, still-functioning routes that are deliberately no
+ * longer part of that primary set (per the rebuild spec, only those 6 may
+ * remain independent primary nav items) — they stay reachable at the bottom
+ * of the desktop sidebar and inside the mobile "More" sheet rather than
+ * being removed, so no working feature or deep link is orphaned.
+ * `MOBILE_PRIMARY_HREFS` (the 4 the bottom bar always shows) is the first 4
+ * of the primary 6; the remaining primary 2 plus all secondary items live
+ * under "More" on mobile.
  */
 export const navItems: NavItem[] = [
-  { label: "Dashboard", labelKey: "dashboard", href: "/dashboard", icon: LayoutDashboard },
-  { label: "Opportunities", labelKey: "opportunities", href: "/opportunities", icon: Telescope },
+  { label: "Today", labelKey: "today", href: "/today", icon: Sunrise },
+  { label: "Radar", labelKey: "radar", href: "/radar", icon: Radar },
   { label: "Portfolio", labelKey: "portfolio", href: "/portfolio", icon: PieChart },
-  { label: "Activity", labelKey: "activity", href: "/activity", icon: History },
-  { label: "Asset Explorer", labelKey: "assetExplorer", href: "/assets", icon: Compass },
-  { label: "Watchlist", labelKey: "watchlist", href: "/watchlist", icon: Eye },
-  { label: "News", labelKey: "news", href: "/news", icon: Newspaper },
-  { label: "AI Analysis Engine", labelKey: "aiAnalysisEngine", href: "/ai-analysis", icon: BrainCircuit },
-  { label: "Smart Alerts", labelKey: "smartAlerts", href: "/alerts", icon: Bell },
+  { label: "Assets", labelKey: "assetExplorer", href: "/assets", icon: Compass },
+  { label: "History", labelKey: "history", href: "/history", icon: History },
   { label: "Settings", labelKey: "settings", href: "/settings", icon: Settings },
+  { label: "News", labelKey: "news", href: "/news", icon: Newspaper },
+  {
+    label: "AI Analysis Engine",
+    labelKey: "aiAnalysisEngine",
+    href: "/ai-analysis",
+    icon: BrainCircuit,
+  },
+  { label: "Smart Alerts", labelKey: "smartAlerts", href: "/alerts", icon: Bell },
 ];
 
-export const MOBILE_PRIMARY_HREFS = ["/dashboard", "/opportunities", "/portfolio", "/activity"];
+export const MOBILE_PRIMARY_HREFS = ["/today", "/radar", "/portfolio", "/assets"];

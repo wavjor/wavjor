@@ -16,12 +16,11 @@
     "fresh": "Güncel"
   },
   "nav": {
-    "dashboard": "Panel",
-    "opportunities": "Fırsatlar",
+    "today": "Bugün",
+    "radar": "Radar",
     "portfolio": "Portföy",
-    "activity": "Etkinlik",
-    "assetExplorer": "Varlık Gezgini",
-    "watchlist": "İzleme Listesi",
+    "history": "Geçmiş",
+    "assetExplorer": "Varlıklar",
     "news": "Haberler",
     "aiAnalysisEngine": "AI Analiz Motoru",
     "smartAlerts": "Akıllı Uyarılar",
@@ -65,7 +64,8 @@
     "thesisChangesDescription": "Elinizdeki bir pozisyonun tez sağlığı, eylem değişmese bile önemli ölçüde değiştiğinde bildirin.",
     "criticalOnlyLabel": "Yalnızca kritik uyarılar",
     "criticalOnlyDescription": "Kritik olmayan her uyarıyı bildirim olarak göndermek yerine Etkinlik geçmişinize düşürün — kritik uyarılar her zaman size ulaşmaya devam eder.",
-    "internalIntelligenceNote": "Wavjor bu ayarlardan bağımsız olarak her şeyi dahili olarak izlemeye devam eder — bu yalnızca size bildirim olarak neyin ulaşacağını kontrol eder."
+    "internalIntelligenceNote": "Wavjor bu ayarlardan bağımsız olarak her şeyi dahili olarak izlemeye devam eder — bu yalnızca size bildirim olarak neyin ulaşacağını kontrol eder.",
+    "manageAlertRules": "Tekil uyarı kurallarını yönet"
   },
   "settingsProfile": {
     "brandingTitle": "Profil fotoğrafı",

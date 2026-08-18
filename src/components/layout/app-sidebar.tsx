@@ -26,7 +26,7 @@ export function AppSidebar({ isAdmin = false }: { isAdmin?: boolean }) {
           isCollapsed ? "justify-center px-2" : "px-5",
         )}
       >
-        <WavjorLogo href="/dashboard" size="lg" showWordmark={!isCollapsed} animateIn />
+        <WavjorLogo href="/today" size="lg" showWordmark={!isCollapsed} animateIn />
       </div>
       <div className="flex flex-1 flex-col justify-between overflow-y-auto">
         <NavList collapsed={isCollapsed} isAdmin={isAdmin} />

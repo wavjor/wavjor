@@ -43,13 +43,13 @@ export default function AppRouteError({
       <div className="flex flex-col gap-1">
         <p className="text-base font-semibold">This page couldn&apos;t load</p>
         <p className="text-muted-foreground max-w-sm text-sm">
-          Something went wrong loading this page. Try again, or head back to your dashboard.
+          Something went wrong loading this page. Try again, or head back to Today.
         </p>
       </div>
       <div className="flex items-center gap-2">
         <Button onClick={reset}>Try again</Button>
-        <Link href="/dashboard" className={cn(buttonVariants({ variant: "outline" }))}>
-          Back to Dashboard
+        <Link href="/today" className={cn(buttonVariants({ variant: "outline" }))}>
+          Back to Today
         </Link>
       </div>
     </div>

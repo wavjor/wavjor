@@ -32,14 +32,19 @@ test.describe("Settings reliability (production, authenticated)", () => {
     await page.goto("/settings/profile");
     await expect(page).toHaveURL(/\/settings\/profile/);
 
-    const languageSelect = page.getByRole("combobox").filter({ hasText: /English|Türkçe/ }).first();
+    const languageSelect = page
+      .getByRole("combobox")
+      .filter({ hasText: /English|Türkçe/ })
+      .first();
     await expect(languageSelect).toBeVisible({ timeout: 15_000 });
     const startedInTurkish = (await languageSelect.textContent())?.includes("Türkçe") ?? false;
 
     async function selectLanguage(label: "English" | "Türkçe") {
       await languageSelect.click();
       await page.getByRole("option", { name: label, exact: true }).click();
-      await expect(page.getByText(label === "Türkçe" ? "Dil güncellendi." : "Language updated.")).toBeVisible({
+      await expect(
+        page.getByText(label === "Türkçe" ? "Dil güncellendi." : "Language updated."),
+      ).toBeVisible({
         timeout: 10_000,
       });
     }
@@ -47,27 +52,38 @@ test.describe("Settings reliability (production, authenticated)", () => {
     try {
       // --- Switch to Turkish: Sidebar must render real Turkish text.
       await selectLanguage("Türkçe");
-      await expect(page.getByRole("link", { name: "Panel", exact: true })).toBeVisible({ timeout: 10_000 });
+      await expect(page.getByRole("link", { name: "Bugün", exact: true })).toBeVisible({
+        timeout: 10_000,
+      });
       await expect(page.getByRole("link", { name: "Portföy", exact: true })).toBeVisible();
 
       // --- Refresh: must remain Turkish (cookie persists across reload).
       await page.reload();
-      await expect(page.getByRole("link", { name: "Panel", exact: true })).toBeVisible({ timeout: 10_000 });
+      await expect(page.getByRole("link", { name: "Bugün", exact: true })).toBeVisible({
+        timeout: 10_000,
+      });
 
       // --- Fresh navigation (simulates a new request): must remain Turkish.
-      await page.goto("/dashboard");
-      await expect(page.getByRole("link", { name: "Panel", exact: true })).toBeVisible({ timeout: 10_000 });
+      await page.goto("/today");
+      await expect(page.getByRole("link", { name: "Bugün", exact: true })).toBeVisible({
+        timeout: 10_000,
+      });
 
       // --- Switch back to English and confirm it actually flips back —
       // proves this isn't a one-way/stuck cookie.
       await page.goto("/settings/profile");
       await selectLanguage("English");
-      await expect(page.getByRole("link", { name: "Dashboard", exact: true })).toBeVisible({ timeout: 10_000 });
+      await expect(page.getByRole("link", { name: "Today", exact: true })).toBeVisible({
+        timeout: 10_000,
+      });
     } finally {
       // Best-effort restore to whatever language this shared account
       // started in, so this spec never leaves side effects for the next run.
       if (startedInTurkish) {
-        const current = page.getByRole("combobox").filter({ hasText: /English|Türkçe/ }).first();
+        const current = page
+          .getByRole("combobox")
+          .filter({ hasText: /English|Türkçe/ })
+          .first();
         if ((await current.textContent())?.includes("English")) {
           await current.click().catch(() => {});
           await page
@@ -92,7 +108,9 @@ test.describe("Settings reliability (production, authenticated)", () => {
     // The real, now-wired categories (Settings/Alerts/Radar/Reliability
     // Master Pass Part 3's fix) — `applyAlertPreferenceFilter()` actually
     // reads these keys.
-    await expect(page.getByText("Position risk & recovery", { exact: true })).toBeVisible({ timeout: 15_000 });
+    await expect(page.getByText("Position risk & recovery", { exact: true })).toBeVisible({
+      timeout: 15_000,
+    });
     await expect(page.getByText("New & weakening opportunities", { exact: true })).toBeVisible();
     await expect(page.getByText("Thesis health changes", { exact: true })).toBeVisible();
     await expect(page.getByText("Critical alerts only", { exact: true })).toBeVisible();
@@ -130,7 +148,9 @@ test.describe("Settings reliability (production, authenticated)", () => {
     // exists FOR this purpose (Test account strategy), same carve-out the
     // suite's own docs already grant for this account's own portfolio rows.
     await fileInput.setInputFiles(TINY_AVATAR);
-    await expect(page.getByText("Photo updated.", { exact: true })).toBeVisible({ timeout: 15_000 });
+    await expect(page.getByText("Photo updated.", { exact: true })).toBeVisible({
+      timeout: 15_000,
+    });
     const avatarImgAfterUpload = page.locator('img[alt=""]').first();
     await expect(avatarImgAfterUpload).toBeVisible();
     const srcAfterUpload = await avatarImgAfterUpload.getAttribute("src");
@@ -140,13 +160,17 @@ test.describe("Settings reliability (production, authenticated)", () => {
     await page.reload();
     const avatarImgAfterReload = page.locator('img[alt=""]').first();
     await expect(avatarImgAfterReload).toBeVisible({ timeout: 15_000 });
-    expect(await avatarImgAfterReload.getAttribute("src")).toMatch(/\/storage\/v1\/object\/public\/avatars\//);
+    expect(await avatarImgAfterReload.getAttribute("src")).toMatch(
+      /\/storage\/v1\/object\/public\/avatars\//,
+    );
 
     // --- Replace with a different fixture — the stored URL must change
     // (cache-busted), proving this is a real overwrite, not a no-op.
     await expect(page.locator("button", { hasText: "Replace photo" })).toBeVisible();
     await fileInput.setInputFiles(TINY_AVATAR_2);
-    await expect(page.getByText("Photo updated.", { exact: true })).toBeVisible({ timeout: 15_000 });
+    await expect(page.getByText("Photo updated.", { exact: true })).toBeVisible({
+      timeout: 15_000,
+    });
     const avatarImgAfterReplace = page.locator('img[alt=""]').first();
     await expect(avatarImgAfterReplace).toBeVisible();
     // Poll rather than a single-shot read: the toast and the <img src> DOM
@@ -159,13 +183,17 @@ test.describe("Settings reliability (production, authenticated)", () => {
 
     // --- Remove: falls back to initials (AvatarFallback), no broken image.
     await page.getByRole("button", { name: "Remove" }).click();
-    await expect(page.getByText("Photo removed.", { exact: true })).toBeVisible({ timeout: 15_000 });
+    await expect(page.getByText("Photo removed.", { exact: true })).toBeVisible({
+      timeout: 15_000,
+    });
     await expect(page.locator('img[alt=""]').first()).toHaveCount(0);
     await expect(page.locator("button", { hasText: "Upload photo" })).toBeVisible();
 
     // --- Refresh once more: removal must also be a real, persisted DB write.
     await page.reload();
-    await expect(page.locator("button", { hasText: "Upload photo" })).toBeVisible({ timeout: 15_000 });
+    await expect(page.locator("button", { hasText: "Upload photo" })).toBeVisible({
+      timeout: 15_000,
+    });
     await expect(page.locator('img[alt=""]').first()).toHaveCount(0);
 
     assertNoIssues(issues, "Profile photo upload/replace/remove flow");

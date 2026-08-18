@@ -87,7 +87,7 @@ export function VerifyEmailCard({ email }: { email: string }) {
   // Client-side redirect once verified — no full page reload.
   useEffect(() => {
     if (!verified) return;
-    const timeout = setTimeout(() => router.push("/dashboard"), REDIRECT_DELAY_MS);
+    const timeout = setTimeout(() => router.push("/today"), REDIRECT_DELAY_MS);
     return () => clearTimeout(timeout);
   }, [verified, router]);
 

@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import Link from "next/link";
 import { useTranslations } from "next-intl";
 import { toast } from "sonner";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -227,6 +228,9 @@ export function SecurityPreferences({
           <p className="text-muted-foreground/70 border-border/40 border-t pt-3 text-xs leading-relaxed">
             {t("internalIntelligenceNote")}
           </p>
+          <Link href="/alerts" className="text-primary w-fit text-xs font-semibold hover:underline">
+            {t("manageAlertRules")} →
+          </Link>
         </CardContent>
       </Card>
     </div>

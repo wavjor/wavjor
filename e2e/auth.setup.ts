@@ -43,13 +43,14 @@ setup("authenticate as the dedicated E2E production account", async ({ page }) =
   await page.getByLabel("Password", { exact: true }).fill(password!);
   await page.getByRole("button", { name: "Log in" }).click();
 
-  // A real, successful login redirects to /dashboard (features/auth/actions.ts).
-  // A wrong/expired credential instead re-renders /login with an inline
-  // error — asserting the URL (not just "no error text") fails loudly and
-  // specifically rather than silently producing an unauthenticated
-  // storageState that every downstream spec would then fail against for a
-  // confusing, indirect reason.
-  await expect(page).toHaveURL(/\/dashboard/, { timeout: 15_000 });
+  // A real, successful login redirects to /today (features/auth/actions.ts —
+  // Navigation Migration V1 (Phase 8) moved this from /dashboard, which now
+  // itself just redirects to /today). A wrong/expired credential instead
+  // re-renders /login with an inline error — asserting the URL (not just "no
+  // error text") fails loudly and specifically rather than silently
+  // producing an unauthenticated storageState that every downstream spec
+  // would then fail against for a confusing, indirect reason.
+  await expect(page).toHaveURL(/\/today/, { timeout: 15_000 });
 
   await page.context().storageState({ path: STORAGE_STATE });
 });

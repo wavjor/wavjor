@@ -5,7 +5,11 @@ import { revalidatePath } from "next/cache";
 import { resolveSession } from "@/lib/session";
 import { LOCALE_COOKIE_NAME, LOCALE_COOKIE_OPTIONS } from "@/i18n/locales";
 import { buildUserDataExport } from "@/features/settings/export";
-import { validateAvatarUpload, withCacheBust, AVATAR_MIME_EXTENSION } from "@/features/settings/avatar";
+import {
+  validateAvatarUpload,
+  withCacheBust,
+  AVATAR_MIME_EXTENSION,
+} from "@/features/settings/avatar";
 import {
   changePasswordSchema,
   updateLocalePreferenceSchema,
@@ -36,7 +40,7 @@ export async function updateProfile(
   }
 
   revalidatePath("/settings/profile");
-  revalidatePath("/dashboard");
+  revalidatePath("/today");
   return { success: true };
 }
 
@@ -87,21 +91,28 @@ export async function uploadAvatar(
   // leaves the old-extension object behind at a different path — clean up
   // every OTHER supported extension for this user so exactly one avatar
   // object ever exists per user, never an orphan `storage.objects` row.
-  const staleExtensions = Object.values(AVATAR_MIME_EXTENSION).filter((ext) => ext !== validation.extension);
+  const staleExtensions = Object.values(AVATAR_MIME_EXTENSION).filter(
+    (ext) => ext !== validation.extension,
+  );
   if (staleExtensions.length > 0) {
-    await supabase.storage.from("avatars").remove(staleExtensions.map((ext) => `${user.id}/avatar.${ext}`));
+    await supabase.storage
+      .from("avatars")
+      .remove(staleExtensions.map((ext) => `${user.id}/avatar.${ext}`));
   }
 
   const { data: publicUrlData } = supabase.storage.from("avatars").getPublicUrl(path);
   const avatarUrl = withCacheBust(publicUrlData.publicUrl);
 
-  const { error: dbError } = await supabase.from("profiles").update({ avatar_url: avatarUrl }).eq("id", user.id);
+  const { error: dbError } = await supabase
+    .from("profiles")
+    .update({ avatar_url: avatarUrl })
+    .eq("id", user.id);
   if (dbError) {
     return { error: dbError.message };
   }
 
   revalidatePath("/settings/profile");
-  revalidatePath("/dashboard");
+  revalidatePath("/today");
   return { success: true, avatarUrl };
 }
 
@@ -124,7 +135,7 @@ export async function removeAvatar(): Promise<{ error: string } | { success: tru
   }
 
   revalidatePath("/settings/profile");
-  revalidatePath("/dashboard");
+  revalidatePath("/today");
   return { success: true };
 }
 
@@ -206,7 +217,7 @@ export async function updateRiskProfile(
   }
 
   revalidatePath("/settings");
-  revalidatePath("/dashboard");
+  revalidatePath("/today");
   return { success: true };
 }
 
@@ -228,10 +239,9 @@ export async function updateLocalePreference(
   if (!user) {
     if (!isPreview) return { error: "Not authenticated." };
   } else {
-    const { error } = await supabase.from("user_settings").upsert(
-      { user_id: user.id, locale: parsed.data.locale },
-      { onConflict: "user_id" },
-    );
+    const { error } = await supabase
+      .from("user_settings")
+      .upsert({ user_id: user.id, locale: parsed.data.locale }, { onConflict: "user_id" });
     if (error) {
       return { error: error.message };
     }
@@ -251,10 +261,14 @@ export async function updateLocalePreference(
  * Dev-preview has no real rows to export, so it returns an honest error
  * rather than fabricating a sample file.
  */
-export async function exportUserData(): Promise<{ error: string } | { success: true; json: string }> {
+export async function exportUserData(): Promise<
+  { error: string } | { success: true; json: string }
+> {
   const { user, isPreview, supabase } = await resolveSession();
   if (!user) {
-    return { error: isPreview ? "Data export isn't available in preview mode." : "Not authenticated." };
+    return {
+      error: isPreview ? "Data export isn't available in preview mode." : "Not authenticated.",
+    };
   }
 
   const data = await buildUserDataExport(user.id, supabase);

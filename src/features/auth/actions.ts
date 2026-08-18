@@ -9,7 +9,10 @@ import {
   resendVerificationEmailSchema,
   signupSchema,
 } from "@/features/auth/schema";
-import { getCurrentLegalDocumentVersion, recordLegalAcceptanceAdmin } from "@/features/legal/repository";
+import {
+  getCurrentLegalDocumentVersion,
+  recordLegalAcceptanceAdmin,
+} from "@/features/legal/repository";
 
 const CALLBACK_URL = `${env.NEXT_PUBLIC_APP_URL}/api/auth/callback`;
 
@@ -25,7 +28,7 @@ export async function signInWithPassword(input: unknown): Promise<{ error: strin
     return { error: error.message };
   }
 
-  redirect("/dashboard");
+  redirect("/today");
 }
 
 export async function signUp(input: unknown): Promise<{ error: string }> {
@@ -59,10 +62,17 @@ export async function signUp(input: unknown): Promise<{ error: string }> {
       try {
         const current = await getCurrentLegalDocumentVersion(supabase, documentType);
         if (current) {
-          await recordLegalAcceptanceAdmin({ userId: data.user.id, documentType, version: current.version });
+          await recordLegalAcceptanceAdmin({
+            userId: data.user.id,
+            documentType,
+            version: current.version,
+          });
         }
       } catch (acceptanceError) {
-        console.error(`[auth/actions] recording ${documentType} acceptance at signup failed`, acceptanceError);
+        console.error(
+          `[auth/actions] recording ${documentType} acceptance at signup failed`,
+          acceptanceError,
+        );
       }
     }
   }

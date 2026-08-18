@@ -174,7 +174,7 @@ export async function savePosition(
   await triggerUserContextBootstrap({ userId: user.id, reasonCode: "holding-saved" });
 
   revalidatePath("/portfolio");
-  revalidatePath("/dashboard");
+  revalidatePath("/today");
   return { success: true, quantity, purchasePrice };
 }
 
@@ -219,7 +219,7 @@ export async function setupPortfolio(
   }
 
   revalidatePath("/portfolio");
-  revalidatePath("/dashboard");
+  revalidatePath("/today");
   return { success: true, portfolioId };
 }
 
@@ -270,7 +270,7 @@ export async function createPortfolio(input: unknown): Promise<
   await triggerUserContextBootstrap({ userId: user.id, reasonCode: "portfolio-created" });
 
   revalidatePath("/portfolio");
-  revalidatePath("/dashboard");
+  revalidatePath("/today");
   return {
     success: true,
     portfolio: { id: created.id, name: created.name, description: created.description },
@@ -373,7 +373,7 @@ export async function removePosition(
   await triggerUserContextBootstrap({ userId: user.id, reasonCode: "holding-removed" });
 
   revalidatePath("/portfolio");
-  revalidatePath("/dashboard");
+  revalidatePath("/today");
   return { success: true };
 }
 
@@ -444,7 +444,7 @@ export async function sellHolding(input: unknown): Promise<{ error: string } | {
   await triggerUserContextBootstrap({ userId: user.id, reasonCode: "holding-sold" });
 
   revalidatePath("/portfolio");
-  revalidatePath("/dashboard");
+  revalidatePath("/today");
   return { success: true };
 }
 
@@ -535,8 +535,8 @@ export async function openPosition(input: unknown): Promise<
 
   await triggerUserContextBootstrap({ userId: user.id, reasonCode: "position-opened" });
   revalidatePath("/portfolio");
-  revalidatePath("/dashboard");
-  revalidatePath("/watchlist");
+  revalidatePath("/today");
+  revalidatePath("/radar");
   return {
     success: true,
     holdingId: result.holdingId,
@@ -601,7 +601,7 @@ export async function addToPosition(input: unknown): Promise<
 
   await triggerUserContextBootstrap({ userId: user.id, reasonCode: "position-added" });
   revalidatePath("/portfolio");
-  revalidatePath("/dashboard");
+  revalidatePath("/today");
   return {
     success: true,
     holdingId: result.holdingId,
@@ -673,7 +673,7 @@ export async function reducePosition(input: unknown): Promise<
 
   await triggerUserContextBootstrap({ userId: user.id, reasonCode: "position-reduced" });
   revalidatePath("/portfolio");
-  revalidatePath("/dashboard");
+  revalidatePath("/today");
   return {
     success: true,
     holdingId: result.holdingId,
@@ -731,7 +731,7 @@ export async function closePosition(input: unknown): Promise<
 
   await triggerUserContextBootstrap({ userId: user.id, reasonCode: "position-closed" });
   revalidatePath("/portfolio");
-  revalidatePath("/dashboard");
+  revalidatePath("/today");
   return {
     success: true,
     quantity: result.quantity,
@@ -783,7 +783,7 @@ export async function correctPosition(
   // material enough to warrant a fresh prepared Signal/Radar state.
   await triggerUserContextBootstrap({ userId: user.id, reasonCode: "position-corrected" });
   revalidatePath("/portfolio");
-  revalidatePath("/dashboard");
+  revalidatePath("/today");
   return {
     success: true,
     quantity: result.quantity,
@@ -824,6 +824,6 @@ export async function updateMoneySettings(
   }
 
   revalidatePath("/portfolio");
-  revalidatePath("/dashboard");
+  revalidatePath("/today");
   return { success: true, ...result };
 }

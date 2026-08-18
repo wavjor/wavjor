@@ -34,7 +34,7 @@ const PANEL_ROLES = new Set<AdminRole>(["admin", "super_admin"]);
 export async function requirePanelAdmin(): Promise<PanelAdmin> {
   const { user, supabase } = await resolveSession();
   if (!user) {
-    redirect("/dashboard");
+    redirect("/today");
   }
 
   const { data: profile } = await supabase
@@ -44,7 +44,7 @@ export async function requirePanelAdmin(): Promise<PanelAdmin> {
     .maybeSingle();
 
   if (!profile?.admin_role || !PANEL_ROLES.has(profile.admin_role)) {
-    redirect("/dashboard");
+    redirect("/today");
   }
 
   return {

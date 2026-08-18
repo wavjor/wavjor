@@ -96,6 +96,6 @@ export async function completeOnboarding(): Promise<{ error: string } | { succes
   // committed.
   await triggerUserContextBootstrap({ userId: user.id, reasonCode: "onboarding-complete" });
 
-  revalidatePath("/dashboard");
+  revalidatePath("/today");
   return { success: true };
 }

@@ -14,12 +14,11 @@ import { attachConsoleGuard, assertNoIssues } from "../helpers/console-guard";
 test.use({ viewport: { width: 375, height: 812 } });
 
 const ROUTES = [
-  "/dashboard",
-  "/opportunities",
+  "/today",
+  "/radar",
   "/portfolio",
-  "/activity",
   "/assets",
-  "/watchlist",
+  "/history",
   "/news",
   "/alerts",
   "/settings",
@@ -50,15 +49,18 @@ test.describe("Mobile viewport (375px) — production, authenticated", () => {
       // The bottom nav is present on every authenticated route (app-sidebar.tsx's
       // mobile counterpart) — its absence or a broken tap target here would
       // silently strand every mobile user one level below "the app doesn't work."
-      const dashboardLink = page.getByRole("link", { name: "Dashboard", exact: true });
-      await expect(dashboardLink).toBeVisible();
-      const box = await dashboardLink.boundingBox();
-      expect(box, `${route}: bottom nav "Dashboard" link has no bounding box`).not.toBeNull();
+      const todayLink = page.getByRole("link", { name: "Today", exact: true });
+      await expect(todayLink).toBeVisible();
+      const box = await todayLink.boundingBox();
+      expect(box, `${route}: bottom nav "Today" link has no bounding box`).not.toBeNull();
       if (box) {
         // WCAG 2.5.5-style minimum: a tap target should be at least ~24px in
         // its smaller dimension, or it's a real usability defect on a touch
         // screen, not a nitpick.
-        expect(box.height, `${route}: bottom nav tap target too short (${box.height}px)`).toBeGreaterThanOrEqual(24);
+        expect(
+          box.height,
+          `${route}: bottom nav tap target too short (${box.height}px)`,
+        ).toBeGreaterThanOrEqual(24);
       }
 
       assertNoIssues(issues, `Mobile viewport: ${route}`);
