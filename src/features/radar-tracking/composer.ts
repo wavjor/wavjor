@@ -10,8 +10,10 @@ import {
 } from "@/features/decision-tracking/presentation";
 import type {
   RadarCandidateItem,
+  RadarDetailState,
   RadarOpportunityItem,
   RadarOwnedItem,
+  RadarTrackingData,
 } from "@/features/radar-tracking/types";
 
 /**
@@ -149,4 +151,40 @@ export function buildRadarCandidateItems(params: {
         lastCheckedAt: snapshot?.observedAt ?? null,
       };
     });
+}
+
+/**
+ * Radar Search/Detail V1 (Phase 4) — resolves a searched symbol against the
+ * three already-composed tracking lists, falling through to a raw fallback
+ * `DecisionSnapshot` (already resolved by the caller — this function does
+ * no I/O) only when the symbol is untracked. Never re-evaluates, never
+ * auto-adds to candidates.
+ */
+export function resolveRadarDetailState(params: {
+  symbol: string;
+  data: RadarTrackingData;
+  fallbackSnapshot: DecisionSnapshot | null;
+}): RadarDetailState {
+  const key = normalizeSymbol(params.symbol);
+
+  const owned = params.data.owned.find((item) => normalizeSymbol(item.symbol) === key);
+  if (owned) return { kind: "OWNED", item: owned };
+
+  const candidate = params.data.candidates.find((item) => normalizeSymbol(item.symbol) === key);
+  if (candidate) return { kind: "CANDIDATE", item: candidate };
+
+  const opportunity = params.data.opportunities.find(
+    (item) => normalizeSymbol(item.symbol) === key,
+  );
+  if (opportunity) return { kind: "OPPORTUNITY", item: opportunity };
+
+  if (params.fallbackSnapshot) {
+    return {
+      kind: "UNTRACKED_EVALUATED",
+      symbol: params.symbol,
+      presentation: buildHumanActionPresentationFromSnapshot(params.fallbackSnapshot),
+    };
+  }
+
+  return { kind: "UNTRACKED_UNEVALUATED", symbol: params.symbol };
 }

@@ -67,3 +67,20 @@ export type RadarTrackingData = {
   opportunities: RadarOpportunityItem[];
   candidates: RadarCandidateItem[];
 };
+
+/**
+ * Radar Experience V1 (Phase 4) — which of the four detail states a
+ * searched symbol resolves to. Exactly one of `OWNED`/`CANDIDATE`/
+ * `OPPORTUNITY` ever applies for a tracked symbol (Phase 3's lists are
+ * already mutually exclusive by construction); a symbol in none of them
+ * falls through to `UNTRACKED_EVALUATED` (a real, persisted Decision
+ * Tracking snapshot exists even though nothing tracks it) or
+ * `UNTRACKED_UNEVALUATED` (honestly nothing to show yet) — never a
+ * fabricated evaluation, and never an auto-add to candidates on view.
+ */
+export type RadarDetailState =
+  | { kind: "OWNED"; item: RadarOwnedItem }
+  | { kind: "CANDIDATE"; item: RadarCandidateItem }
+  | { kind: "OPPORTUNITY"; item: RadarOpportunityItem }
+  | { kind: "UNTRACKED_EVALUATED"; symbol: string; presentation: HumanActionPresentation }
+  | { kind: "UNTRACKED_UNEVALUATED"; symbol: string };

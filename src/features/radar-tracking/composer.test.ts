@@ -3,6 +3,7 @@ import {
   buildRadarCandidateItems,
   buildRadarOpportunityItems,
   buildRadarOwnedItems,
+  resolveRadarDetailState,
 } from "@/features/radar-tracking/composer";
 import {
   buildDecisionSnapshotFixture,
@@ -10,6 +11,7 @@ import {
 } from "@/features/decision-tracking/test-fixtures";
 import type { DecisionTransition } from "@/features/decision-tracking/types";
 import type { HoldingsPreviewRow } from "@/features/portfolio-intelligence/v2-types";
+import type { RadarTrackingData } from "@/features/radar-tracking/types";
 
 function buildHoldingsRow(overrides: Partial<HoldingsPreviewRow> = {}): HoldingsPreviewRow {
   return {
@@ -186,5 +188,98 @@ describe("buildRadarCandidateItems", () => {
     expect(item.action).toBeNull();
     expect(item.presentation).toBeNull();
     expect(item.lastCheckedAt).toBeNull();
+  });
+});
+
+describe("resolveRadarDetailState", () => {
+  const emptyData: RadarTrackingData = { owned: [], opportunities: [], candidates: [] };
+
+  it("resolves to OWNED when the symbol is in the owned list", () => {
+    const owned = buildRadarOwnedItems({
+      holdingsRows: [buildHoldingsRow({ symbol: "AAPL" })],
+      snapshots: [],
+      recentTransitions: [],
+    });
+
+    const state = resolveRadarDetailState({
+      symbol: "AAPL",
+      data: { ...emptyData, owned },
+      fallbackSnapshot: null,
+    });
+
+    expect(state.kind).toBe("OWNED");
+  });
+
+  it("resolves to CANDIDATE when the symbol is in the candidates list", () => {
+    const candidates = buildRadarCandidateItems({
+      watchlistSymbols: ["META"],
+      ownedSymbols: new Set(),
+      snapshots: [],
+    });
+
+    const state = resolveRadarDetailState({
+      symbol: "meta",
+      data: { ...emptyData, candidates },
+      fallbackSnapshot: null,
+    });
+
+    expect(state.kind).toBe("CANDIDATE");
+  });
+
+  it("resolves to OPPORTUNITY when the symbol is in the opportunities list", () => {
+    const opportunities = buildRadarOpportunityItems({
+      recentTransitions: [buildTransition({ symbol: "NVDA" })],
+      ownedSymbols: new Set(),
+    });
+
+    const state = resolveRadarDetailState({
+      symbol: "NVDA",
+      data: { ...emptyData, opportunities },
+      fallbackSnapshot: null,
+    });
+
+    expect(state.kind).toBe("OPPORTUNITY");
+  });
+
+  it("resolves to UNTRACKED_EVALUATED when untracked but a decision snapshot exists", () => {
+    const snapshot = buildDecisionSnapshotFixture({ symbol: "MSFT", action: "WAIT" });
+
+    const state = resolveRadarDetailState({
+      symbol: "MSFT",
+      data: emptyData,
+      fallbackSnapshot: snapshot,
+    });
+
+    expect(state.kind).toBe("UNTRACKED_EVALUATED");
+    if (state.kind === "UNTRACKED_EVALUATED") {
+      expect(state.presentation.action).toBe("WAIT");
+    }
+  });
+
+  it("resolves to UNTRACKED_UNEVALUATED — never a fabricated evaluation — when nothing exists", () => {
+    const state = resolveRadarDetailState({
+      symbol: "ZZZZ",
+      data: emptyData,
+      fallbackSnapshot: null,
+    });
+
+    expect(state).toEqual({ kind: "UNTRACKED_UNEVALUATED", symbol: "ZZZZ" });
+  });
+
+  it("owned takes priority over a stale fallback snapshot for the same symbol", () => {
+    const owned = buildRadarOwnedItems({
+      holdingsRows: [buildHoldingsRow({ symbol: "AAPL" })],
+      snapshots: [],
+      recentTransitions: [],
+    });
+    const snapshot = buildDecisionSnapshotFixture({ symbol: "AAPL" });
+
+    const state = resolveRadarDetailState({
+      symbol: "AAPL",
+      data: { ...emptyData, owned },
+      fallbackSnapshot: snapshot,
+    });
+
+    expect(state.kind).toBe("OWNED");
   });
 });

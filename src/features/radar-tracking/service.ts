@@ -3,14 +3,16 @@ import type { createClient } from "@/lib/supabase/server";
 import { resolveSession } from "@/lib/session";
 import { getServerPersonalSummaryInput } from "@/features/personal-intelligence/service";
 import { getDashboardDecisionDataAction } from "@/features/decision-tracking/actions";
+import { getDecisionTrackingRepository } from "@/features/decision-tracking/persistence";
 import { computePortfolioMetrics } from "@/lib/portfolio-metrics";
 import { buildHoldingsRows } from "@/features/portfolio-intelligence/v2-composer";
 import {
   buildRadarCandidateItems,
   buildRadarOpportunityItems,
   buildRadarOwnedItems,
+  resolveRadarDetailState,
 } from "@/features/radar-tracking/composer";
-import type { RadarTrackingData } from "@/features/radar-tracking/types";
+import type { RadarDetailState, RadarTrackingData } from "@/features/radar-tracking/types";
 
 type SupabaseServerClient = Awaited<ReturnType<typeof createClient>>;
 
@@ -106,4 +108,44 @@ export async function getRadarTrackingData(): Promise<RadarTrackingData> {
       snapshots: decisionData.snapshots,
     }),
   };
+}
+
+function findInLists(symbol: string, data: RadarTrackingData): boolean {
+  const key = symbol.toUpperCase();
+  return (
+    data.owned.some((item) => item.symbol.toUpperCase() === key) ||
+    data.candidates.some((item) => item.symbol.toUpperCase() === key) ||
+    data.opportunities.some((item) => item.symbol.toUpperCase() === key)
+  );
+}
+
+/**
+ * Radar Search/Detail V1 (Phase 4) — resolves the Radar Detail view for a
+ * searched symbol. Only reaches into raw Decision Tracking state
+ * (`listLatestSnapshots`) for the ONE symbol being viewed, and only when
+ * it's untracked by all three Phase 3 lists — never a second full-scan
+ * query, never a synchronous engine call. Returns `null` for a
+ * session-less/dev-preview request (same degrade as `getRadarTrackingData`).
+ */
+export async function getRadarDetailState(symbol: string): Promise<RadarDetailState | null> {
+  const { user, isPreview } = await resolveSession();
+  if (!user || isPreview) return null;
+
+  const data = await getRadarTrackingData();
+
+  let fallbackSnapshot = null;
+  if (!findInLists(symbol, data)) {
+    try {
+      const repository = await getDecisionTrackingRepository();
+      const snapshots = await repository.listLatestSnapshots(user.id, [symbol]);
+      fallbackSnapshot = snapshots.get(symbol) ?? null;
+    } catch (error) {
+      console.error(
+        "[radar-tracking/service] loading fallback decision snapshot failed — degrading to UNTRACKED_UNEVALUATED",
+        error,
+      );
+    }
+  }
+
+  return resolveRadarDetailState({ symbol, data, fallbackSnapshot });
 }
