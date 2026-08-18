@@ -70,10 +70,20 @@ export const BEHAVIORAL_RISK_REACTIONS = ["REDUCE_QUICKLY", "WAIT", "ADD_ON_WEAK
 export type BehavioralRiskReaction = (typeof BEHAVIORAL_RISK_REACTIONS)[number];
 
 /** Phase 9 — loss tolerance on a SINGLE position. A stated preference, never an automatic stop-loss rule. */
-export const POSITION_LOSS_TOLERANCE_BANDS = ["TOL_3", "TOL_5", "TOL_10", "TOL_15", "TOL_20_PLUS"] as const;
+export const POSITION_LOSS_TOLERANCE_BANDS = [
+  "TOL_3",
+  "TOL_5",
+  "TOL_10",
+  "TOL_15",
+  "TOL_20_PLUS",
+] as const;
 export type PositionLossToleranceBand = (typeof POSITION_LOSS_TOLERANCE_BANDS)[number];
 
-export const PROFIT_PROTECTION_PREFERENCES = ["PROTECT_EARLY", "BALANCED", "LET_WINNERS_RUN"] as const;
+export const PROFIT_PROTECTION_PREFERENCES = [
+  "PROTECT_EARLY",
+  "BALANCED",
+  "LET_WINNERS_RUN",
+] as const;
 export type ProfitProtectionPreference = (typeof PROFIT_PROTECTION_PREFERENCES)[number];
 
 export const CONCENTRATION_COMFORTS = ["SMALL_POSITIONS", "MODERATE", "CONCENTRATED"] as const;
@@ -138,6 +148,11 @@ export type PersonalInvestmentProfile = {
   liquidityNeed: LiquidityNeed | null;
 
   experienceLevel: ExperienceLevel | null;
+
+  /** Settings & Onboarding V1 — the largest % of the portfolio a single position should reach. A stated preference only, never an automatic rebalancing rule. `null` = never set. */
+  maxSinglePositionWeightPercent: number | null;
+  /** Settings & Onboarding V1 — how many distinct positions the user is aiming to hold. `null` = never set. */
+  targetPositionCount: number | null;
 
   /** Reuses `user_settings.investment_interests` — "markets I'm interested in." */
   preferredAssetClasses: InvestmentInterest[];

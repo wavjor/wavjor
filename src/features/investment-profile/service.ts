@@ -2,7 +2,10 @@ import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database, InvestmentInterest } from "@/types/database.types";
 import { resolveSession } from "@/lib/session";
-import { DEFAULT_PERSONAL_RELEVANCE_PROFILE, type RiskProfile } from "@/features/personal-relevance/types";
+import {
+  DEFAULT_PERSONAL_RELEVANCE_PROFILE,
+  type RiskProfile,
+} from "@/features/personal-relevance/types";
 import { deriveEffectiveRiskProfile } from "@/features/investment-profile/risk";
 import { computePersonalInvestmentProfileCompleteness } from "@/features/investment-profile/completeness";
 import { toDecisionUserProfile } from "@/features/investment-profile/normalize";
@@ -79,6 +82,8 @@ export const EMPTY_PERSONAL_INVESTMENT_PROFILE: PersonalInvestmentProfile = {
   concentrationComfort: null,
   liquidityNeed: null,
   experienceLevel: null,
+  maxSinglePositionWeightPercent: null,
+  targetPositionCount: null,
   preferredAssetClasses: [],
   excludedAssetClasses: [],
   profileConfidence: "LOW",
@@ -110,6 +115,8 @@ type ProfileRow = {
   liquidity_need: string | null;
   investment_interests: InvestmentInterest[] | null;
   excluded_asset_classes: InvestmentInterest[] | null;
+  max_single_position_weight_percent: number | null;
+  target_position_count: number | null;
   investment_profile_completed_at: string | null;
   investment_profile_version: number | null;
   updated_at: string | null;
@@ -117,28 +124,39 @@ type ProfileRow = {
 
 export function mapProfileRow(row: ProfileRow): PersonalInvestmentProfile {
   const statedRiskLabel = asEnum(row.stated_risk_label, VALID_RISK_LABELS);
-  const behavioralRiskReaction = asEnum(row.behavioral_risk_reaction, BEHAVIORAL_RISK_REACTIONS) as
-    | BehavioralRiskReaction
-    | null;
-  const portfolioDeclineTolerance = asEnum(row.portfolio_decline_tolerance, PORTFOLIO_DECLINE_TOLERANCE_BANDS) as
-    | PortfolioDeclineToleranceBand
-    | null;
+  const behavioralRiskReaction = asEnum(
+    row.behavioral_risk_reaction,
+    BEHAVIORAL_RISK_REACTIONS,
+  ) as BehavioralRiskReaction | null;
+  const portfolioDeclineTolerance = asEnum(
+    row.portfolio_decline_tolerance,
+    PORTFOLIO_DECLINE_TOLERANCE_BANDS,
+  ) as PortfolioDeclineToleranceBand | null;
 
-  const { effectiveRiskProfile, riskProfileConflict, conflictReason: riskProfileConflictReason, confidence: riskConfidence } = deriveEffectiveRiskProfile({
+  const {
+    effectiveRiskProfile,
+    riskProfileConflict,
+    conflictReason: riskProfileConflictReason,
+    confidence: riskConfidence,
+  } = deriveEffectiveRiskProfile({
     statedRiskLabel,
     behavioralRiskReaction,
     portfolioDeclineTolerance,
   });
 
-  const investmentHorizon = asEnum(row.investment_horizon, VALID_HORIZONS) ?? DEFAULT_PERSONAL_RELEVANCE_PROFILE.investmentHorizon;
+  const investmentHorizon =
+    asEnum(row.investment_horizon, VALID_HORIZONS) ??
+    DEFAULT_PERSONAL_RELEVANCE_PROFILE.investmentHorizon;
 
   const activityStyle = asEnum(row.activity_style, ACTIVITY_STYLES) as ActivityStyle | null;
-  const positionLossTolerance = asEnum(row.position_loss_tolerance, POSITION_LOSS_TOLERANCE_BANDS) as
-    | PositionLossToleranceBand
-    | null;
-  const profitProtectionPreference = asEnum(row.profit_protection_preference, PROFIT_PROTECTION_PREFERENCES) as
-    | ProfitProtectionPreference
-    | null;
+  const positionLossTolerance = asEnum(
+    row.position_loss_tolerance,
+    POSITION_LOSS_TOLERANCE_BANDS,
+  ) as PositionLossToleranceBand | null;
+  const profitProtectionPreference = asEnum(
+    row.profit_protection_preference,
+    PROFIT_PROTECTION_PREFERENCES,
+  ) as ProfitProtectionPreference | null;
 
   // Overall confidence: the risk-derivation confidence is the dominant signal
   // (a stated/behavioral conflict is the one case that must actively downgrade
@@ -154,7 +172,13 @@ export function mapProfileRow(row: ProfileRow): PersonalInvestmentProfile {
     asEnum(row.liquidity_need, LIQUIDITY_NEEDS),
   ].filter((value) => value !== null).length;
   const profileConfidence =
-    riskConfidence === "LOW" ? "LOW" : filledCount >= 4 ? riskConfidence : filledCount >= 1 ? "MEDIUM" : "LOW";
+    riskConfidence === "LOW"
+      ? "LOW"
+      : filledCount >= 4
+        ? riskConfidence
+        : filledCount >= 1
+          ? "MEDIUM"
+          : "LOW";
 
   return {
     goal,
@@ -167,8 +191,14 @@ export function mapProfileRow(row: ProfileRow): PersonalInvestmentProfile {
     riskProfileConflictReason,
     investmentHorizon,
     activityStyle,
-    investableCapitalRange: asEnum(row.investable_capital_range, CAPITAL_RANGES) as CapitalRange | null,
-    monthlyContributionRange: asEnum(row.monthly_contribution_range, CONTRIBUTION_RANGES) as ContributionRange | null,
+    investableCapitalRange: asEnum(
+      row.investable_capital_range,
+      CAPITAL_RANGES,
+    ) as CapitalRange | null,
+    monthlyContributionRange: asEnum(
+      row.monthly_contribution_range,
+      CONTRIBUTION_RANGES,
+    ) as ContributionRange | null,
     deployableCapitalAmount: row.deployable_capital_amount,
     deployableCapitalTotalCash: row.deployable_capital_total_cash,
     deployableCapitalReservedCash: row.deployable_capital_reserved_cash,
@@ -176,9 +206,14 @@ export function mapProfileRow(row: ProfileRow): PersonalInvestmentProfile {
     deployableCapitalUpdatedAt: row.deployable_capital_updated_at,
     positionLossTolerance,
     profitProtectionPreference,
-    concentrationComfort: asEnum(row.concentration_comfort, CONCENTRATION_COMFORTS) as ConcentrationComfort | null,
+    concentrationComfort: asEnum(
+      row.concentration_comfort,
+      CONCENTRATION_COMFORTS,
+    ) as ConcentrationComfort | null,
     liquidityNeed: asEnum(row.liquidity_need, LIQUIDITY_NEEDS) as LiquidityNeed | null,
     experienceLevel: asEnum(row.experience_level, EXPERIENCE_LEVELS) as ExperienceLevel | null,
+    maxSinglePositionWeightPercent: row.max_single_position_weight_percent,
+    targetPositionCount: row.target_position_count,
     preferredAssetClasses: row.investment_interests ?? [],
     excludedAssetClasses: row.excluded_asset_classes ?? [],
     profileConfidence,
@@ -189,7 +224,7 @@ export function mapProfileRow(row: ProfileRow): PersonalInvestmentProfile {
 }
 
 const PROFILE_COLUMNS =
-  "investment_goal, investment_goal_secondary, stated_risk_label, behavioral_risk_reaction, portfolio_decline_tolerance, risk_profile, investment_horizon, activity_style, experience_level, investable_capital_range, monthly_contribution_range, deployable_capital_amount, deployable_capital_total_cash, deployable_capital_reserved_cash, deployable_capital_currency, deployable_capital_updated_at, position_loss_tolerance, profit_protection_preference, concentration_comfort, liquidity_need, investment_interests, excluded_asset_classes, investment_profile_completed_at, investment_profile_version, updated_at";
+  "investment_goal, investment_goal_secondary, stated_risk_label, behavioral_risk_reaction, portfolio_decline_tolerance, risk_profile, investment_horizon, activity_style, experience_level, investable_capital_range, monthly_contribution_range, deployable_capital_amount, deployable_capital_total_cash, deployable_capital_reserved_cash, deployable_capital_currency, deployable_capital_updated_at, position_loss_tolerance, profit_protection_preference, concentration_comfort, liquidity_need, investment_interests, excluded_asset_classes, max_single_position_weight_percent, target_position_count, investment_profile_completed_at, investment_profile_version, updated_at";
 
 /** Sessionless core, same contract as `loadPersonalRelevanceProfileForUser` — never throws, `userId` must already be trusted. */
 export async function loadPersonalInvestmentProfileForUser(
@@ -215,7 +250,10 @@ export async function loadPersonalInvestmentProfileForUser(
 }
 
 /** Counts real holdings across every portfolio the user owns — the input `positionGuidanceReady` needs. RLS-scoped, never throws. */
-export async function countHoldingsForUser(userId: string, client: TrustedSupabaseClient): Promise<number> {
+export async function countHoldingsForUser(
+  userId: string,
+  client: TrustedSupabaseClient,
+): Promise<number> {
   try {
     const { data: portfolios } = await client.from("portfolios").select("id").eq("user_id", userId);
     const portfolioIds = (portfolios ?? []).map((row) => row.id);
@@ -261,7 +299,10 @@ export async function getServerPersonalInvestmentProfileBundle(): Promise<Person
   if (!user) {
     return {
       profile: EMPTY_PERSONAL_INVESTMENT_PROFILE,
-      completeness: computePersonalInvestmentProfileCompleteness(EMPTY_PERSONAL_INVESTMENT_PROFILE, 0),
+      completeness: computePersonalInvestmentProfileCompleteness(
+        EMPTY_PERSONAL_INVESTMENT_PROFILE,
+        0,
+      ),
       decisionUserProfile: toDecisionUserProfile(
         EMPTY_PERSONAL_INVESTMENT_PROFILE,
         computePersonalInvestmentProfileCompleteness(EMPTY_PERSONAL_INVESTMENT_PROFILE, 0),

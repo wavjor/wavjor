@@ -2,15 +2,25 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { Compass, CreditCard, Shield, User, type LucideIcon } from "lucide-react";
+import { Bell, Compass, User, Wallet, type LucideIcon } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { PageHeader } from "@/components/ui/page-header";
 
+/**
+ * Settings & Onboarding V1 (Phase 7A) — exactly 4 sections per the master
+ * rebuild prompt: Profile / Investment Preferences / Money Settings /
+ * Notifications. Billing (previously a 5th tab) is deliberately no longer
+ * linked here — not in this phase's scope, and this phase's own instruction
+ * is "exactly 4 sections" — but `/settings/billing` itself is untouched,
+ * still real and reachable directly, per this codebase's "leave unused
+ * surfaces for a future cleanup call" convention rather than deleting a
+ * working feature nothing here explicitly asked to remove.
+ */
 const tabs: Array<{ label: string; href: string; icon: LucideIcon }> = [
   { label: "Profile", href: "/settings/profile", icon: User },
-  { label: "Investment Profile", href: "/settings/investment-profile", icon: Compass },
-  { label: "Billing & Plans", href: "/settings/billing", icon: CreditCard },
-  { label: "Security & Notifications", href: "/settings/security", icon: Shield },
+  { label: "Investment Preferences", href: "/settings/investment-profile", icon: Compass },
+  { label: "Money Settings", href: "/settings/money", icon: Wallet },
+  { label: "Notifications", href: "/settings/security", icon: Bell },
 ];
 
 export default function SettingsLayout({ children }: { children: React.ReactNode }) {
@@ -24,7 +34,7 @@ export default function SettingsLayout({ children }: { children: React.ReactNode
     <div className="flex flex-col gap-6">
       <PageHeader
         title="Settings"
-        description="Manage your account, billing, and security preferences."
+        description="Manage your profile, investment preferences, money, and notifications."
       />
       {!isHome && (
         <nav className="bg-muted inline-flex w-fit flex-wrap items-center gap-1 rounded-lg p-1">

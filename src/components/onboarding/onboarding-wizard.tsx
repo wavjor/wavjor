@@ -214,7 +214,10 @@ export function OnboardingWizard({
           onBack={() => setStep(11)}
           onFinished={() => {
             resetStep();
-            router.push("/dashboard");
+            // Today Experience V1 (Phase 5) is now the app's main landing
+            // page — onboarding's own closing promise ("your plan is
+            // ready, let's go") should land there, not the old Dashboard.
+            router.push("/today");
           }}
         />
       )}

@@ -10,6 +10,7 @@ import {
   saveHorizonAndActivitySchema,
   saveInvestmentGoalSchema,
   saveLossAndProfitPreferencesSchema,
+  savePositionSizingSchema,
   saveRiskPreferencesSchema,
 } from "@/features/investment-profile/schema";
 
@@ -29,7 +30,9 @@ function revalidateProfilePaths() {
   revalidatePath("/dashboard");
 }
 
-export async function saveInvestmentGoal(input: unknown): Promise<{ error: string } | { success: true }> {
+export async function saveInvestmentGoal(
+  input: unknown,
+): Promise<{ error: string } | { success: true }> {
   const parsed = saveInvestmentGoalSchema.safeParse(input);
   if (!parsed.success) {
     return { error: parsed.error.issues[0]?.message ?? "Invalid input." };
@@ -54,7 +57,36 @@ export async function saveInvestmentGoal(input: unknown): Promise<{ error: strin
   return { success: true };
 }
 
-export async function saveRiskPreferences(input: unknown): Promise<{ error: string } | { success: true }> {
+export async function savePositionSizingPreferences(
+  input: unknown,
+): Promise<{ error: string } | { success: true }> {
+  const parsed = savePositionSizingSchema.safeParse(input);
+  if (!parsed.success) {
+    return { error: parsed.error.issues[0]?.message ?? "Invalid input." };
+  }
+
+  const { user, isPreview, supabase } = await resolveSession();
+  if (!user) {
+    return isPreview ? { success: true } : { error: "Not authenticated." };
+  }
+
+  const { error } = await supabase.from("user_settings").upsert(
+    {
+      user_id: user.id,
+      max_single_position_weight_percent: parsed.data.maxSinglePositionWeightPercent,
+      target_position_count: parsed.data.targetPositionCount,
+    },
+    { onConflict: "user_id" },
+  );
+  if (error) return { error: error.message };
+
+  revalidateProfilePaths();
+  return { success: true };
+}
+
+export async function saveRiskPreferences(
+  input: unknown,
+): Promise<{ error: string } | { success: true }> {
   const parsed = saveRiskPreferencesSchema.safeParse(input);
   if (!parsed.success) {
     return { error: parsed.error.issues[0]?.message ?? "Invalid input." };
@@ -65,7 +97,12 @@ export async function saveRiskPreferences(input: unknown): Promise<{ error: stri
     return isPreview ? { success: true } : { error: "Not authenticated." };
   }
 
-  const { statedRiskLabel, behavioralRiskReaction, portfolioDeclineTolerance, concentrationComfort } = parsed.data;
+  const {
+    statedRiskLabel,
+    behavioralRiskReaction,
+    portfolioDeclineTolerance,
+    concentrationComfort,
+  } = parsed.data;
   const { effectiveRiskProfile } = deriveEffectiveRiskProfile({
     statedRiskLabel,
     behavioralRiskReaction,
@@ -91,7 +128,9 @@ export async function saveRiskPreferences(input: unknown): Promise<{ error: stri
   return { success: true };
 }
 
-export async function saveHorizonAndActivity(input: unknown): Promise<{ error: string } | { success: true }> {
+export async function saveHorizonAndActivity(
+  input: unknown,
+): Promise<{ error: string } | { success: true }> {
   const parsed = saveHorizonAndActivitySchema.safeParse(input);
   if (!parsed.success) {
     return { error: parsed.error.issues[0]?.message ?? "Invalid input." };
@@ -117,7 +156,9 @@ export async function saveHorizonAndActivity(input: unknown): Promise<{ error: s
   return { success: true };
 }
 
-export async function saveCapitalContext(input: unknown): Promise<{ error: string } | { success: true }> {
+export async function saveCapitalContext(
+  input: unknown,
+): Promise<{ error: string } | { success: true }> {
   const parsed = saveCapitalContextSchema.safeParse(input);
   if (!parsed.success) {
     return { error: parsed.error.issues[0]?.message ?? "Invalid input." };
@@ -151,7 +192,9 @@ export async function saveCapitalContext(input: unknown): Promise<{ error: strin
  * (`new Date()`), never a client-supplied timestamp, so the staleness
  * policy in `deployable-capital/builder.ts` can't be gamed or desynced.
  */
-export async function saveDeployableCapital(input: unknown): Promise<{ error: string } | { success: true }> {
+export async function saveDeployableCapital(
+  input: unknown,
+): Promise<{ error: string } | { success: true }> {
   const parsed = saveDeployableCapitalSchema.safeParse(input);
   if (!parsed.success) {
     return { error: parsed.error.issues[0]?.message ?? "Invalid input." };
@@ -235,7 +278,9 @@ export async function saveAssetClassPreferences(
 }
 
 /** Phase 23/42 — the one write that flips `investment_profile_completed_at`, the signal `completeness.ts` uses to distinguish "user reviewed this" from "still sitting on column defaults." Safe to call more than once (e.g. re-visiting Settings and reviewing again just refreshes the timestamp). */
-export async function completeInvestmentProfileReview(): Promise<{ error: string } | { success: true }> {
+export async function completeInvestmentProfileReview(): Promise<
+  { error: string } | { success: true }
+> {
   const { user, isPreview, supabase } = await resolveSession();
   if (!user) {
     return isPreview ? { success: true } : { error: "Not authenticated." };

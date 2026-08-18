@@ -37,14 +37,26 @@ const BACKGROUND_INTELLIGENCE_KEY = "ai-signal" as const;
 
 type AlertTrigger = {
   id:
-    | Extract<SmartAlertPreferenceKey, "POSITION_CHANGES" | "OPPORTUNITY_CHANGES" | "THESIS_CHANGES" | "CRITICAL_ONLY">
+    | Extract<
+        SmartAlertPreferenceKey,
+        "POSITION_CHANGES" | "OPPORTUNITY_CHANGES" | "THESIS_CHANGES" | "CRITICAL_ONLY"
+      >
     | typeof BACKGROUND_INTELLIGENCE_KEY;
   /** Opt-out toggles default to `true` — absent means "pass through unchanged," the same honest default each backend consumer already uses. `CRITICAL_ONLY` is the one master override, defaulting `false`. */
   defaultChecked: boolean;
 };
 
+/**
+ * Settings & Onboarding V1 (Phase 7A) — the Notifications tab shows exactly
+ * the 4 toggles the master rebuild prompt asks for (portfolio plan changed /
+ * new opportunity found / tracked candidate changed / critical risk) —
+ * `BACKGROUND_INTELLIGENCE_KEY` ("ai-signal") is deliberately no longer
+ * rendered here (no "every scan"/technical toggle, per that phase's own
+ * instruction). The underlying key/column and its real consumer
+ * (`background-intelligence/notification-store.ts`) are untouched — this
+ * only removes it from THIS page's visible toggle list.
+ */
 const ALERT_TRIGGERS: AlertTrigger[] = [
-  { id: BACKGROUND_INTELLIGENCE_KEY, defaultChecked: true },
   { id: "POSITION_CHANGES", defaultChecked: true },
   { id: "OPPORTUNITY_CHANGES", defaultChecked: true },
   { id: "THESIS_CHANGES", defaultChecked: true },
@@ -81,7 +93,8 @@ export function SecurityPreferences({
   const t = useTranslations("smartAlerts");
   const [twoFactor, setTwoFactor] = useState(defaultTwoFactor);
   const [emailNotifications, setEmailNotifications] = useState(defaultEmailNotifications);
-  const [triggers, setTriggers] = useState<Partial<AlertTriggerPreferences>>(defaultAlertPreferences);
+  const [triggers, setTriggers] =
+    useState<Partial<AlertTriggerPreferences>>(defaultAlertPreferences);
 
   function isChecked(trigger: AlertTrigger): boolean {
     return triggers[trigger.id] ?? trigger.defaultChecked;
@@ -145,7 +158,9 @@ export function SecurityPreferences({
           <div className="flex items-center justify-between gap-4">
             <Label htmlFor="two-factor" className="flex flex-col items-start gap-0.5">
               <span className="text-sm font-medium">{t("authenticatorApp")}</span>
-              <span className="text-muted-foreground text-xs font-normal">{t("authenticatorAppHint")}</span>
+              <span className="text-muted-foreground text-xs font-normal">
+                {t("authenticatorAppHint")}
+              </span>
             </Label>
             <Switch
               id="two-factor"
@@ -166,7 +181,9 @@ export function SecurityPreferences({
           <div className="flex items-center justify-between gap-4">
             <Label htmlFor="email-notifications" className="flex flex-col items-start gap-0.5">
               <span className="text-sm font-medium">{t("emailNotifications")}</span>
-              <span className="text-muted-foreground text-xs font-normal">{t("emailNotificationsHint")}</span>
+              <span className="text-muted-foreground text-xs font-normal">
+                {t("emailNotificationsHint")}
+              </span>
             </Label>
             <Switch
               id="email-notifications"

@@ -12,6 +12,7 @@ import {
   saveHorizonAndActivity,
   saveInvestmentGoal,
   saveLossAndProfitPreferences,
+  savePositionSizingPreferences,
   saveRiskPreferences,
 } from "@/features/investment-profile/actions";
 
@@ -190,14 +191,20 @@ describe("saveDeployableCapital", () => {
       deployable_capital_amount: 5000,
       deployable_capital_currency: "USD",
     });
-    expect(new Date(payload.deployable_capital_updated_at as string).toString()).not.toBe("Invalid Date");
+    expect(new Date(payload.deployable_capital_updated_at as string).toString()).not.toBe(
+      "Invalid Date",
+    );
   });
 
   it("rejects a negative amount before ever touching the database", async () => {
     const { client, upsertCalls } = stubSupabase();
     mockedResolveSession.mockResolvedValue({ user: USER, isPreview: false, supabase: client });
 
-    const result = await saveDeployableCapital({ amount: -100, totalCash: null, reservedCash: null });
+    const result = await saveDeployableCapital({
+      amount: -100,
+      totalCash: null,
+      reservedCash: null,
+    });
 
     expect("error" in result).toBe(true);
     expect(upsertCalls).toHaveLength(0);
@@ -207,7 +214,11 @@ describe("saveDeployableCapital", () => {
     const { client, upsertCalls } = stubSupabase();
     mockedResolveSession.mockResolvedValue({ user: USER, isPreview: false, supabase: client });
 
-    const result = await saveDeployableCapital({ amount: null, totalCash: null, reservedCash: null });
+    const result = await saveDeployableCapital({
+      amount: null,
+      totalCash: null,
+      reservedCash: null,
+    });
 
     expect(result).toEqual({ success: true });
     expect(upsertCalls[0]).toMatchObject({ deployable_capital_amount: null });
@@ -217,14 +228,23 @@ describe("saveDeployableCapital", () => {
     const { client, upsertCalls } = stubSupabase();
     mockedResolveSession.mockResolvedValue({ user: USER, isPreview: false, supabase: client });
 
-    await saveDeployableCapital({ amount: 100, totalCash: null, reservedCash: null, userId: "someone-elses-id" });
+    await saveDeployableCapital({
+      amount: 100,
+      totalCash: null,
+      reservedCash: null,
+      userId: "someone-elses-id",
+    });
 
     expect(upsertCalls[0]).toMatchObject({ user_id: "user-1" });
   });
 
   it("an unauthenticated, non-preview caller is rejected", async () => {
     mockedResolveSession.mockResolvedValue({ user: null, isPreview: false, supabase: {} as never });
-    const result = await saveDeployableCapital({ amount: 100, totalCash: null, reservedCash: null });
+    const result = await saveDeployableCapital({
+      amount: 100,
+      totalCash: null,
+      reservedCash: null,
+    });
     expect(result).toEqual({ error: "Not authenticated." });
   });
 });
@@ -239,5 +259,46 @@ describe("completeInvestmentProfileReview", () => {
     expect(result).toEqual({ success: true });
     const payload = upsertCalls[0] as { investment_profile_completed_at: string };
     expect(new Date(payload.investment_profile_completed_at).toString()).not.toBe("Invalid Date");
+  });
+});
+
+describe("savePositionSizingPreferences", () => {
+  it("rejects an out-of-range weight before ever touching the database", async () => {
+    const { client, upsertCalls } = stubSupabase();
+    mockedResolveSession.mockResolvedValue({ user: USER, isPreview: false, supabase: client });
+
+    const result = await savePositionSizingPreferences({
+      maxSinglePositionWeightPercent: 150,
+      targetPositionCount: 10,
+    });
+
+    expect("error" in result).toBe(true);
+    expect(upsertCalls).toHaveLength(0);
+  });
+
+  it("saves both fields, and allows clearing back to null (honest 'unknown', never a fabricated default)", async () => {
+    const { client, upsertCalls } = stubSupabase();
+    mockedResolveSession.mockResolvedValue({ user: USER, isPreview: false, supabase: client });
+
+    const result = await savePositionSizingPreferences({
+      maxSinglePositionWeightPercent: null,
+      targetPositionCount: null,
+    });
+
+    expect(result).toEqual({ success: true });
+    expect(upsertCalls[0]).toEqual({
+      user_id: "user-1",
+      max_single_position_weight_percent: null,
+      target_position_count: null,
+    });
+  });
+
+  it("dev-preview succeeds without writing", async () => {
+    mockedResolveSession.mockResolvedValue({ user: null, isPreview: true, supabase: {} as never });
+    const result = await savePositionSizingPreferences({
+      maxSinglePositionWeightPercent: 15,
+      targetPositionCount: 12,
+    });
+    expect(result).toEqual({ success: true });
   });
 });

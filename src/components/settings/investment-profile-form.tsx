@@ -15,6 +15,7 @@ import {
   saveHorizonAndActivity,
   saveInvestmentGoal,
   saveLossAndProfitPreferences,
+  savePositionSizingPreferences,
   saveRiskPreferences,
 } from "@/features/investment-profile/actions";
 import {
@@ -94,7 +95,11 @@ function Section({
 }
 
 /** Phase 28/29 — Settings > Investment Profile. Every section is independently save-able (same pattern as Settings > Security's multiple small forms), so updating one field never requires repeating onboarding. */
-export function InvestmentProfileForm({ defaultProfile }: { defaultProfile: PersonalInvestmentProfile }) {
+export function InvestmentProfileForm({
+  defaultProfile,
+}: {
+  defaultProfile: PersonalInvestmentProfile;
+}) {
   return (
     <div className="flex flex-col gap-4">
       <GoalSection defaultGoal={defaultProfile.goal} />
@@ -130,7 +135,83 @@ export function InvestmentProfileForm({ defaultProfile }: { defaultProfile: Pers
         defaultPreferred={defaultProfile.preferredAssetClasses}
         defaultExcluded={defaultProfile.excludedAssetClasses}
       />
+      <PositionSizingSection
+        defaultMaxWeight={defaultProfile.maxSinglePositionWeightPercent}
+        defaultTargetCount={defaultProfile.targetPositionCount}
+      />
     </div>
+  );
+}
+
+/** Settings & Onboarding V1 — the two position-sizing preferences the master rebuild prompt's Investment Preferences spec asks for; nothing in Personal Investment Profile V2 previously captured a numeric weight/count. Stated preferences only, never an automatic rebalancing/position-count rule. */
+function PositionSizingSection({
+  defaultMaxWeight,
+  defaultTargetCount,
+}: {
+  defaultMaxWeight: number | null;
+  defaultTargetCount: number | null;
+}) {
+  const [maxWeight, setMaxWeight] = useState<string>(defaultMaxWeight?.toString() ?? "");
+  const [targetCount, setTargetCount] = useState<string>(defaultTargetCount?.toString() ?? "");
+  const [isPending, startTransition] = useTransition();
+
+  function handleSave() {
+    if (isPending) return;
+    const parsedWeight = maxWeight.trim() === "" ? null : Number(maxWeight);
+    const parsedCount = targetCount.trim() === "" ? null : Number(targetCount);
+    startTransition(async () => {
+      const result = await savePositionSizingPreferences({
+        maxSinglePositionWeightPercent: parsedWeight,
+        targetPositionCount: parsedCount,
+      });
+      if ("error" in result) {
+        toast.error(result.error);
+        return;
+      }
+      toast.success("Position sizing preferences updated.");
+    });
+  }
+
+  return (
+    <Section
+      title="Position sizing"
+      description="Stated preferences only — Wavjor never enforces these automatically."
+      onSave={handleSave}
+      isPending={isPending}
+    >
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+        <div className="flex flex-col gap-1.5">
+          <label className="text-sm font-medium" htmlFor="max-position-weight">
+            Maximum single position weight (%)
+          </label>
+          <Input
+            id="max-position-weight"
+            type="number"
+            min={0}
+            max={100}
+            inputMode="decimal"
+            placeholder="e.g. 15"
+            value={maxWeight}
+            onChange={(e) => setMaxWeight(e.target.value)}
+          />
+        </div>
+        <div className="flex flex-col gap-1.5">
+          <label className="text-sm font-medium" htmlFor="target-position-count">
+            Target position count
+          </label>
+          <Input
+            id="target-position-count"
+            type="number"
+            min={1}
+            step={1}
+            inputMode="numeric"
+            placeholder="e.g. 12"
+            value={targetCount}
+            onChange={(e) => setTargetCount(e.target.value)}
+          />
+        </div>
+      </div>
+    </Section>
   );
 }
 
@@ -151,7 +232,12 @@ function GoalSection({ defaultGoal }: { defaultGoal: PersonalInvestmentProfile["
   }
 
   return (
-    <Section title="Goal" description="What are you mainly trying to do with Wavjor?" onSave={handleSave} isPending={isPending}>
+    <Section
+      title="Goal"
+      description="What are you mainly trying to do with Wavjor?"
+      onSave={handleSave}
+      isPending={isPending}
+    >
       <ChoiceGrid
         columns={1}
         value={goal}
@@ -178,8 +264,12 @@ function RiskSection({
   riskProfileConflict: boolean;
 }) {
   const [statedRiskLabel, setStatedRiskLabel] = useState(defaultStatedRiskLabel);
-  const [behavioralRiskReaction, setBehavioralRiskReaction] = useState(defaultBehavioralRiskReaction);
-  const [portfolioDeclineTolerance, setPortfolioDeclineTolerance] = useState(defaultPortfolioDeclineTolerance);
+  const [behavioralRiskReaction, setBehavioralRiskReaction] = useState(
+    defaultBehavioralRiskReaction,
+  );
+  const [portfolioDeclineTolerance, setPortfolioDeclineTolerance] = useState(
+    defaultPortfolioDeclineTolerance,
+  );
   const [concentrationComfort, setConcentrationComfort] = useState(defaultConcentrationComfort);
   const [isPending, startTransition] = useTransition();
 
@@ -210,7 +300,9 @@ function RiskSection({
         <span className="text-muted-foreground">Current effective risk profile:</span>
         <span className="font-medium">{RISK_LABEL_LABEL[effectiveRiskProfile]}</span>
         {riskProfileConflict && (
-          <span className="text-xs text-amber-600 dark:text-amber-400">(adjusted for safety — answers disagreed)</span>
+          <span className="text-xs text-amber-600 dark:text-amber-400">
+            (adjusted for safety — answers disagreed)
+          </span>
         )}
       </div>
       <div className="flex flex-col gap-2">
@@ -219,11 +311,16 @@ function RiskSection({
           columns={3}
           value={statedRiskLabel}
           onChange={setStatedRiskLabel}
-          options={RISK_LABELS.map((option) => ({ value: option, label: RISK_LABEL_LABEL[option] }))}
+          options={RISK_LABELS.map((option) => ({
+            value: option,
+            label: RISK_LABEL_LABEL[option],
+          }))}
         />
       </div>
       <div className="flex flex-col gap-2">
-        <p className="text-sm font-medium">If your portfolio fell 10% in a short period, what would you do?</p>
+        <p className="text-sm font-medium">
+          If your portfolio fell 10% in a short period, what would you do?
+        </p>
         <ChoiceGrid
           columns={1}
           value={behavioralRiskReaction}
@@ -247,7 +344,9 @@ function RiskSection({
         />
       </div>
       <div className="flex flex-col gap-2">
-        <p className="text-sm font-medium">Comfort with one position becoming a large share of your portfolio?</p>
+        <p className="text-sm font-medium">
+          Comfort with one position becoming a large share of your portfolio?
+        </p>
         <ChoiceGrid
           columns={1}
           value={concentrationComfort}
@@ -279,7 +378,11 @@ function HorizonActivitySection({
   function handleSave() {
     if (isPending) return;
     startTransition(async () => {
-      const result = await saveHorizonAndActivity({ investmentHorizon, activityStyle, experienceLevel });
+      const result = await saveHorizonAndActivity({
+        investmentHorizon,
+        activityStyle,
+        experienceLevel,
+      });
       if ("error" in result) {
         toast.error(result.error);
         return;
@@ -304,12 +407,17 @@ function HorizonActivitySection({
         />
       </div>
       <div className="flex flex-col gap-2">
-        <p className="text-sm font-medium">How actively do you want Wavjor to look for decisions?</p>
+        <p className="text-sm font-medium">
+          How actively do you want Wavjor to look for decisions?
+        </p>
         <ChoiceGrid
           columns={1}
           value={activityStyle}
           onChange={setActivityStyle}
-          options={ACTIVITY_STYLES.map((option) => ({ value: option, label: ACTIVITY_STYLE_LABEL[option] }))}
+          options={ACTIVITY_STYLES.map((option) => ({
+            value: option,
+            label: ACTIVITY_STYLE_LABEL[option],
+          }))}
         />
       </div>
       <div className="flex flex-col gap-2">
@@ -318,7 +426,10 @@ function HorizonActivitySection({
           columns={3}
           value={experienceLevel}
           onChange={setExperienceLevel}
-          options={EXPERIENCE_LEVELS.map((option) => ({ value: option, label: EXPERIENCE_LEVEL_LABEL[option] }))}
+          options={EXPERIENCE_LEVELS.map((option) => ({
+            value: option,
+            label: EXPERIENCE_LEVEL_LABEL[option],
+          }))}
         />
       </div>
     </Section>
@@ -453,14 +564,19 @@ function CapitalSection({
   defaultLiquidityNeed: PersonalInvestmentProfile["liquidityNeed"];
 }) {
   const [investableCapitalRange, setInvestableCapitalRange] = useState(defaultCapitalRange);
-  const [monthlyContributionRange, setMonthlyContributionRange] = useState(defaultContributionRange);
+  const [monthlyContributionRange, setMonthlyContributionRange] =
+    useState(defaultContributionRange);
   const [liquidityNeed, setLiquidityNeed] = useState(defaultLiquidityNeed);
   const [isPending, startTransition] = useTransition();
 
   function handleSave() {
     if (isPending) return;
     startTransition(async () => {
-      const result = await saveCapitalContext({ investableCapitalRange, monthlyContributionRange, liquidityNeed });
+      const result = await saveCapitalContext({
+        investableCapitalRange,
+        monthlyContributionRange,
+        liquidityNeed,
+      });
       if ("error" in result) {
         toast.error(result.error);
         return;
@@ -477,12 +593,17 @@ function CapitalSection({
       isPending={isPending}
     >
       <div className="flex flex-col gap-2">
-        <p className="text-sm font-medium">Approximately how much capital are you willing to invest?</p>
+        <p className="text-sm font-medium">
+          Approximately how much capital are you willing to invest?
+        </p>
         <ChoiceGrid
           columns={2}
           value={investableCapitalRange}
           onChange={setInvestableCapitalRange}
-          options={CAPITAL_RANGES.map((option) => ({ value: option, label: CAPITAL_RANGE_LABEL[option] }))}
+          options={CAPITAL_RANGES.map((option) => ({
+            value: option,
+            label: CAPITAL_RANGE_LABEL[option],
+          }))}
         />
       </div>
       <div className="flex flex-col gap-2">
@@ -491,7 +612,10 @@ function CapitalSection({
           columns={2}
           value={monthlyContributionRange}
           onChange={setMonthlyContributionRange}
-          options={CONTRIBUTION_RANGES.map((option) => ({ value: option, label: CONTRIBUTION_RANGE_LABEL[option] }))}
+          options={CONTRIBUTION_RANGES.map((option) => ({
+            value: option,
+            label: CONTRIBUTION_RANGE_LABEL[option],
+          }))}
         />
       </div>
       <div className="flex flex-col gap-2">
@@ -500,7 +624,10 @@ function CapitalSection({
           columns={1}
           value={liquidityNeed}
           onChange={setLiquidityNeed}
-          options={LIQUIDITY_NEEDS.map((option) => ({ value: option, label: LIQUIDITY_NEED_LABEL[option] }))}
+          options={LIQUIDITY_NEEDS.map((option) => ({
+            value: option,
+            label: LIQUIDITY_NEED_LABEL[option],
+          }))}
         />
       </div>
     </Section>
@@ -515,13 +642,17 @@ function LossProtectionSection({
   defaultProfitProtection: PersonalInvestmentProfile["profitProtectionPreference"];
 }) {
   const [positionLossTolerance, setPositionLossTolerance] = useState(defaultLossTolerance);
-  const [profitProtectionPreference, setProfitProtectionPreference] = useState(defaultProfitProtection);
+  const [profitProtectionPreference, setProfitProtectionPreference] =
+    useState(defaultProfitProtection);
   const [isPending, startTransition] = useTransition();
 
   function handleSave() {
     if (isPending) return;
     startTransition(async () => {
-      const result = await saveLossAndProfitPreferences({ positionLossTolerance, profitProtectionPreference });
+      const result = await saveLossAndProfitPreferences({
+        positionLossTolerance,
+        profitProtectionPreference,
+      });
       if ("error" in result) {
         toast.error(result.error);
         return;
@@ -533,7 +664,9 @@ function LossProtectionSection({
   return (
     <Section title="Loss & profit preferences" onSave={handleSave} isPending={isPending}>
       <div className="flex flex-col gap-2">
-        <p className="text-sm font-medium">Loss on a single position that would make you uncomfortable?</p>
+        <p className="text-sm font-medium">
+          Loss on a single position that would make you uncomfortable?
+        </p>
         <ChoiceGrid
           columns={3}
           value={positionLossTolerance}
@@ -545,7 +678,9 @@ function LossProtectionSection({
         />
       </div>
       <div className="flex flex-col gap-2">
-        <p className="text-sm font-medium">When a position is profitable and confidence weakens, Wavjor should:</p>
+        <p className="text-sm font-medium">
+          When a position is profitable and confidence weakens, Wavjor should:
+        </p>
         <ChoiceGrid
           columns={1}
           value={profitProtectionPreference}
@@ -573,12 +708,16 @@ function MarketsSection({
   const [isPending, startTransition] = useTransition();
 
   function togglePreferred(value: InvestmentInterest) {
-    setPreferred((prev) => (prev.includes(value) ? prev.filter((item) => item !== value) : [...prev, value]));
+    setPreferred((prev) =>
+      prev.includes(value) ? prev.filter((item) => item !== value) : [...prev, value],
+    );
     setExcluded((prev) => prev.filter((item) => item !== value));
   }
 
   function toggleExcluded(value: InvestmentInterest) {
-    setExcluded((prev) => (prev.includes(value) ? prev.filter((item) => item !== value) : [...prev, value]));
+    setExcluded((prev) =>
+      prev.includes(value) ? prev.filter((item) => item !== value) : [...prev, value],
+    );
     setPreferred((prev) => prev.filter((item) => item !== value));
   }
 
@@ -698,9 +837,13 @@ export function InvestmentProfileSummaryCard({
       <CardContent className="flex flex-col gap-3">
         <dl className="grid grid-cols-2 gap-x-4 gap-y-2 text-sm">
           <dt className="text-muted-foreground">Goal</dt>
-          <dd className="text-right font-medium">{profile.goal ? GOAL_LABEL[profile.goal] : "Not set"}</dd>
+          <dd className="text-right font-medium">
+            {profile.goal ? GOAL_LABEL[profile.goal] : "Not set"}
+          </dd>
           <dt className="text-muted-foreground">Risk</dt>
-          <dd className="text-right font-medium">{RISK_LABEL_LABEL[profile.effectiveRiskProfile]}</dd>
+          <dd className="text-right font-medium">
+            {RISK_LABEL_LABEL[profile.effectiveRiskProfile]}
+          </dd>
           <dt className="text-muted-foreground">Horizon</dt>
           <dd className="text-right font-medium">{HORIZON_LABEL[profile.investmentHorizon]}</dd>
           <dt className="text-muted-foreground">Activity</dt>
@@ -709,7 +852,9 @@ export function InvestmentProfileSummaryCard({
           </dd>
           <dt className="text-muted-foreground">Loss tolerance</dt>
           <dd className="text-right font-medium">
-            {profile.positionLossTolerance ? POSITION_LOSS_TOLERANCE_LABEL[profile.positionLossTolerance] : "Not set"}
+            {profile.positionLossTolerance
+              ? POSITION_LOSS_TOLERANCE_LABEL[profile.positionLossTolerance]
+              : "Not set"}
           </dd>
           <dt className="text-muted-foreground">Profit protection</dt>
           <dd className="text-right font-medium">
@@ -724,7 +869,14 @@ export function InvestmentProfileSummaryCard({
             {completeness.missingForDecisionReady.join(", ")}.
           </p>
         )}
-        <Button type="button" size="sm" variant="outline" onClick={handleConfirm} disabled={isPending} className="w-fit">
+        <Button
+          type="button"
+          size="sm"
+          variant="outline"
+          onClick={handleConfirm}
+          disabled={isPending}
+          className="w-fit"
+        >
           {isPending ? "Saving..." : "Confirm profile"}
         </Button>
       </CardContent>

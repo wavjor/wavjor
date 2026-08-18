@@ -34,6 +34,8 @@ export function buildPersonalInvestmentProfileFixture(
     concentrationComfort: null,
     liquidityNeed: null,
     experienceLevel: null,
+    maxSinglePositionWeightPercent: null,
+    targetPositionCount: null,
     preferredAssetClasses: [],
     excludedAssetClasses: [],
     profileConfidence: "LOW",
@@ -43,12 +45,15 @@ export function buildPersonalInvestmentProfileFixture(
   };
 
   const merged = { ...base, ...overrides };
-  const { effectiveRiskProfile, riskProfileConflict, conflictReason: riskProfileConflictReason } =
-    deriveEffectiveRiskProfile({
-      statedRiskLabel: merged.statedRiskLabel,
-      behavioralRiskReaction: merged.behavioralRiskReaction,
-      portfolioDeclineTolerance: merged.portfolioDeclineTolerance,
-    });
+  const {
+    effectiveRiskProfile,
+    riskProfileConflict,
+    conflictReason: riskProfileConflictReason,
+  } = deriveEffectiveRiskProfile({
+    statedRiskLabel: merged.statedRiskLabel,
+    behavioralRiskReaction: merged.behavioralRiskReaction,
+    portfolioDeclineTolerance: merged.portfolioDeclineTolerance,
+  });
 
   return { ...merged, effectiveRiskProfile, riskProfileConflict, riskProfileConflictReason };
 }

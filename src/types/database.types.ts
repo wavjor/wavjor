@@ -729,6 +729,10 @@ export type Database = {
           concentration_comfort: ConcentrationComfortDb | null;
           liquidity_need: LiquidityNeedDb | null;
           excluded_asset_classes: InvestmentInterest[];
+          // Hand-added ahead of codegen — Settings & Onboarding V1, see
+          // supabase/migrations/20260819010000_position_sizing_preferences_v1.sql.
+          max_single_position_weight_percent: number | null;
+          target_position_count: number | null;
           investment_profile_completed_at: string | null;
           investment_profile_version: number;
           // Hand-added ahead of codegen — Internationalization V1 (Phase 12.7).
@@ -768,6 +772,8 @@ export type Database = {
           concentration_comfort?: ConcentrationComfortDb | null;
           liquidity_need?: LiquidityNeedDb | null;
           excluded_asset_classes?: InvestmentInterest[];
+          max_single_position_weight_percent?: number | null;
+          target_position_count?: number | null;
           investment_profile_completed_at?: string | null;
           investment_profile_version?: number;
           locale?: LocaleDb;
@@ -806,6 +812,8 @@ export type Database = {
           concentration_comfort?: ConcentrationComfortDb | null;
           liquidity_need?: LiquidityNeedDb | null;
           excluded_asset_classes?: InvestmentInterest[];
+          max_single_position_weight_percent?: number | null;
+          target_position_count?: number | null;
           investment_profile_completed_at?: string | null;
           investment_profile_version?: number;
           locale?: LocaleDb;

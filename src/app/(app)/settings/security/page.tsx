@@ -4,7 +4,7 @@ import { SecurityForm } from "@/components/settings/security-form";
 import { SecurityPreferences } from "@/components/settings/security-preferences";
 import { pickRealAlertPreferences } from "@/features/smart-alerts/preferences";
 
-export const metadata: Metadata = { title: "Security & Notifications" };
+export const metadata: Metadata = { title: "Notifications" };
 
 /**
  * `alert_preferences` is one generic JSON column shared by two independent

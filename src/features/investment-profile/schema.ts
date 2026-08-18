@@ -33,7 +33,9 @@ export const saveRiskPreferencesSchema = z
   })
   .refine(
     (data) =>
-      data.statedRiskLabel !== null || data.behavioralRiskReaction !== null || data.portfolioDeclineTolerance !== null,
+      data.statedRiskLabel !== null ||
+      data.behavioralRiskReaction !== null ||
+      data.portfolioDeclineTolerance !== null,
     { message: "Answer at least one risk question.", path: ["statedRiskLabel"] },
   );
 export type SaveRiskPreferencesInput = z.infer<typeof saveRiskPreferencesSchema>;
@@ -79,6 +81,15 @@ export const saveAssetClassPreferencesSchema = z.object({
 });
 export type SaveAssetClassPreferencesInput = z.infer<typeof saveAssetClassPreferencesSchema>;
 
+/** Settings & Onboarding V1 — independently nullable, same "clearing back to blank is a valid, honest 'unknown'" contract as `saveDeployableCapitalSchema`. */
+export const savePositionSizingSchema = z.object({
+  maxSinglePositionWeightPercent: z.number().min(0).max(100).nullable(),
+  targetPositionCount: z.number().int().min(1).nullable(),
+});
+export type SavePositionSizingInput = z.infer<typeof savePositionSizingSchema>;
+
 /** Phase 42/23 — marks the profile reviewed/confirmed; the one write that flips `investment_profile_completed_at`, mirroring `completeOnboarding()`'s role for the wizard as a whole. */
 export const completeInvestmentProfileReviewSchema = z.object({});
-export type CompleteInvestmentProfileReviewInput = z.infer<typeof completeInvestmentProfileReviewSchema>;
+export type CompleteInvestmentProfileReviewInput = z.infer<
+  typeof completeInvestmentProfileReviewSchema
+>;

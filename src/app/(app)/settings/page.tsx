@@ -1,34 +1,35 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { ChevronRight, Compass, CreditCard, Shield, User, type LucideIcon } from "lucide-react";
+import { Bell, ChevronRight, Compass, User, Wallet, type LucideIcon } from "lucide-react";
 import { Card, CardContent } from "@/components/ui/card";
 
 export const metadata: Metadata = { title: "Settings" };
 
+/** Settings & Onboarding V1 (Phase 7A) — exactly the 4 sections `settings/layout.tsx`'s tab bar also links to; see that file's own comment for why Billing isn't one of them anymore. */
 const CATEGORIES: Array<{ label: string; href: string; icon: LucideIcon; description: string }> = [
   {
     label: "Profile",
     href: "/settings/profile",
     icon: User,
-    description: "Your name, language, and account deletion.",
+    description: "Your name, email, and preferred currency.",
   },
   {
-    label: "Investment Profile",
+    label: "Investment Preferences",
     href: "/settings/investment-profile",
     icon: Compass,
-    description: "How Wavjor tailors decisions to your goals and risk tolerance.",
+    description: "How Wavjor tailors decisions to your goals, risk, and position sizing.",
   },
   {
-    label: "Billing & Plans",
-    href: "/settings/billing",
-    icon: CreditCard,
-    description: "Your current plan and payment details.",
+    label: "Money Settings",
+    href: "/settings/money",
+    icon: Wallet,
+    description: "Your cash, reserved cash, and deployable cash.",
   },
   {
-    label: "Security & Notifications",
+    label: "Notifications",
     href: "/settings/security",
-    icon: Shield,
-    description: "Password, sessions, and alert preferences.",
+    icon: Bell,
+    description: "What Wavjor should notify you about.",
   },
 ];
 
@@ -51,9 +52,14 @@ export default function SettingsPage() {
               </span>
               <div className="flex min-w-0 flex-1 flex-col gap-0.5">
                 <span className="text-foreground text-sm font-semibold">{category.label}</span>
-                <span className="text-muted-foreground text-sm leading-relaxed">{category.description}</span>
+                <span className="text-muted-foreground text-sm leading-relaxed">
+                  {category.description}
+                </span>
               </div>
-              <ChevronRight className="text-muted-foreground/50 mt-1 size-4 shrink-0" aria-hidden="true" />
+              <ChevronRight
+                className="text-muted-foreground/50 mt-1 size-4 shrink-0"
+                aria-hidden="true"
+              />
             </CardContent>
           </Card>
         </Link>
