@@ -1,8 +1,19 @@
 import { describe, expect, it, vi } from "vitest";
 import {
+  describeTransactionAction,
   describeTransactionSource,
   getRecentPortfolioTransactions,
 } from "@/features/portfolio/transactions-service";
+
+describe("describeTransactionAction", () => {
+  it("describes each transaction kind with a real sentence and the actual amount", () => {
+    expect(describeTransactionAction({ kind: "BUY", grossAmount: 1000 })).toContain("bought");
+    expect(describeTransactionAction({ kind: "BUY", grossAmount: 1000 })).toContain("$1,000");
+    expect(describeTransactionAction({ kind: "ADD", grossAmount: 500 })).toContain("added");
+    expect(describeTransactionAction({ kind: "REDUCE", grossAmount: 250 })).toContain("reduced");
+    expect(describeTransactionAction({ kind: "CLOSE", grossAmount: 3000 })).toContain("closed");
+  });
+});
 
 describe("describeTransactionSource", () => {
   it("labels a transaction with no recommendation link as the user's own trade", () => {

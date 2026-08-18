@@ -1,8 +1,10 @@
 import type { VariantProps } from "class-variance-authority";
-import { Bell } from "lucide-react";
+import Link from "next/link";
+import { Bell, Radar as RadarIcon } from "lucide-react";
 import { Badge, type badgeVariants } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import { AddToPortfolioButton } from "@/components/assets/add-to-portfolio-button";
+import { AssetPortfolioIndicator } from "@/components/assets/asset-portfolio-indicator";
 import { WatchlistToggleButton } from "@/components/watchlist/watchlist-toggle-button";
 import { CreateAlertModal } from "@/components/alerts/create-alert-modal";
 import { ASSET_CATEGORY_LABEL } from "@/lib/mock-assets-data";
@@ -55,6 +57,7 @@ export function AssetHeader({ detail }: { detail: AssetDetailSummary }) {
           <Badge variant="outline">{detail.symbol}</Badge>
           <Badge variant="outline">{ASSET_CATEGORY_LABEL[detail.category]}</Badge>
           {detail.exchange && <Badge variant="outline">{detail.exchange}</Badge>}
+          <AssetPortfolioIndicator symbol={detail.symbol} />
           {isCrypto ? (
             <Badge variant="profit">Trades 24/7</Badge>
           ) : (
@@ -78,6 +81,13 @@ export function AssetHeader({ detail }: { detail: AssetDetailSummary }) {
         <div className="flex flex-wrap items-center gap-2">
           <AddToPortfolioButton symbol={detail.symbol} />
           <WatchlistToggleButton symbol={detail.symbol} />
+          <Link
+            href={`/radar?symbol=${encodeURIComponent(detail.symbol)}`}
+            className={buttonVariants({ variant: "outline" })}
+          >
+            <RadarIcon className="size-4" aria-hidden="true" />
+            Examine in Radar
+          </Link>
           <CreateAlertModal
             presetSymbol={detail.symbol}
             trigger={

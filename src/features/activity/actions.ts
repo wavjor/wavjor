@@ -19,13 +19,27 @@ import type { ActivityPage, ActivityQueryFilter } from "@/features/activity/type
  * paths are ever reached from here.
  */
 
+/**
+ * History/Activity V1 bugfix (Phase 6B) — dev-preview has no real
+ * `decision_events`/`radar_history` rows (no real user id to key one on,
+ * same reasoning `getDashboardDecisionDataAction()` and every other
+ * decision-data action already apply). The literal string `"dev-preview"`
+ * is not a valid `uuid`, so passing it into a real Supabase query against a
+ * `uuid`-typed `user_id` column throws at the Postgres level rather than
+ * simply returning zero rows — this pre-existing bug affected `/activity`
+ * too (confirmed by direct reproduction), fixed here at the source rather
+ * than worked around per-caller.
+ */
+const EMPTY_ACTIVITY_PAGE: ActivityPage = { items: [], nextCursor: null };
+
 export async function getRecentActivityAction(
   filter: ActivityQueryFilter = {},
 ): Promise<ActivityPage | { error: string }> {
   const { user, isPreview, supabase } = await resolveSession();
   if (!user && !isPreview) return { error: "Not authenticated." };
-  const userId = isPreview ? "dev-preview" : user!.id;
+  if (isPreview) return EMPTY_ACTIVITY_PAGE;
 
+  const userId = user!.id;
   const decisionTracking = createSupabaseDecisionTrackingRepository({
     client: supabase,
     adminClient: supabase,
@@ -40,8 +54,9 @@ export async function getSymbolActivityDetailAction(
 ): Promise<ActivityPage | { error: string }> {
   const { user, isPreview, supabase } = await resolveSession();
   if (!user && !isPreview) return { error: "Not authenticated." };
-  const userId = isPreview ? "dev-preview" : user!.id;
+  if (isPreview) return EMPTY_ACTIVITY_PAGE;
 
+  const userId = user!.id;
   const decisionTracking = createSupabaseDecisionTrackingRepository({
     client: supabase,
     adminClient: supabase,

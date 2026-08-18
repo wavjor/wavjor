@@ -11,6 +11,7 @@ import { AssetRatiosGrid } from "@/components/assets/asset-ratios-grid";
 import { AssetCompanyInfo } from "@/components/assets/asset-company-info";
 import { AssetAiAnalysis } from "@/components/assets/asset-ai-analysis";
 import { AssetNotFound } from "@/components/assets/asset-not-found";
+import { TrackRecentlyViewed } from "@/components/assets/track-recently-viewed";
 import { NewsList } from "@/components/news/news-list";
 import { formatCompactNumber, formatCurrency, formatPercent } from "@/lib/utils";
 import { getAssetDetail } from "@/lib/market-data";
@@ -49,6 +50,7 @@ export default async function AssetDetailPage({ params }: PageParams) {
 
   return (
     <div className="flex flex-col gap-6">
+      <TrackRecentlyViewed symbol={detail.symbol} />
       <Link
         href="/assets"
         className="text-muted-foreground hover:text-foreground inline-flex w-fit items-center gap-1.5 text-sm transition-colors"

@@ -1,6 +1,7 @@
 import "server-only";
 import type { createClient } from "@/lib/supabase/server";
 import { resolveSession } from "@/lib/session";
+import { formatCurrency } from "@/lib/utils";
 import { classifyExecutionRelation } from "@/features/portfolio/position-math";
 import type { PortfolioTransaction } from "@/features/portfolio/position-types";
 
@@ -79,4 +80,22 @@ export function describeTransactionSource(transaction: {
   return relation === "FULL"
     ? "Wavjor recommendation applied"
     : "Wavjor recommendation partially applied";
+}
+
+/** History V1 (Phase 6B) — the one real "what did you do" sentence, built only from the transaction's own `kind`/`grossAmount`. */
+export function describeTransactionAction(transaction: {
+  kind: PortfolioTransaction["kind"];
+  grossAmount: number;
+}): string {
+  const amount = formatCurrency(transaction.grossAmount);
+  switch (transaction.kind) {
+    case "BUY":
+      return `You opened a new position — bought ${amount} worth.`;
+    case "ADD":
+      return `You added ${amount} worth to this position.`;
+    case "REDUCE":
+      return `You reduced this position, selling ${amount} worth.`;
+    case "CLOSE":
+      return `You closed this position, selling ${amount} worth.`;
+  }
 }

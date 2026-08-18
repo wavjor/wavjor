@@ -30,6 +30,7 @@ import { ASSET_CATEGORY_LABEL, type AssetCategory } from "@/lib/mock-assets-data
 import type { MarketSentiment } from "@/lib/mock-dashboard-data";
 import type { LiveAssetSummary } from "@/lib/market-data";
 import { usePortfolioStore } from "@/stores/portfolio-store";
+import { useRecentlyViewedStore } from "@/stores/recently-viewed-store";
 import { WatchlistToggleButton } from "@/components/watchlist/watchlist-toggle-button";
 
 type BadgeVariant = VariantProps<typeof badgeVariants>["variant"];
@@ -46,13 +47,16 @@ const SENTIMENT_VARIANT: Record<MarketSentiment, BadgeVariant> = {
   bearish: "loss",
 };
 
-const CATEGORY_FILTERS: Array<{ value: AssetCategory | "all"; label: string }> = [
-  { value: "all", label: "All" },
+type ExplorerCategory = AssetCategory | "all" | "recently-viewed";
+
+const CATEGORY_FILTERS: Array<{ value: ExplorerCategory; label: string }> = [
+  { value: "all", label: "Popular" },
   { value: "us-stock", label: ASSET_CATEGORY_LABEL["us-stock"] },
   { value: "bist", label: ASSET_CATEGORY_LABEL.bist },
   { value: "crypto", label: ASSET_CATEGORY_LABEL.crypto },
   { value: "etf", label: ASSET_CATEGORY_LABEL.etf },
   { value: "commodity", label: ASSET_CATEGORY_LABEL.commodity },
+  { value: "recently-viewed", label: "Recently viewed" },
 ];
 
 const SENTIMENT_FILTERS: Array<{ value: MarketSentiment | "all"; label: string }> = [
@@ -119,9 +123,10 @@ const SEARCH_DEBOUNCE_MS = 300;
 export function AssetExplorer() {
   const router = useRouter();
   const openAddModalForAsset = usePortfolioStore((state) => state.openAddModalForAsset);
+  const recentlyViewedSymbols = useRecentlyViewedStore((state) => state.symbols);
   const [query, setQuery] = useState("");
   const [debouncedQuery, setDebouncedQuery] = useState("");
-  const [category, setCategory] = useState<AssetCategory | "all">("all");
+  const [category, setCategory] = useState<ExplorerCategory>("all");
   const [sentiment, setSentiment] = useState<MarketSentiment | "all">("all");
   const [assets, setAssets] = useState<LiveAssetSummary[]>([]);
   const [isLoading, setIsLoading] = useState(true);
@@ -134,6 +139,36 @@ export function AssetExplorer() {
   useEffect(() => {
     let cancelled = false;
     setIsLoading(true);
+
+    // "Recently viewed" isn't a real server-side category — `/api/fmp/popular`
+    // has no concept of it. Reuses the SAME `?query=` live-search endpoint
+    // (searchLiveAssets) once per tracked symbol instead of a new backend
+    // route: bounded to at most `MAX_RECENTLY_VIEWED` (10) requests, fired
+    // only when a user explicitly picks this filter, each already covered by
+    // that route's own 300s cache.
+    if (!debouncedQuery && category === "recently-viewed") {
+      if (recentlyViewedSymbols.length === 0) {
+        setAssets([]);
+        setIsLoading(false);
+        return;
+      }
+      Promise.all(
+        recentlyViewedSymbols.map((symbol) =>
+          fetch(`/api/fmp/popular?query=${encodeURIComponent(symbol)}`)
+            .then((response) => (response.ok ? response.json() : null))
+            .then((data): LiveAssetSummary | null => data?.assets?.[0] ?? null)
+            .catch(() => null),
+        ),
+      ).then((results) => {
+        if (cancelled) return;
+        setAssets(results.filter((asset): asset is LiveAssetSummary => asset !== null));
+        setIsLoading(false);
+      });
+      return () => {
+        cancelled = true;
+      };
+    }
+
     const url = debouncedQuery
       ? `/api/fmp/popular?query=${encodeURIComponent(debouncedQuery)}`
       : `/api/fmp/popular?category=${encodeURIComponent(category)}`;
@@ -154,11 +189,12 @@ export function AssetExplorer() {
     return () => {
       cancelled = true;
     };
-  }, [category, debouncedQuery]);
+  }, [category, debouncedQuery, recentlyViewedSymbols]);
 
   const filtered = useMemo(() => {
     return assets.filter((asset) => {
-      const matchesCategory = category === "all" || asset.category === category;
+      const matchesCategory =
+        category === "all" || category === "recently-viewed" || asset.category === category;
       const matchesSentiment = sentiment === "all" || asset.sentiment === sentiment;
       return matchesCategory && matchesSentiment;
     });
@@ -219,8 +255,16 @@ export function AssetExplorer() {
         {!isLoading && filtered.length === 0 ? (
           <EmptyState
             icon={Search}
-            title="No assets found"
-            description="Try a different search term or filter combination."
+            title={
+              category === "recently-viewed"
+                ? "You haven't viewed any assets yet."
+                : "No assets found"
+            }
+            description={
+              category === "recently-viewed"
+                ? "Open an asset's detail page and it will show up here."
+                : "Try a different search term or filter combination."
+            }
           />
         ) : (
           <Table>
@@ -254,7 +298,9 @@ export function AssetExplorer() {
                         <TableCell className="text-right font-medium tabular-nums">
                           {formatPrice(asset)}
                         </TableCell>
-                        <TableCell className={cn("text-right font-medium tabular-nums", trendClass)}>
+                        <TableCell
+                          className={cn("text-right font-medium tabular-nums", trendClass)}
+                        >
                           {formatPercent(asset.changePercent)}
                         </TableCell>
                         <TableCell className="text-muted-foreground hidden text-right tabular-nums md:table-cell">
