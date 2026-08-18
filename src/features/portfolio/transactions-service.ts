@@ -1,0 +1,82 @@
+import "server-only";
+import type { createClient } from "@/lib/supabase/server";
+import { resolveSession } from "@/lib/session";
+import { classifyExecutionRelation } from "@/features/portfolio/position-math";
+import type { PortfolioTransaction } from "@/features/portfolio/position-types";
+
+type SupabaseServerClient = Awaited<ReturnType<typeof createClient>>;
+
+/**
+ * Today Experience V1 (Phase 5) / History (Phase 6B) — the one read into
+ * the real `portfolio_transactions` ledger both surfaces need. Ordered most
+ * recent first (`transaction_date` desc, `created_at` desc as a same-day
+ * tiebreaker). Returns `[]` on any read failure or when the table doesn't
+ * exist yet (this codebase's usual degrade-to-empty discipline for a
+ * migration not yet applied to the linked project) — never throws.
+ */
+export async function getRecentPortfolioTransactions(
+  supabase: SupabaseServerClient,
+  userId: string,
+  limit = 5,
+): Promise<PortfolioTransaction[]> {
+  try {
+    const { data, error } = await supabase
+      .from("portfolio_transactions")
+      .select("*")
+      .eq("user_id", userId)
+      .order("transaction_date", { ascending: false })
+      .order("created_at", { ascending: false })
+      .limit(limit);
+
+    if (error || !data) return [];
+
+    return data.map((row) => ({
+      id: row.id,
+      portfolioId: row.portfolio_id,
+      holdingId: row.holding_id,
+      symbol: row.symbol,
+      kind: row.kind,
+      quantity: Number(row.quantity),
+      executionPrice: Number(row.execution_price),
+      grossAmount: Number(row.gross_amount),
+      transactionDate: row.transaction_date,
+      realizedPnl: row.realized_pnl != null ? Number(row.realized_pnl) : null,
+      recommendationEventId: row.recommendation_event_id,
+      recommendedAmount: row.recommended_amount != null ? Number(row.recommended_amount) : null,
+      createdAt: row.created_at,
+    }));
+  } catch (error) {
+    console.error(
+      "[portfolio/transactions-service] loading recent transactions failed — degrading to empty",
+      error,
+    );
+    return [];
+  }
+}
+
+/** Self-resolving wrapper — same session discipline as `getRadarTrackingData()`/`getPortfolioPageData()`. Dev-preview and session-less requests both degrade to `[]`. */
+export async function getRecentPortfolioTransactionsForUser(
+  limit = 5,
+): Promise<PortfolioTransaction[]> {
+  const { user, isPreview, supabase } = await resolveSession();
+  if (!user || isPreview) return [];
+  return getRecentPortfolioTransactions(supabase, user.id, limit);
+}
+
+export type TransactionSourceLabel =
+  "Wavjor recommendation applied" | "Wavjor recommendation partially applied" | "Your own trade";
+
+/** "Why" a transaction happened — real only, never claims a Wavjor link that doesn't exist. */
+export function describeTransactionSource(transaction: {
+  recommendedAmount: number | null;
+  grossAmount: number;
+}): TransactionSourceLabel {
+  if (transaction.recommendedAmount == null) return "Your own trade";
+  const relation = classifyExecutionRelation(
+    transaction.recommendedAmount,
+    transaction.grossAmount,
+  );
+  return relation === "FULL"
+    ? "Wavjor recommendation applied"
+    : "Wavjor recommendation partially applied";
+}
