@@ -27,7 +27,12 @@ vi.mock("@/features/radar-engine/service", () => ({
 import { resolveSession } from "@/lib/session";
 import { triggerUserContextBootstrap } from "@/features/background-orchestration/service";
 import {
+  addToPosition,
+  closePosition,
+  correctPosition,
   createPortfolio,
+  openPosition,
+  reducePosition,
   removePosition,
   savePosition,
   sellHolding,
@@ -207,6 +212,306 @@ describe("sellHolding", () => {
   });
 });
 
+/**
+ * Mocks both `.rpc()` (the five atomic position operations) and `.from()`
+ * (reducePosition's own pre-fetch via getHoldingSnapshot) — the new
+ * position actions never touch the old sequential `.from()`-chain style the
+ * legacy actions above use.
+ */
+function createRpcSupabaseMock(options: {
+  rpc?: { data: unknown; error: unknown };
+  holding?: { id: string; quantity: number; purchase_price: number } | null;
+}) {
+  const rpc = vi
+    .fn()
+    .mockResolvedValue(options.rpc ?? { data: null, error: { message: "not mocked" } });
+  const from = vi.fn(() => {
+    const builder = {
+      select: () => builder,
+      eq: () => builder,
+      maybeSingle: () => Promise.resolve({ data: options.holding ?? null }),
+    };
+    return builder;
+  });
+  return { rpc, from };
+}
+
+describe("openPosition", () => {
+  it("a successful open schedules bootstrap and normalizes amount-mode size", async () => {
+    const supabase = createRpcSupabaseMock({
+      rpc: {
+        data: [
+          {
+            success: true,
+            error_code: null,
+            holding_id: "holding-1",
+            quantity: 10,
+            purchase_price: 150,
+            cash_balance: 8500,
+            transaction_id: "txn-1",
+          },
+        ],
+        error: null,
+      },
+    });
+    mockedResolveSession.mockResolvedValue({
+      user: USER,
+      isPreview: false,
+      supabase: supabase as never,
+    });
+
+    const result = await openPosition({
+      portfolioId: "11111111-1111-4111-8111-111111111111",
+      symbol: "AAPL",
+      name: "Apple Inc.",
+      assetType: "equity",
+      currency: "USD",
+      sizeMode: "amount",
+      sizeValue: 1500,
+      executionPrice: 150,
+      openedAt: "2026-08-19",
+    });
+
+    expect(result).toMatchObject({ success: true, quantity: 10, transactionId: "txn-1" });
+    expect(supabase.rpc).toHaveBeenCalledWith(
+      "open_position",
+      expect.objectContaining({ p_quantity: 10 }),
+    );
+    expect(mockedTrigger).toHaveBeenCalledWith({ userId: "user-1", reasonCode: "position-opened" });
+  });
+
+  it("a business-rule failure returns a clean error and never schedules bootstrap", async () => {
+    const supabase = createRpcSupabaseMock({
+      rpc: {
+        data: [
+          {
+            success: false,
+            error_code: "INSUFFICIENT_DEPLOYABLE_CASH",
+            holding_id: null,
+            quantity: null,
+            purchase_price: null,
+            cash_balance: null,
+            transaction_id: null,
+          },
+        ],
+        error: null,
+      },
+    });
+    mockedResolveSession.mockResolvedValue({
+      user: USER,
+      isPreview: false,
+      supabase: supabase as never,
+    });
+
+    const result = await openPosition({
+      portfolioId: "11111111-1111-4111-8111-111111111111",
+      symbol: "AAPL",
+      name: "Apple Inc.",
+      assetType: "equity",
+      currency: "USD",
+      sizeMode: "quantity",
+      sizeValue: 10,
+      executionPrice: 150,
+      openedAt: "2026-08-19",
+    });
+
+    expect(result).toEqual({ error: "This exceeds your deployable cash." });
+    expect(mockedTrigger).not.toHaveBeenCalled();
+  });
+
+  it("rejects invalid input before ever touching the session/db", async () => {
+    const result = await openPosition({ portfolioId: "not-a-uuid" });
+    expect(result).toEqual({ error: expect.any(String) });
+    expect(mockedResolveSession).not.toHaveBeenCalled();
+  });
+});
+
+describe("addToPosition", () => {
+  it("a successful add schedules bootstrap", async () => {
+    const supabase = createRpcSupabaseMock({
+      rpc: {
+        data: [
+          {
+            success: true,
+            error_code: null,
+            holding_id: "holding-1",
+            quantity: 20,
+            purchase_price: 110,
+            cash_balance: 7500,
+            transaction_id: "txn-2",
+          },
+        ],
+        error: null,
+      },
+    });
+    mockedResolveSession.mockResolvedValue({
+      user: USER,
+      isPreview: false,
+      supabase: supabase as never,
+    });
+
+    const result = await addToPosition({
+      portfolioId: "11111111-1111-4111-8111-111111111111",
+      symbol: "AAPL",
+      sizeMode: "quantity",
+      sizeValue: 10,
+      executionPrice: 120,
+      transactionDate: "2026-08-19",
+    });
+
+    expect(result).toMatchObject({ success: true, quantity: 20 });
+    expect(mockedTrigger).toHaveBeenCalledWith({ userId: "user-1", reasonCode: "position-added" });
+  });
+});
+
+describe("reducePosition", () => {
+  it("normalizes a percentage reduce against the fetched held quantity", async () => {
+    const supabase = createRpcSupabaseMock({
+      holding: { id: "holding-1", quantity: 10, purchase_price: 100 },
+      rpc: {
+        data: [
+          {
+            success: true,
+            error_code: null,
+            holding_id: "holding-1",
+            quantity: 5,
+            purchase_price: 100,
+            cash_balance: 9200,
+            realized_pnl: 200,
+            transaction_id: "txn-3",
+          },
+        ],
+        error: null,
+      },
+    });
+    mockedResolveSession.mockResolvedValue({
+      user: USER,
+      isPreview: false,
+      supabase: supabase as never,
+    });
+
+    const result = await reducePosition({
+      portfolioId: "11111111-1111-4111-8111-111111111111",
+      symbol: "AAPL",
+      sizeMode: "percentage",
+      sizeValue: 50,
+      executionPrice: 140,
+      transactionDate: "2026-08-19",
+    });
+
+    expect(result).toMatchObject({ success: true, realizedPnl: 200 });
+    expect(supabase.rpc).toHaveBeenCalledWith(
+      "reduce_position",
+      expect.objectContaining({ p_quantity: 5 }),
+    );
+    expect(mockedTrigger).toHaveBeenCalledWith({
+      userId: "user-1",
+      reasonCode: "position-reduced",
+    });
+  });
+
+  it("returns a clean error when no holding exists, without calling the rpc", async () => {
+    const supabase = createRpcSupabaseMock({ holding: null });
+    mockedResolveSession.mockResolvedValue({
+      user: USER,
+      isPreview: false,
+      supabase: supabase as never,
+    });
+
+    const result = await reducePosition({
+      portfolioId: "11111111-1111-4111-8111-111111111111",
+      symbol: "AAPL",
+      sizeMode: "quantity",
+      sizeValue: 5,
+      executionPrice: 140,
+      transactionDate: "2026-08-19",
+    });
+
+    expect(result).toEqual({ error: "Position not found." });
+    expect(supabase.rpc).not.toHaveBeenCalled();
+  });
+});
+
+describe("closePosition", () => {
+  it("a successful close schedules bootstrap", async () => {
+    const supabase = createRpcSupabaseMock({
+      rpc: {
+        data: [
+          {
+            success: true,
+            error_code: null,
+            holding_id: null,
+            quantity: 0,
+            purchase_price: 100,
+            cash_balance: 11_000,
+            realized_pnl: 500,
+            transaction_id: "txn-5",
+          },
+        ],
+        error: null,
+      },
+    });
+    mockedResolveSession.mockResolvedValue({
+      user: USER,
+      isPreview: false,
+      supabase: supabase as never,
+    });
+
+    const result = await closePosition({
+      portfolioId: "11111111-1111-4111-8111-111111111111",
+      symbol: "AAPL",
+      executionPrice: 150,
+      transactionDate: "2026-08-19",
+    });
+
+    expect(result).toMatchObject({ success: true, realizedPnl: 500 });
+    expect(mockedTrigger).toHaveBeenCalledWith({ userId: "user-1", reasonCode: "position-closed" });
+  });
+});
+
+describe("correctPosition", () => {
+  it("a successful correction schedules bootstrap and never claims cash/realized-P&L effects", async () => {
+    const supabase = createRpcSupabaseMock({
+      rpc: {
+        data: [
+          {
+            success: true,
+            error_code: null,
+            holding_id: "holding-1",
+            quantity: 12,
+            purchase_price: 95,
+            correction_id: "correction-1",
+          },
+        ],
+        error: null,
+      },
+    });
+    mockedResolveSession.mockResolvedValue({
+      user: USER,
+      isPreview: false,
+      supabase: supabase as never,
+    });
+
+    const result = await correctPosition({
+      portfolioId: "11111111-1111-4111-8111-111111111111",
+      symbol: "AAPL",
+      quantity: 12,
+      purchasePrice: 95,
+    });
+
+    expect(result).toEqual({
+      success: true,
+      quantity: 12,
+      purchasePrice: 95,
+      correctionId: "correction-1",
+    });
+    expect(mockedTrigger).toHaveBeenCalledWith({
+      userId: "user-1",
+      reasonCode: "position-corrected",
+    });
+  });
+});
+
 describe("preview mode", () => {
   it("never schedules bootstrap — dev-preview has no real user to schedule for", async () => {
     mockedResolveSession.mockResolvedValue({ user: null, isPreview: true, supabase: {} as never });
@@ -224,5 +529,42 @@ describe("preview mode", () => {
     });
 
     expect(mockedTrigger).not.toHaveBeenCalled();
+  });
+
+  it("openPosition never touches the db or schedules bootstrap in preview", async () => {
+    mockedResolveSession.mockResolvedValue({ user: null, isPreview: true, supabase: {} as never });
+
+    const result = await openPosition({
+      portfolioId: "11111111-1111-4111-8111-111111111111",
+      symbol: "AAPL",
+      name: "Apple Inc.",
+      assetType: "equity",
+      currency: "USD",
+      sizeMode: "quantity",
+      sizeValue: 10,
+      executionPrice: 150,
+      openedAt: "2026-08-19",
+    });
+
+    expect(result).toMatchObject({ success: true, quantity: 10, holdingId: "preview" });
+    expect(mockedTrigger).not.toHaveBeenCalled();
+  });
+
+  it("openPosition (not authenticated, not preview) returns a clean error", async () => {
+    mockedResolveSession.mockResolvedValue({ user: null, isPreview: false, supabase: {} as never });
+
+    const result = await openPosition({
+      portfolioId: "11111111-1111-4111-8111-111111111111",
+      symbol: "AAPL",
+      name: "Apple Inc.",
+      assetType: "equity",
+      currency: "USD",
+      sizeMode: "quantity",
+      sizeValue: 10,
+      executionPrice: 150,
+      openedAt: "2026-08-19",
+    });
+
+    expect(result).toEqual({ error: "Not authenticated." });
   });
 });

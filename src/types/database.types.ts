@@ -17,6 +17,9 @@ export type ExperimentVariantKind = "CONTROL" | "CANDIDATE";
 export type MarketTrendRegime = "TREND_UP" | "TREND_DOWN" | "RANGE";
 export type MarketVolatilityRegime = "LOW_VOL" | "NORMAL_VOL" | "HIGH_VOL";
 export type AssetType = "equity" | "crypto" | "commodity" | "cash";
+// Money & Transaction Foundation V1 — see
+// supabase/migrations/20260819000000_position_transaction_ledger_v1.sql
+export type PortfolioTransactionKind = "BUY" | "ADD" | "REDUCE" | "CLOSE";
 // "background-intelligence" is hand-added ahead of codegen: migration
 // 20260810030000_background_intelligence_notifications.sql adds this enum
 // value but is deliberately NOT yet applied to the linked project (Docker
@@ -50,7 +53,8 @@ export type InvestmentHorizonDb = "SHORT_TERM" | "SWING" | "MEDIUM_TERM" | "LONG
 export type InvestmentGoalDb =
   "CAPITAL_GROWTH" | "CAPITAL_PRESERVATION" | "INCOME" | "AGGRESSIVE_GROWTH" | "BALANCED";
 export type BehavioralRiskReactionDb = "REDUCE_QUICKLY" | "WAIT" | "ADD_ON_WEAKNESS";
-export type PortfolioDeclineToleranceDb = "UNDER_5" | "5_TO_10" | "10_TO_20" | "20_TO_30" | "OVER_30";
+export type PortfolioDeclineToleranceDb =
+  "UNDER_5" | "5_TO_10" | "10_TO_20" | "20_TO_30" | "OVER_30";
 export type ActivityStyleDb = "LOW_ACTIVITY" | "BALANCED_ACTIVITY" | "ACTIVE";
 export type ExperienceLevelDb = "BEGINNER" | "INTERMEDIATE" | "EXPERIENCED";
 export type CapitalRangeDb =
@@ -552,6 +556,8 @@ export type Database = {
           currency: "USD" | "TRY";
           // Hand-added ahead of codegen — Personal Investment Profile V2.
           cost_basis_estimated: boolean;
+          // Hand-added ahead of codegen — Money & Transaction Foundation V1.
+          opened_at: string | null;
           created_at: string;
           updated_at: string;
         };
@@ -566,6 +572,7 @@ export type Database = {
           current_price?: number;
           currency?: "USD" | "TRY";
           cost_basis_estimated?: boolean;
+          opened_at?: string | null;
           created_at?: string;
           updated_at?: string;
         };
@@ -580,8 +587,105 @@ export type Database = {
           current_price?: number;
           currency?: "USD" | "TRY";
           cost_basis_estimated?: boolean;
+          opened_at?: string | null;
           created_at?: string;
           updated_at?: string;
+        };
+        Relationships: [];
+      };
+      portfolio_transactions: {
+        Row: {
+          id: string;
+          user_id: string;
+          portfolio_id: string;
+          holding_id: string | null;
+          symbol: string;
+          kind: PortfolioTransactionKind;
+          quantity: number;
+          execution_price: number;
+          gross_amount: number;
+          transaction_date: string;
+          realized_pnl: number | null;
+          recommendation_event_id: string | null;
+          recommended_amount: number | null;
+          created_at: string;
+        };
+        Insert: {
+          id?: string;
+          user_id: string;
+          portfolio_id: string;
+          holding_id?: string | null;
+          symbol: string;
+          kind: PortfolioTransactionKind;
+          quantity: number;
+          execution_price: number;
+          gross_amount: number;
+          transaction_date: string;
+          realized_pnl?: number | null;
+          recommendation_event_id?: string | null;
+          recommended_amount?: number | null;
+          created_at?: string;
+        };
+        Update: {
+          id?: string;
+          user_id?: string;
+          portfolio_id?: string;
+          holding_id?: string | null;
+          symbol?: string;
+          kind?: PortfolioTransactionKind;
+          quantity?: number;
+          execution_price?: number;
+          gross_amount?: number;
+          transaction_date?: string;
+          realized_pnl?: number | null;
+          recommendation_event_id?: string | null;
+          recommended_amount?: number | null;
+          created_at?: string;
+        };
+        Relationships: [];
+      };
+      position_corrections: {
+        Row: {
+          id: string;
+          user_id: string;
+          portfolio_id: string;
+          holding_id: string | null;
+          symbol: string;
+          previous_quantity: number;
+          previous_purchase_price: number;
+          previous_opened_at: string | null;
+          corrected_quantity: number;
+          corrected_purchase_price: number;
+          corrected_opened_at: string | null;
+          created_at: string;
+        };
+        Insert: {
+          id?: string;
+          user_id: string;
+          portfolio_id: string;
+          holding_id?: string | null;
+          symbol: string;
+          previous_quantity: number;
+          previous_purchase_price: number;
+          previous_opened_at?: string | null;
+          corrected_quantity: number;
+          corrected_purchase_price: number;
+          corrected_opened_at?: string | null;
+          created_at?: string;
+        };
+        Update: {
+          id?: string;
+          user_id?: string;
+          portfolio_id?: string;
+          holding_id?: string | null;
+          symbol?: string;
+          previous_quantity?: number;
+          previous_purchase_price?: number;
+          previous_opened_at?: string | null;
+          corrected_quantity?: number;
+          corrected_purchase_price?: number;
+          corrected_opened_at?: string | null;
+          created_at?: string;
         };
         Relationships: [];
       };
@@ -616,6 +720,10 @@ export type Database = {
           deployable_capital_reserved_cash: number | null;
           deployable_capital_currency: string | null;
           deployable_capital_updated_at: string | null;
+          // Hand-added ahead of codegen — Money & Transaction Foundation V1.
+          // Distinct from deployable_capital_reserved_cash above — see that
+          // migration's column comment.
+          portfolio_reserved_cash: number | null;
           position_loss_tolerance: PositionLossToleranceDb | null;
           profit_protection_preference: ProfitProtectionPreferenceDb | null;
           concentration_comfort: ConcentrationComfortDb | null;
@@ -654,6 +762,7 @@ export type Database = {
           deployable_capital_reserved_cash?: number | null;
           deployable_capital_currency?: string | null;
           deployable_capital_updated_at?: string | null;
+          portfolio_reserved_cash?: number | null;
           position_loss_tolerance?: PositionLossToleranceDb | null;
           profit_protection_preference?: ProfitProtectionPreferenceDb | null;
           concentration_comfort?: ConcentrationComfortDb | null;
@@ -691,6 +800,7 @@ export type Database = {
           deployable_capital_reserved_cash?: number | null;
           deployable_capital_currency?: string | null;
           deployable_capital_updated_at?: string | null;
+          portfolio_reserved_cash?: number | null;
           position_loss_tolerance?: PositionLossToleranceDb | null;
           profit_protection_preference?: ProfitProtectionPreferenceDb | null;
           concentration_comfort?: ConcentrationComfortDb | null;
@@ -1654,6 +1764,109 @@ export type Database = {
         };
         Returns: number;
       };
+      open_position: {
+        Args: {
+          p_portfolio_id: string;
+          p_symbol: string;
+          p_name: string;
+          p_asset_type: AssetType;
+          p_quantity: number;
+          p_execution_price: number;
+          p_opened_at: string;
+          p_currency?: string;
+          p_current_price?: number | null;
+          p_recommendation_event_id?: string | null;
+          p_recommended_amount?: number | null;
+        };
+        Returns: {
+          success: boolean;
+          error_code: string | null;
+          holding_id: string | null;
+          quantity: number | null;
+          purchase_price: number | null;
+          cash_balance: number | null;
+          transaction_id: string | null;
+        }[];
+      };
+      add_to_position: {
+        Args: {
+          p_portfolio_id: string;
+          p_symbol: string;
+          p_quantity: number;
+          p_execution_price: number;
+          p_transaction_date: string;
+          p_current_price?: number | null;
+          p_recommendation_event_id?: string | null;
+          p_recommended_amount?: number | null;
+        };
+        Returns: {
+          success: boolean;
+          error_code: string | null;
+          holding_id: string | null;
+          quantity: number | null;
+          purchase_price: number | null;
+          cash_balance: number | null;
+          transaction_id: string | null;
+        }[];
+      };
+      reduce_position: {
+        Args: {
+          p_portfolio_id: string;
+          p_symbol: string;
+          p_quantity: number;
+          p_execution_price: number;
+          p_transaction_date: string;
+          p_recommendation_event_id?: string | null;
+          p_recommended_amount?: number | null;
+        };
+        Returns: {
+          success: boolean;
+          error_code: string | null;
+          holding_id: string | null;
+          quantity: number | null;
+          purchase_price: number | null;
+          cash_balance: number | null;
+          realized_pnl: number | null;
+          transaction_id: string | null;
+        }[];
+      };
+      close_position: {
+        Args: {
+          p_portfolio_id: string;
+          p_symbol: string;
+          p_execution_price: number;
+          p_transaction_date: string;
+          p_recommendation_event_id?: string | null;
+          p_recommended_amount?: number | null;
+        };
+        Returns: {
+          success: boolean;
+          error_code: string | null;
+          holding_id: string | null;
+          quantity: number | null;
+          purchase_price: number | null;
+          cash_balance: number | null;
+          realized_pnl: number | null;
+          transaction_id: string | null;
+        }[];
+      };
+      correct_position: {
+        Args: {
+          p_portfolio_id: string;
+          p_symbol: string;
+          p_quantity: number;
+          p_purchase_price: number;
+          p_opened_at?: string | null;
+        };
+        Returns: {
+          success: boolean;
+          error_code: string | null;
+          holding_id: string | null;
+          quantity: number | null;
+          purchase_price: number | null;
+          correction_id: string | null;
+        }[];
+      };
     };
     Enums: {
       admin_role: AdminRole;
@@ -1684,6 +1897,7 @@ export type Database = {
       experiment_variant_kind: ExperimentVariantKind;
       market_trend_regime: MarketTrendRegime;
       market_volatility_regime: MarketVolatilityRegime;
+      portfolio_transaction_kind: PortfolioTransactionKind;
     };
     CompositeTypes: Record<string, never>;
   };

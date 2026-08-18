@@ -11,6 +11,24 @@ import {
   sellPositionSchema,
   setupPortfolioSchema,
 } from "@/features/portfolio/schema";
+import {
+  addToPositionSchema,
+  closePositionSchema,
+  correctPositionSchema,
+  openPositionSchema,
+  reducePositionSchema,
+} from "@/features/portfolio/position-schema";
+import {
+  addToPositionAtomic,
+  closePositionAtomic,
+  correctPositionAtomic,
+  getHoldingSnapshot,
+  normalizeOpenOrAddQuantity,
+  normalizeReduceQuantity,
+  openPositionAtomic,
+  reducePositionAtomic,
+} from "@/features/portfolio/position-service";
+import type { PositionOperationErrorCode } from "@/features/portfolio/position-types";
 
 type SupabaseServerClient = Awaited<ReturnType<typeof createClient>>;
 
@@ -124,7 +142,8 @@ export async function savePosition(
             mergedQuantity
           : parsed.data.purchasePrice;
       // If any contributing lot's cost was estimated, the blended average is only as good as its weakest link.
-      costBasisEstimated = Boolean(existingHolding.cost_basis_estimated) || parsed.data.costBasisEstimated;
+      costBasisEstimated =
+        Boolean(existingHolding.cost_basis_estimated) || parsed.data.costBasisEstimated;
     }
   }
 
@@ -424,4 +443,339 @@ export async function sellHolding(input: unknown): Promise<{ error: string } | {
   revalidatePath("/portfolio");
   revalidatePath("/dashboard");
   return { success: true };
+}
+
+// ---------------------------------------------------------------------------
+// Money & Transaction Foundation V1 — real, ledger-backed position
+// operations (see position-service.ts / position-schema.ts /
+// 20260819000000_position_transaction_ledger_v1.sql). Deliberately additive:
+// savePosition/sellHolding/removePosition above are untouched — the
+// Portfolio page still calls them until Phase 2 redesigns that UI onto
+// these new operations. Note these five actions are non-functional against
+// the currently-linked production database until that migration is
+// actually applied (same "created locally, not yet applied" state as
+// decision-tracking's persistence migration) — a call surfaces the raw
+// Postgres "function does not exist" error via the normal `{ error }`
+// shape, never a thrown exception.
+// ---------------------------------------------------------------------------
+
+const POSITION_ERROR_MESSAGES: Record<PositionOperationErrorCode, string> = {
+  PORTFOLIO_NOT_FOUND: "Portfolio not found.",
+  POSITION_ALREADY_EXISTS: "You already hold this symbol — use Add to Position instead.",
+  POSITION_NOT_FOUND: "Position not found.",
+  INSUFFICIENT_DEPLOYABLE_CASH: "This exceeds your deployable cash.",
+  EXCEEDS_HELD_QUANTITY: "You can't reduce more than you hold.",
+};
+
+export async function openPosition(input: unknown): Promise<
+  | { error: string }
+  | {
+      success: true;
+      holdingId: string;
+      quantity: number;
+      purchasePrice: number;
+      cashBalance: number;
+      transactionId: string;
+    }
+> {
+  const parsed = openPositionSchema.safeParse(input);
+  if (!parsed.success) {
+    return { error: parsed.error.issues[0]?.message ?? "Invalid input." };
+  }
+
+  const { user, isPreview, supabase } = await resolveSession();
+  const quantity = normalizeOpenOrAddQuantity(
+    parsed.data.sizeMode,
+    parsed.data.sizeValue,
+    parsed.data.executionPrice,
+  );
+
+  if (!user) {
+    if (isPreview) {
+      return {
+        success: true,
+        holdingId: "preview",
+        quantity,
+        purchasePrice: parsed.data.executionPrice,
+        cashBalance: 0,
+        transactionId: "preview",
+      };
+    }
+    return { error: "Not authenticated." };
+  }
+
+  const result = await openPositionAtomic(supabase, {
+    portfolioId: parsed.data.portfolioId,
+    symbol: parsed.data.symbol,
+    name: parsed.data.name,
+    assetType: parsed.data.assetType,
+    quantity,
+    executionPrice: parsed.data.executionPrice,
+    openedAt: parsed.data.openedAt,
+    currency: parsed.data.currency,
+    currentPrice: parsed.data.currentPrice,
+    recommendationEventId: parsed.data.recommendationEventId,
+    recommendedAmount: parsed.data.recommendedAmount,
+  });
+
+  if (!result.success) {
+    return { error: POSITION_ERROR_MESSAGES[result.errorCode] };
+  }
+
+  await triggerUserContextBootstrap({ userId: user.id, reasonCode: "position-opened" });
+  revalidatePath("/portfolio");
+  revalidatePath("/dashboard");
+  return {
+    success: true,
+    holdingId: result.holdingId,
+    quantity: result.quantity,
+    purchasePrice: result.purchasePrice,
+    cashBalance: result.cashBalance,
+    transactionId: result.transactionId,
+  };
+}
+
+export async function addToPosition(input: unknown): Promise<
+  | { error: string }
+  | {
+      success: true;
+      holdingId: string;
+      quantity: number;
+      purchasePrice: number;
+      cashBalance: number;
+      transactionId: string;
+    }
+> {
+  const parsed = addToPositionSchema.safeParse(input);
+  if (!parsed.success) {
+    return { error: parsed.error.issues[0]?.message ?? "Invalid input." };
+  }
+
+  const { user, isPreview, supabase } = await resolveSession();
+  const quantity = normalizeOpenOrAddQuantity(
+    parsed.data.sizeMode,
+    parsed.data.sizeValue,
+    parsed.data.executionPrice,
+  );
+
+  if (!user) {
+    if (isPreview) {
+      return {
+        success: true,
+        holdingId: "preview",
+        quantity,
+        purchasePrice: parsed.data.executionPrice,
+        cashBalance: 0,
+        transactionId: "preview",
+      };
+    }
+    return { error: "Not authenticated." };
+  }
+
+  const result = await addToPositionAtomic(supabase, {
+    portfolioId: parsed.data.portfolioId,
+    symbol: parsed.data.symbol,
+    quantity,
+    executionPrice: parsed.data.executionPrice,
+    transactionDate: parsed.data.transactionDate,
+    currentPrice: parsed.data.currentPrice,
+    recommendationEventId: parsed.data.recommendationEventId,
+    recommendedAmount: parsed.data.recommendedAmount,
+  });
+
+  if (!result.success) {
+    return { error: POSITION_ERROR_MESSAGES[result.errorCode] };
+  }
+
+  await triggerUserContextBootstrap({ userId: user.id, reasonCode: "position-added" });
+  revalidatePath("/portfolio");
+  revalidatePath("/dashboard");
+  return {
+    success: true,
+    holdingId: result.holdingId,
+    quantity: result.quantity,
+    purchasePrice: result.purchasePrice,
+    cashBalance: result.cashBalance,
+    transactionId: result.transactionId,
+  };
+}
+
+export async function reducePosition(input: unknown): Promise<
+  | { error: string }
+  | {
+      success: true;
+      holdingId: string | null;
+      quantity: number;
+      purchasePrice: number;
+      cashBalance: number;
+      realizedPnl: number;
+      transactionId: string;
+    }
+> {
+  const parsed = reducePositionSchema.safeParse(input);
+  if (!parsed.success) {
+    return { error: parsed.error.issues[0]?.message ?? "Invalid input." };
+  }
+
+  const { user, isPreview, supabase } = await resolveSession();
+  if (!user) {
+    if (isPreview) {
+      return {
+        success: true,
+        holdingId: "preview",
+        quantity: 0,
+        purchasePrice: parsed.data.executionPrice,
+        cashBalance: 0,
+        realizedPnl: 0,
+        transactionId: "preview",
+      };
+    }
+    return { error: "Not authenticated." };
+  }
+
+  const holding = await getHoldingSnapshot(supabase, parsed.data.portfolioId, parsed.data.symbol);
+  if (!holding) {
+    return { error: POSITION_ERROR_MESSAGES.POSITION_NOT_FOUND };
+  }
+
+  const quantity = normalizeReduceQuantity(
+    parsed.data.sizeMode,
+    parsed.data.sizeValue,
+    holding.quantity,
+    parsed.data.executionPrice,
+  );
+
+  const result = await reducePositionAtomic(supabase, {
+    portfolioId: parsed.data.portfolioId,
+    symbol: parsed.data.symbol,
+    quantity,
+    executionPrice: parsed.data.executionPrice,
+    transactionDate: parsed.data.transactionDate,
+    recommendationEventId: parsed.data.recommendationEventId,
+    recommendedAmount: parsed.data.recommendedAmount,
+  });
+
+  if (!result.success) {
+    return { error: POSITION_ERROR_MESSAGES[result.errorCode] };
+  }
+
+  await triggerUserContextBootstrap({ userId: user.id, reasonCode: "position-reduced" });
+  revalidatePath("/portfolio");
+  revalidatePath("/dashboard");
+  return {
+    success: true,
+    holdingId: result.holdingId,
+    quantity: result.quantity,
+    purchasePrice: result.purchasePrice,
+    cashBalance: result.cashBalance,
+    realizedPnl: result.realizedPnl,
+    transactionId: result.transactionId,
+  };
+}
+
+export async function closePosition(input: unknown): Promise<
+  | { error: string }
+  | {
+      success: true;
+      quantity: number;
+      purchasePrice: number;
+      cashBalance: number;
+      realizedPnl: number;
+      transactionId: string;
+    }
+> {
+  const parsed = closePositionSchema.safeParse(input);
+  if (!parsed.success) {
+    return { error: parsed.error.issues[0]?.message ?? "Invalid input." };
+  }
+
+  const { user, isPreview, supabase } = await resolveSession();
+  if (!user) {
+    if (isPreview) {
+      return {
+        success: true,
+        quantity: 0,
+        purchasePrice: parsed.data.executionPrice,
+        cashBalance: 0,
+        realizedPnl: 0,
+        transactionId: "preview",
+      };
+    }
+    return { error: "Not authenticated." };
+  }
+
+  const result = await closePositionAtomic(supabase, {
+    portfolioId: parsed.data.portfolioId,
+    symbol: parsed.data.symbol,
+    executionPrice: parsed.data.executionPrice,
+    transactionDate: parsed.data.transactionDate,
+    recommendationEventId: parsed.data.recommendationEventId,
+    recommendedAmount: parsed.data.recommendedAmount,
+  });
+
+  if (!result.success) {
+    return { error: POSITION_ERROR_MESSAGES[result.errorCode] };
+  }
+
+  await triggerUserContextBootstrap({ userId: user.id, reasonCode: "position-closed" });
+  revalidatePath("/portfolio");
+  revalidatePath("/dashboard");
+  return {
+    success: true,
+    quantity: result.quantity,
+    purchasePrice: result.purchasePrice,
+    cashBalance: result.cashBalance,
+    realizedPnl: result.realizedPnl,
+    transactionId: result.transactionId,
+  };
+}
+
+/** Explicit data correction — cash unchanged, no realized P/L, recorded in position_corrections (never portfolio_transactions/History). */
+export async function correctPosition(
+  input: unknown,
+): Promise<
+  | { error: string }
+  | { success: true; quantity: number; purchasePrice: number; correctionId: string }
+> {
+  const parsed = correctPositionSchema.safeParse(input);
+  if (!parsed.success) {
+    return { error: parsed.error.issues[0]?.message ?? "Invalid input." };
+  }
+
+  const { user, isPreview, supabase } = await resolveSession();
+  if (!user) {
+    if (isPreview) {
+      return {
+        success: true,
+        quantity: parsed.data.quantity,
+        purchasePrice: parsed.data.purchasePrice,
+        correctionId: "preview",
+      };
+    }
+    return { error: "Not authenticated." };
+  }
+
+  const result = await correctPositionAtomic(supabase, {
+    portfolioId: parsed.data.portfolioId,
+    symbol: parsed.data.symbol,
+    quantity: parsed.data.quantity,
+    purchasePrice: parsed.data.purchasePrice,
+    openedAt: parsed.data.openedAt,
+  });
+
+  if (!result.success) {
+    return { error: POSITION_ERROR_MESSAGES[result.errorCode] };
+  }
+
+  // A correction changes recorded facts about a holding (not cash) — still
+  // material enough to warrant a fresh prepared Signal/Radar state.
+  await triggerUserContextBootstrap({ userId: user.id, reasonCode: "position-corrected" });
+  revalidatePath("/portfolio");
+  revalidatePath("/dashboard");
+  return {
+    success: true,
+    quantity: result.quantity,
+    purchasePrice: result.purchasePrice,
+    correctionId: result.correctionId,
+  };
 }
