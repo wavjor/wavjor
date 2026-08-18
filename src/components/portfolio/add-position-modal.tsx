@@ -18,7 +18,8 @@ import { formatCurrency } from "@/lib/utils";
 import { mockAssets, type AssetCategory } from "@/lib/mock-assets-data";
 import { usePortfolioStore } from "@/stores/portfolio-store";
 import { buildHolding, type PortfolioAssetType } from "@/lib/mock-portfolio-data";
-import { savePosition } from "@/features/portfolio/actions";
+import { openPosition } from "@/features/portfolio/actions";
+import { normalizeOpenOrAddQuantity } from "@/features/portfolio/position-math";
 import type { AssetSearchResult } from "@/lib/market-data";
 
 const CATEGORY_TO_ASSET_TYPE: Record<AssetCategory, PortfolioAssetType> = {
@@ -51,59 +52,42 @@ async function fetchLivePrice(symbol: string): Promise<number | null> {
 }
 
 /**
- * One dialog, mounted once globally (in the app shell layout) so it can be
- * opened from anywhere: the portfolio page's "Add position" button, a row's
- * Edit action, the Asset Explorer's quick action, or the Asset Detail
- * page's "Add to portfolio" button. Three modes driven by the store:
- * editing an existing holding (`editingSymbol`, asset picker locked),
- * adding with the asset pre-chosen (`presetSymbol`, picker stays open), or
- * a blank add.
+ * Money & Transaction Foundation / Portfolio Redesign V1 — "Open Position"
+ * only (a brand-new symbol this portfolio doesn't already hold). Adding to
+ * an EXISTING holding is a distinct flow now (`AddToPositionModal`,
+ * `addingToSymbol`) with its own atomic `add_to_position` RPC and its own
+ * preview — this modal no longer branches into an "edit" mode either
+ * (`CorrectPositionModal`/`editingSymbol` owns that). Calls `openPosition`
+ * (real, cash-affecting, atomic — decrements `portfolios.cash_balance` and
+ * rejects if this exceeds deployable cash), never the old no-cash-effect
+ * `savePosition`.
  *
- * The asset picker (`AssetCombobox`) searches live via FMP, so a selected
- * symbol may not be in `mockAssets` — `resolvedAsset` tracks whatever
- * currency/asset-type actually applies (from the combobox's
- * `onAssetResolved`, a preset lookup, or the holding being edited) instead
- * of assuming a `mockAssets.find()` will succeed. Buy price prefills from a
- * live quote (`fetchLivePrice`), not a static mock price.
+ * Mounted once globally (`(app)/layout.tsx`) — `openAddModalForAsset` in
+ * the store is "smart" and only ever opens THIS modal for a symbol that
+ * isn't already held (existing holdings route to Add-to-Position instead),
+ * so this component can assume `resolvedAsset` really is new.
  */
 export function AddPositionModal() {
   const isOpen = usePortfolioStore((state) => state.isModalOpen);
-  const editingSymbol = usePortfolioStore((state) => state.editingSymbol);
   const presetSymbol = usePortfolioStore((state) => state.presetSymbol);
-  const holdings = usePortfolioStore((state) => state.holdings);
   const activePortfolioId = usePortfolioStore((state) => state.activePortfolioId);
   const closeModal = usePortfolioStore((state) => state.closeModal);
   const saveHolding = usePortfolioStore((state) => state.saveHolding);
-
-  const editingHolding = editingSymbol
-    ? (holdings.find((holding) => holding.symbol === editingSymbol) ?? null)
-    : null;
-  const isEditMode = editingHolding !== null;
+  const setCashBalance = usePortfolioStore((state) => state.setCashBalance);
 
   const [symbol, setSymbol] = useState("");
   const [resolvedAsset, setResolvedAsset] = useState<ResolvedAsset | null>(null);
-  const [shares, setShares] = useState("");
-  const [buyPrice, setBuyPrice] = useState("");
-  const [costBasisUnknown, setCostBasisUnknown] = useState(false);
+  const [sizeMode, setSizeMode] = useState<"quantity" | "amount">("quantity");
+  const [sizeValue, setSizeValue] = useState("");
+  const [executionPrice, setExecutionPrice] = useState("");
   const [date, setDate] = useState(today());
   const [isFetchingPrice, setIsFetchingPrice] = useState(false);
   const [livePrice, setLivePrice] = useState<number | null>(null);
 
-  // Resets/pre-fills the form whenever the dialog opens — intentionally
-  // only depends on `isOpen`, not `editingHolding`/`presetSymbol`, so it
-  // doesn't refill mid-edit while the user is typing.
+  // Resets/pre-fills the form whenever the dialog opens.
   useEffect(() => {
     if (!isOpen) return;
-    if (editingHolding) {
-      setSymbol(editingHolding.symbol);
-      setResolvedAsset({
-        name: editingHolding.name,
-        currency: editingHolding.currency,
-        assetType: editingHolding.assetType,
-      });
-      setShares(String(editingHolding.shares));
-      setBuyPrice(String(editingHolding.avgPrice));
-    } else if (presetSymbol) {
+    if (presetSymbol) {
       const asset = mockAssets.find((item) => item.symbol === presetSymbol);
       setSymbol(presetSymbol);
       setResolvedAsset(
@@ -115,15 +99,14 @@ export function AddPositionModal() {
             }
           : null,
       );
-      setShares("");
-      setBuyPrice(asset ? String(asset.price) : "");
+      setExecutionPrice(asset ? String(asset.price) : "");
     } else {
       setSymbol("");
       setResolvedAsset(null);
-      setShares("");
-      setBuyPrice("");
+      setExecutionPrice("");
     }
-    setCostBasisUnknown(false);
+    setSizeMode("quantity");
+    setSizeValue("");
     setLivePrice(null);
     setDate(today());
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -135,24 +118,25 @@ export function AddPositionModal() {
       currency: asset.currency,
       assetType: CATEGORY_TO_ASSET_TYPE[asset.category],
     });
-    setBuyPrice("");
+    setExecutionPrice("");
     setLivePrice(null);
     setIsFetchingPrice(true);
     fetchLivePrice(asset.symbol).then((price) => {
       setIsFetchingPrice(false);
       if (price !== null) {
         setLivePrice(price);
-        setBuyPrice(String(price));
+        setExecutionPrice(String(price));
       }
     });
   }
 
-  const sharesValue = Number(shares);
-  // "I don't know my average cost" (Personal Investment Profile V2 Phase
-  // 16): reuse the live quote this modal already fetches on asset select as
-  // a neutral cost-basis placeholder — never a second market-data call.
-  const buyPriceValue = costBasisUnknown ? (livePrice ?? 0) : Number(buyPrice);
-  const isValid = Boolean(resolvedAsset) && sharesValue > 0 && buyPriceValue > 0;
+  const sizeValueNumber = Number(sizeValue);
+  const executionPriceNumber = Number(executionPrice);
+  const previewQuantity =
+    sizeValueNumber > 0 && executionPriceNumber > 0
+      ? normalizeOpenOrAddQuantity(sizeMode, sizeValueNumber, executionPriceNumber)
+      : 0;
+  const isValid = Boolean(resolvedAsset) && sizeValueNumber > 0 && executionPriceNumber > 0;
   const [isPending, startTransition] = useTransition();
 
   function handleSubmit(event: FormEvent) {
@@ -163,20 +147,17 @@ export function AddPositionModal() {
       return;
     }
 
-    const currentPrice = editingHolding?.currentPrice ?? buyPriceValue;
-
     startTransition(async () => {
-      const result = await savePosition({
+      const result = await openPosition({
         portfolioId: activePortfolioId,
         symbol,
         name: resolvedAsset.name,
         assetType: resolvedAsset.assetType,
-        quantity: sharesValue,
-        purchasePrice: buyPriceValue,
-        currentPrice,
         currency: resolvedAsset.currency,
-        mode: isEditMode ? "edit" : "buy",
-        costBasisEstimated: costBasisUnknown,
+        sizeMode,
+        sizeValue: sizeValueNumber,
+        executionPrice: executionPriceNumber,
+        openedAt: date,
       });
 
       if ("error" in result) {
@@ -184,26 +165,21 @@ export function AddPositionModal() {
         return;
       }
 
-      // `quantity`/`purchasePrice` reflect what the server actually stored
-      // — for a "buy" of a symbol already held, that's the merged
-      // weighted-average, not just what was typed into this form.
       const holding = buildHolding({
         symbol,
         name: resolvedAsset.name,
         shares: result.quantity,
         avgPrice: result.purchasePrice,
-        currentPrice,
+        currentPrice: livePrice ?? executionPriceNumber,
         currency: resolvedAsset.currency,
         assetType: resolvedAsset.assetType,
       });
 
       saveHolding(holding);
-      toast.success(
-        isEditMode ? `${holding.symbol} position updated` : `${holding.symbol} position added`,
-        {
-          description: `${holding.shares} shares @ ${formatCurrency(holding.avgPrice, { currency: holding.currency })}`,
-        },
-      );
+      setCashBalance(result.cashBalance);
+      toast.success(`${holding.symbol} position opened`, {
+        description: `${holding.shares} shares @ ${formatCurrency(holding.avgPrice, { currency: holding.currency })}`,
+      });
       closeModal();
     });
   }
@@ -213,12 +189,8 @@ export function AddPositionModal() {
       <DialogContent>
         <form onSubmit={handleSubmit} className="flex flex-col gap-4">
           <DialogHeader>
-            <DialogTitle>{isEditMode ? "Edit position" : "Add position"}</DialogTitle>
-            <DialogDescription>
-              {isEditMode
-                ? "Update this holding's shares and average buy price."
-                : "Add a new holding to your portfolio."}
-            </DialogDescription>
+            <DialogTitle>Open position</DialogTitle>
+            <DialogDescription>Add a new holding to your portfolio.</DialogDescription>
           </DialogHeader>
 
           <div className="flex flex-col gap-1.5">
@@ -229,27 +201,53 @@ export function AddPositionModal() {
               onChange={setSymbol}
               onAssetResolved={handleAssetResolved}
               selectedLabel={resolvedAsset?.name}
-              disabled={isEditMode}
             />
+          </div>
+
+          <div className="flex items-center gap-1 text-xs">
+            <button
+              type="button"
+              onClick={() => setSizeMode("quantity")}
+              className={
+                sizeMode === "quantity"
+                  ? "bg-gold/10 text-gold rounded-md px-2 py-1 font-semibold"
+                  : "text-muted-foreground hover:text-foreground rounded-md px-2 py-1"
+              }
+            >
+              Quantity
+            </button>
+            <button
+              type="button"
+              onClick={() => setSizeMode("amount")}
+              className={
+                sizeMode === "amount"
+                  ? "bg-gold/10 text-gold rounded-md px-2 py-1 font-semibold"
+                  : "text-muted-foreground hover:text-foreground rounded-md px-2 py-1"
+              }
+            >
+              Dollar amount
+            </button>
           </div>
 
           <div className="grid grid-cols-2 gap-4">
             <div className="flex flex-col gap-1.5">
-              <Label htmlFor="add-position-shares">Shares / quantity</Label>
+              <Label htmlFor="add-position-size">
+                {sizeMode === "quantity" ? "Shares / quantity" : "Amount"}
+              </Label>
               <Input
-                id="add-position-shares"
+                id="add-position-size"
                 type="number"
                 inputMode="decimal"
                 step="any"
                 min="0"
-                value={shares}
-                onChange={(event) => setShares(event.target.value)}
+                value={sizeValue}
+                onChange={(event) => setSizeValue(event.target.value)}
                 placeholder="0.00"
               />
             </div>
             <div className="flex flex-col gap-1.5">
               <Label htmlFor="add-position-price">
-                Buy price{resolvedAsset ? ` (${resolvedAsset.currency})` : ""}
+                Execution price{resolvedAsset ? ` (${resolvedAsset.currency})` : ""}
               </Label>
               <Input
                 id="add-position-price"
@@ -257,33 +255,21 @@ export function AddPositionModal() {
                 inputMode="decimal"
                 step="any"
                 min="0"
-                value={costBasisUnknown ? (livePrice ?? "") : buyPrice}
-                onChange={(event) => setBuyPrice(event.target.value)}
-                disabled={costBasisUnknown}
+                value={executionPrice}
+                onChange={(event) => setExecutionPrice(event.target.value)}
                 placeholder={isFetchingPrice ? "Loading live price..." : "0.00"}
               />
             </div>
           </div>
 
-          {!isEditMode && (
-            <label className="flex cursor-pointer items-start gap-2 text-sm">
-              <input
-                type="checkbox"
-                checked={costBasisUnknown}
-                onChange={(event) => setCostBasisUnknown(event.target.checked)}
-                className="mt-0.5"
-              />
-              <span>
-                <span className="font-medium">I don&apos;t know my average cost</span>
-                <span className="text-muted-foreground block text-xs">
-                  We&apos;ll use the current price as a placeholder — you can correct it anytime.
-                </span>
-              </span>
-            </label>
+          {sizeMode === "amount" && previewQuantity > 0 && (
+            <p className="text-muted-foreground -mt-2 text-xs">
+              ≈ {previewQuantity.toFixed(4)} shares at this price
+            </p>
           )}
 
           <div className="flex flex-col gap-1.5">
-            <Label htmlFor="add-position-date">Transaction date</Label>
+            <Label htmlFor="add-position-date">Position opened date</Label>
             <Input
               id="add-position-date"
               type="date"
@@ -298,7 +284,7 @@ export function AddPositionModal() {
               Cancel
             </Button>
             <Button type="submit" disabled={!isValid || isPending}>
-              {isPending ? "Saving..." : isEditMode ? "Save changes" : "Save position"}
+              {isPending ? "Saving..." : "Open position"}
             </Button>
           </DialogFooter>
         </form>

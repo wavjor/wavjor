@@ -2,12 +2,21 @@ import "server-only";
 import type { createClient } from "@/lib/supabase/server";
 import type {
   CorrectResult,
-  ExecutionRelation,
   OpenOrAddResult,
   PortfolioCashContext,
   PositionOperationErrorCode,
   ReduceOrCloseResult,
 } from "@/features/portfolio/position-types";
+import { computeDeployableCash } from "@/features/portfolio/position-math";
+
+export {
+  classifyExecutionRelation,
+  computeDeployableCash,
+  computeRealizedPnl,
+  computeWeightedAverageCost,
+  normalizeOpenOrAddQuantity,
+  normalizeReduceQuantity,
+} from "@/features/portfolio/position-math";
 
 type SupabaseServerClient = Awaited<ReturnType<typeof createClient>>;
 
@@ -24,87 +33,6 @@ type SupabaseServerClient = Awaited<ReturnType<typeof createClient>>;
  * the caller-side pre-validation + amount/quantity normalization Phase 2's
  * UI needs for previews.
  */
-
-// ---------------------------------------------------------------------------
-// Pure math — no I/O, fully unit-testable.
-// ---------------------------------------------------------------------------
-
-/** BUY/ADD "amount vs quantity" input normalization. `sizeValue` is either a share/unit quantity or a dollar amount, converted to a quantity using `executionPrice`. */
-export function normalizeOpenOrAddQuantity(
-  sizeMode: "quantity" | "amount",
-  sizeValue: number,
-  executionPrice: number,
-): number {
-  if (sizeMode === "quantity") return sizeValue;
-  return executionPrice > 0 ? sizeValue / executionPrice : 0;
-}
-
-/**
- * REDUCE's three input modes (quantity/dollar amount/percentage), normalized
- * to a sold quantity and clamped to what's actually held — "normalize sold
- * quantity" per this phase's spec. The clamp is what makes overselling
- * structurally impossible from a correctly-wired caller; the DB function
- * re-checks it independently as a defense-in-depth backstop, not as the only
- * check.
- */
-export function normalizeReduceQuantity(
-  sizeMode: "quantity" | "amount" | "percentage",
-  sizeValue: number,
-  heldQuantity: number,
-  executionPrice: number,
-): number {
-  let quantity: number;
-  if (sizeMode === "quantity") {
-    quantity = sizeValue;
-  } else if (sizeMode === "amount") {
-    quantity = executionPrice > 0 ? sizeValue / executionPrice : 0;
-  } else {
-    quantity = heldQuantity * (sizeValue / 100);
-  }
-  return Math.min(Math.max(quantity, 0), heldQuantity);
-}
-
-/** deployable_cash = max(cash_balance - reserved_cash, 0). `reservedCash: null` (nothing reserved) is treated as 0, never as "unknown" — see the migration's column comment. */
-export function computeDeployableCash(cashBalance: number, reservedCash: number | null): number {
-  return Math.max(cashBalance - (reservedCash ?? 0), 0);
-}
-
-/** Average-cost model (no FIFO/LIFO/tax lots): weighted average of the existing position and the newly added quantity/price. */
-export function computeWeightedAverageCost(
-  existingQuantity: number,
-  existingAvgCost: number,
-  addedQuantity: number,
-  addedPrice: number,
-): number {
-  const newQuantity = existingQuantity + addedQuantity;
-  if (newQuantity <= 0) return addedPrice;
-  return (existingQuantity * existingAvgCost + addedQuantity * addedPrice) / newQuantity;
-}
-
-/** realized_pnl = (execution_price - average_cost) * sold_quantity. */
-export function computeRealizedPnl(
-  executionPrice: number,
-  avgCost: number,
-  soldQuantity: number,
-): number {
-  return (executionPrice - avgCost) * soldQuantity;
-}
-
-/**
- * Recommendation -> execution linkage classification. Only meaningful when
- * the caller already has an explicit `recommendedAmount` in hand (never
- * inferred here or anywhere else in this phase) — "never auto-link when
- * unsure" is satisfied by construction: this function is never called
- * without an already-confirmed link, so there is no confidence threshold to
- * get wrong.
- */
-export function classifyExecutionRelation(
-  recommendedAmount: number | null,
-  executedGrossAmount: number,
-): ExecutionRelation {
-  if (recommendedAmount == null) return "UNRELATED";
-  return executedGrossAmount >= recommendedAmount ? "FULL" : "PARTIAL";
-}
 
 // ---------------------------------------------------------------------------
 // Read helpers
@@ -139,6 +67,52 @@ export async function getPortfolioCashContext(
     cashBalance,
     reservedCash: reservedCash ?? 0,
     deployableCash: computeDeployableCash(cashBalance, reservedCash),
+  };
+}
+
+/**
+ * Portfolio Redesign V1 (Phase 2) — Money Settings' direct edit of
+ * `portfolios.cash_balance` / `user_settings.portfolio_reserved_cash`. NOT
+ * an atomic RPC like the five position operations: this is an explicit
+ * user-entered "here is my real cash/reserve" correction (analogous in
+ * spirit to `correct_position` for holdings), not a trade — there is no
+ * "cash must only move via a transaction" invariant at stake between these
+ * two plain column writes, so a real Postgres function isn't warranted. A
+ * partial failure (e.g. the second write fails) is safely re-submittable by
+ * the user, unlike a half-applied trade. Two plain updates, RLS-scoped to
+ * the caller exactly like every other direct `portfolios`/`user_settings`
+ * write in this codebase (see `features/portfolio/actions.ts`'s
+ * `setupPortfolio`). Returns null if the portfolio isn't found/owned.
+ */
+export async function applyMoneySettingsUpdate(
+  supabase: SupabaseServerClient,
+  userId: string,
+  input: { portfolioId: string; cashBalance: number; reservedCash: number },
+): Promise<PortfolioCashContext | null> {
+  const { data: portfolio, error: portfolioError } = await supabase
+    .from("portfolios")
+    .update({ cash_balance: input.cashBalance })
+    .eq("id", input.portfolioId)
+    .eq("user_id", userId)
+    .select("cash_balance")
+    .maybeSingle();
+
+  if (portfolioError || !portfolio) return null;
+
+  const { error: settingsError } = await supabase
+    .from("user_settings")
+    .upsert(
+      { user_id: userId, portfolio_reserved_cash: input.reservedCash },
+      { onConflict: "user_id" },
+    );
+
+  if (settingsError) return null;
+
+  const cashBalance = Number(portfolio.cash_balance);
+  return {
+    cashBalance,
+    reservedCash: input.reservedCash,
+    deployableCash: computeDeployableCash(cashBalance, input.reservedCash),
   };
 }
 

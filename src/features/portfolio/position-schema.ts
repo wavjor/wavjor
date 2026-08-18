@@ -63,3 +63,11 @@ export const correctPositionSchema = z.object({
   openedAt: dateOnly.optional(),
 });
 export type CorrectPositionInput = z.infer<typeof correctPositionSchema>;
+
+/** Portfolio Redesign V1 — the shared "Money Settings" form (Portfolio page now, Settings later reuses the same schema/action). */
+export const updateMoneySettingsSchema = z.object({
+  portfolioId: z.string().uuid(),
+  cashBalance: z.coerce.number().nonnegative(),
+  reservedCash: z.coerce.number().nonnegative(),
+});
+export type UpdateMoneySettingsInput = z.infer<typeof updateMoneySettingsSchema>;

@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { ArrowRight, Coins, Layers, Pencil, Trash2 } from "lucide-react";
+import { ArrowRight, CircleMinus, Layers, PlusCircle, SquarePen, XCircle } from "lucide-react";
 import { buttonVariants } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { EmptyState } from "@/components/ui/empty-state";
@@ -17,6 +17,7 @@ import {
 import { cn, formatCurrency, formatPercent } from "@/lib/utils";
 import { usePortfolioStore } from "@/stores/portfolio-store";
 import { useLivePortfolio } from "@/hooks/use-live-portfolio";
+import { AddPositionButton } from "@/components/portfolio/add-position-button";
 import { HUMAN_ACTION_LABEL } from "@/features/human-action-engine/types";
 import { TONE_BY_ACTION } from "@/features/human-action-engine/presentation";
 import { HUMAN_ACTION_TONE_TEXT_CLASS } from "@/components/dashboard/human-action-tone";
@@ -54,31 +55,41 @@ function formatShares(shares: number) {
  * Row click and the "Details" quick action both lead to `/assets/[symbol]`
  * — every holding symbol also exists in mock-assets-data.ts, so the link is
  * never a dead end. Rows show live-priced holdings (`useLivePortfolio`) so
- * this table's numbers always match Portfolio Overview's; edit/remove still
- * target the underlying store entry via its `symbol`, not the live copy.
+ * this table's numbers always match Portfolio Summary's.
+ *
+ * Portfolio Redesign V1 (Phase 2) — quick actions are the 5 real ledger
+ * operations (Add to position / Reduce / Close / Correct / Detail),
+ * replacing the old Edit/Sell/Remove trio. "Remove" (hard delete, no
+ * ledger effect) still exists (`removePosition`/`RemovePositionDialog`)
+ * but is no longer in this primary row — it was a data-entry-mistake
+ * utility, not one of this phase's five spec'd actions.
  */
 export function HoldingsTable({ snapshots }: { snapshots: DecisionSnapshot[] }) {
   const router = useRouter();
   const { holdings, metrics, exchangeRates } = useLivePortfolio();
+  const openAddToPositionModal = usePortfolioStore((state) => state.openAddToPositionModal);
+  const openReduceModal = usePortfolioStore((state) => state.openReduceModal);
+  const openCloseModal = usePortfolioStore((state) => state.openCloseModal);
   const openEditModal = usePortfolioStore((state) => state.openEditModal);
-  const openSellModal = usePortfolioStore((state) => state.openSellModal);
-  const openRemoveConfirm = usePortfolioStore((state) => state.openRemoveConfirm);
 
   const rows = buildHoldingsRows({ holdings, metrics, exchangeRates, snapshots });
   const rowBySymbol = new Map(rows.map((row) => [row.symbol, row]));
 
   return (
     <Card className="bg-card/70 shadow-md backdrop-blur-xl transition-shadow duration-300 hover:shadow-lg">
-      <CardHeader>
-        <CardTitle>Holdings</CardTitle>
-        <CardDescription>Your tracked positions.</CardDescription>
+      <CardHeader className="flex flex-row items-start justify-between gap-3">
+        <div>
+          <CardTitle>Your positions</CardTitle>
+          <CardDescription>Your tracked positions.</CardDescription>
+        </div>
+        <AddPositionButton />
       </CardHeader>
       <CardContent className="px-0">
         {holdings.length === 0 ? (
           <EmptyState
             icon={Layers}
-            title="No positions yet"
-            description="Use “Add position” above to add your first holding."
+            title="You haven't added a position to your portfolio yet."
+            description="Use “+ Add position” above to add your first holding."
           />
         ) : (
           <Table>
@@ -137,7 +148,12 @@ export function HoldingsTable({ snapshots }: { snapshots: DecisionSnapshot[] }) 
                     </TableCell>
                     <TableCell>
                       {row?.action ? (
-                        <span className={cn("text-sm font-semibold", HUMAN_ACTION_TONE_TEXT_CLASS[TONE_BY_ACTION[row.action]])}>
+                        <span
+                          className={cn(
+                            "text-sm font-semibold",
+                            HUMAN_ACTION_TONE_TEXT_CLASS[TONE_BY_ACTION[row.action]],
+                          )}
+                        >
                           {HUMAN_ACTION_LABEL[row.action]}
                         </span>
                       ) : (
@@ -145,7 +161,12 @@ export function HoldingsTable({ snapshots }: { snapshots: DecisionSnapshot[] }) 
                       )}
                     </TableCell>
                     <TableCell>
-                      <span className={cn("text-xs", row ? HEALTH_TONE_CLASS[row.healthTone] : "text-muted-foreground")}>
+                      <span
+                        className={cn(
+                          "text-xs",
+                          row ? HEALTH_TONE_CLASS[row.healthTone] : "text-muted-foreground",
+                        )}
+                      >
                         {row?.healthLabel ?? "Not yet evaluated"}
                       </span>
                     </TableCell>
@@ -164,41 +185,57 @@ export function HoldingsTable({ snapshots }: { snapshots: DecisionSnapshot[] }) 
                           type="button"
                           onClick={(event) => {
                             event.stopPropagation();
-                            openEditModal(holding.symbol);
+                            openAddToPositionModal(holding.symbol);
                           }}
-                          aria-label={`Edit ${holding.symbol}`}
+                          aria-label={`Add to ${holding.symbol}`}
+                          title="Add to position"
                           className={buttonVariants({ variant: "ghost", size: "icon-sm" })}
                         >
-                          <Pencil className="size-3.5" aria-hidden="true" />
+                          <PlusCircle className="size-3.5" aria-hidden="true" />
                         </button>
                         <button
                           type="button"
                           onClick={(event) => {
                             event.stopPropagation();
-                            openSellModal(holding.symbol);
+                            openReduceModal(holding.symbol);
                           }}
-                          aria-label={`Sell ${holding.symbol}`}
+                          aria-label={`Reduce ${holding.symbol}`}
+                          title="Reduce position"
                           className={buttonVariants({ variant: "ghost", size: "icon-sm" })}
                         >
-                          <Coins className="size-3.5" aria-hidden="true" />
+                          <CircleMinus className="size-3.5" aria-hidden="true" />
                         </button>
                         <button
                           type="button"
                           onClick={(event) => {
                             event.stopPropagation();
-                            openRemoveConfirm(holding.symbol);
+                            openCloseModal(holding.symbol);
                           }}
-                          aria-label={`Remove ${holding.symbol}`}
+                          aria-label={`Close ${holding.symbol}`}
+                          title="Close position"
                           className={cn(
                             buttonVariants({ variant: "ghost", size: "icon-sm" }),
                             "hover:bg-loss/10 hover:text-loss",
                           )}
                         >
-                          <Trash2 className="size-3.5" aria-hidden="true" />
+                          <XCircle className="size-3.5" aria-hidden="true" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={(event) => {
+                            event.stopPropagation();
+                            openEditModal(holding.symbol);
+                          }}
+                          aria-label={`Correct ${holding.symbol}`}
+                          title="Correct position"
+                          className={buttonVariants({ variant: "ghost", size: "icon-sm" })}
+                        >
+                          <SquarePen className="size-3.5" aria-hidden="true" />
                         </button>
                         <Link
                           href={`/assets/${holding.symbol}`}
                           aria-label={`View ${holding.symbol} details`}
+                          title="Details"
                           onClick={(event) => event.stopPropagation()}
                           className={buttonVariants({ variant: "ghost", size: "icon-sm" })}
                         >

@@ -36,6 +36,7 @@ import {
   removePosition,
   savePosition,
   sellHolding,
+  updateMoneySettings,
 } from "@/features/portfolio/actions";
 
 const mockedResolveSession = vi.mocked(resolveSession);
@@ -508,6 +509,89 @@ describe("correctPosition", () => {
     expect(mockedTrigger).toHaveBeenCalledWith({
       userId: "user-1",
       reasonCode: "position-corrected",
+    });
+  });
+});
+
+describe("updateMoneySettings", () => {
+  function createMoneySettingsSupabaseMock(options: {
+    portfolioUpdate: { data: unknown; error: unknown };
+    settingsUpsert?: { error: unknown };
+  }) {
+    const from = vi.fn((table: string) => {
+      if (table === "portfolios") {
+        return {
+          update: () => ({
+            eq: () => ({
+              eq: () => ({
+                select: () => ({ maybeSingle: () => Promise.resolve(options.portfolioUpdate) }),
+              }),
+            }),
+          }),
+        };
+      }
+      return { upsert: () => Promise.resolve(options.settingsUpsert ?? { error: null }) };
+    });
+    return { from };
+  }
+
+  it("a successful update returns the derived deployable cash", async () => {
+    const supabase = createMoneySettingsSupabaseMock({
+      portfolioUpdate: { data: { cash_balance: 10_000 }, error: null },
+    });
+    mockedResolveSession.mockResolvedValue({
+      user: USER,
+      isPreview: false,
+      supabase: supabase as never,
+    });
+
+    const result = await updateMoneySettings({
+      portfolioId: "11111111-1111-4111-8111-111111111111",
+      cashBalance: 10_000,
+      reservedCash: 4_000,
+    });
+
+    expect(result).toEqual({
+      success: true,
+      cashBalance: 10_000,
+      reservedCash: 4_000,
+      deployableCash: 6_000,
+    });
+  });
+
+  it("returns a clean error when the portfolio isn't found/owned", async () => {
+    const supabase = createMoneySettingsSupabaseMock({
+      portfolioUpdate: { data: null, error: null },
+    });
+    mockedResolveSession.mockResolvedValue({
+      user: USER,
+      isPreview: false,
+      supabase: supabase as never,
+    });
+
+    const result = await updateMoneySettings({
+      portfolioId: "11111111-1111-4111-8111-111111111111",
+      cashBalance: 10_000,
+      reservedCash: 4_000,
+    });
+
+    expect(result).toEqual({ error: "Portfolio not found." });
+  });
+
+  it("preview mode returns a simulated result without touching the db", async () => {
+    mockedResolveSession.mockResolvedValue({ user: null, isPreview: true, supabase: {} as never });
+
+    const result = await updateMoneySettings({
+      portfolioId: "11111111-1111-4111-8111-111111111111",
+      cashBalance: 5_000,
+      reservedCash: 1_000,
+    });
+
+    expect(result).toEqual({
+      success: true,
+      cashBalance: 5_000,
+      reservedCash: 1_000,
+      deployableCash: 4_000,
     });
   });
 });

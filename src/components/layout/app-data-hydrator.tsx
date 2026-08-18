@@ -19,6 +19,7 @@ import type { AppNotification } from "@/lib/mock-notifications-data";
 export function AppDataHydrator({
   holdings,
   cashBalance,
+  reservedCash,
   portfolios,
   activePortfolioId,
   watchlistSymbols,
@@ -27,6 +28,8 @@ export function AppDataHydrator({
 }: {
   holdings: PortfolioHolding[];
   cashBalance: number;
+  /** Portfolio Redesign V1 — `user_settings.portfolio_reserved_cash`, hydrated alongside cashBalance so the store's ledger-derived deployable cash is correct from first render. */
+  reservedCash: number;
   portfolios: PortfolioSummary[];
   activePortfolioId: string | null;
   watchlistSymbols: string[];
@@ -35,6 +38,7 @@ export function AppDataHydrator({
 }) {
   const setHoldings = usePortfolioStore((state) => state.setHoldings);
   const setCashBalance = usePortfolioStore((state) => state.setCashBalance);
+  const setReservedCash = usePortfolioStore((state) => state.setReservedCash);
   const setPortfolios = usePortfolioStore((state) => state.setPortfolios);
   const setActivePortfolio = usePortfolioStore((state) => state.setActivePortfolio);
   const setSymbols = useWatchlistStore((state) => state.setSymbols);
@@ -47,6 +51,7 @@ export function AppDataHydrator({
     hydrated.current = true;
     setHoldings(holdings);
     setCashBalance(cashBalance);
+    setReservedCash(reservedCash);
     setPortfolios(portfolios);
     if (activePortfolioId) setActivePortfolio(activePortfolioId);
     setSymbols(watchlistSymbols);

@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import {
   addToPositionAtomic,
+  applyMoneySettingsUpdate,
   classifyExecutionRelation,
   closePositionAtomic,
   computeDeployableCash,
@@ -508,6 +509,76 @@ describe("getHoldingSnapshot", () => {
     const supabase = makeSupabaseWithFrom({ portfolio_holdings: { data: null } });
 
     const result = await getHoldingSnapshot(supabase, "p1", "AAPL");
+
+    expect(result).toBeNull();
+  });
+});
+
+describe("applyMoneySettingsUpdate", () => {
+  function makeSupabaseForMoneySettings(options: {
+    portfolioUpdate: { data: unknown; error: unknown };
+    settingsUpsert?: { error: unknown };
+  }) {
+    const from = vi.fn((table: string) => {
+      if (table === "portfolios") {
+        return {
+          update: () => ({
+            eq: () => ({
+              eq: () => ({
+                select: () => ({
+                  maybeSingle: () => Promise.resolve(options.portfolioUpdate),
+                }),
+              }),
+            }),
+          }),
+        };
+      }
+      return {
+        upsert: () => Promise.resolve(options.settingsUpsert ?? { error: null }),
+      };
+    });
+    return { from } as never;
+  }
+
+  it("updates cash_balance and upserts reserved cash, returning the derived context", async () => {
+    const supabase = makeSupabaseForMoneySettings({
+      portfolioUpdate: { data: { cash_balance: 10_000 }, error: null },
+    });
+
+    const result = await applyMoneySettingsUpdate(supabase, "user-1", {
+      portfolioId: "p1",
+      cashBalance: 10_000,
+      reservedCash: 4_000,
+    });
+
+    expect(result).toEqual({ cashBalance: 10_000, reservedCash: 4_000, deployableCash: 6_000 });
+  });
+
+  it("returns null when the portfolio isn't found/owned", async () => {
+    const supabase = makeSupabaseForMoneySettings({
+      portfolioUpdate: { data: null, error: null },
+    });
+
+    const result = await applyMoneySettingsUpdate(supabase, "user-1", {
+      portfolioId: "p1",
+      cashBalance: 10_000,
+      reservedCash: 4_000,
+    });
+
+    expect(result).toBeNull();
+  });
+
+  it("returns null when the reserved-cash upsert fails, without silently reporting success", async () => {
+    const supabase = makeSupabaseForMoneySettings({
+      portfolioUpdate: { data: { cash_balance: 10_000 }, error: null },
+      settingsUpsert: { error: { message: "db error" } },
+    });
+
+    const result = await applyMoneySettingsUpdate(supabase, "user-1", {
+      portfolioId: "p1",
+      cashBalance: 10_000,
+      reservedCash: 4_000,
+    });
 
     expect(result).toBeNull();
   });

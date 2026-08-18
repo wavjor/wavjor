@@ -17,9 +17,11 @@ import {
   correctPositionSchema,
   openPositionSchema,
   reducePositionSchema,
+  updateMoneySettingsSchema,
 } from "@/features/portfolio/position-schema";
 import {
   addToPositionAtomic,
+  applyMoneySettingsUpdate,
   closePositionAtomic,
   correctPositionAtomic,
   getHoldingSnapshot,
@@ -778,4 +780,40 @@ export async function correctPosition(
     purchasePrice: result.purchasePrice,
     correctionId: result.correctionId,
   };
+}
+
+/** Portfolio Redesign V1 — shared "Money Settings" (Cash / Reserved cash) edit, used by the Portfolio page now and Settings later (same action, same form). Deployable cash is always returned derived, never separately editable. */
+export async function updateMoneySettings(
+  input: unknown,
+): Promise<
+  | { error: string }
+  | { success: true; cashBalance: number; reservedCash: number; deployableCash: number }
+> {
+  const parsed = updateMoneySettingsSchema.safeParse(input);
+  if (!parsed.success) {
+    return { error: parsed.error.issues[0]?.message ?? "Invalid input." };
+  }
+
+  const { user, isPreview, supabase } = await resolveSession();
+  if (!user) {
+    if (isPreview) {
+      const deployableCash = Math.max(parsed.data.cashBalance - parsed.data.reservedCash, 0);
+      return {
+        success: true,
+        cashBalance: parsed.data.cashBalance,
+        reservedCash: parsed.data.reservedCash,
+        deployableCash,
+      };
+    }
+    return { error: "Not authenticated." };
+  }
+
+  const result = await applyMoneySettingsUpdate(supabase, user.id, parsed.data);
+  if (!result) {
+    return { error: "Portfolio not found." };
+  }
+
+  revalidatePath("/portfolio");
+  revalidatePath("/dashboard");
+  return { success: true, ...result };
 }

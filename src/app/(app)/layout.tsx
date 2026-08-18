@@ -5,7 +5,10 @@ import { AppSidebar } from "@/components/layout/app-sidebar";
 import { AppTopbar } from "@/components/layout/app-topbar";
 import { BottomNav } from "@/components/layout/bottom-nav";
 import { AddPositionModal } from "@/components/portfolio/add-position-modal";
-import { SellPositionModal } from "@/components/portfolio/sell-position-modal";
+import { AddToPositionModal } from "@/components/portfolio/add-to-position-modal";
+import { ReducePositionModal } from "@/components/portfolio/reduce-position-modal";
+import { ClosePositionModal } from "@/components/portfolio/close-position-modal";
+import { CorrectPositionModal } from "@/components/portfolio/correct-position-modal";
 import { RemovePositionDialog } from "@/components/portfolio/remove-position-dialog";
 import { AppDataHydrator } from "@/components/layout/app-data-hydrator";
 import { buildHolding, mockHoldings, type PortfolioHolding } from "@/lib/mock-portfolio-data";
@@ -22,6 +25,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
     avatarUrl,
     holdings,
     cashBalance,
+    reservedCash,
     portfolios,
     activePortfolioId,
     watchlistSymbols,
@@ -46,6 +50,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
       <AppDataHydrator
         holdings={holdings}
         cashBalance={cashBalance}
+        reservedCash={reservedCash}
         portfolios={portfolios}
         activePortfolioId={activePortfolioId}
         watchlistSymbols={watchlistSymbols}
@@ -55,16 +60,16 @@ export default async function AppLayout({ children }: { children: React.ReactNod
       <AppSidebar isAdmin={isAdmin} />
       <div className="flex min-w-0 flex-1 flex-col">
         <AppTopbar email={email} avatarUrl={avatarUrl} isPreview={isPreview} isAdmin={isAdmin} />
-        <main
-          id="main-content"
-          className="flex-1 overflow-y-auto p-4 pb-20 md:p-6 md:pb-6"
-        >
+        <main id="main-content" className="flex-1 overflow-y-auto p-4 pb-20 md:p-6 md:pb-6">
           <div className="mx-auto w-full max-w-6xl">{children}</div>
         </main>
       </div>
       <BottomNav />
       <AddPositionModal />
-      <SellPositionModal />
+      <AddToPositionModal />
+      <ReducePositionModal />
+      <ClosePositionModal />
+      <CorrectPositionModal />
       <RemovePositionDialog />
     </div>
   );
@@ -83,6 +88,7 @@ async function loadShellData(): Promise<{
   avatarUrl: string | null;
   holdings: PortfolioHolding[];
   cashBalance: number;
+  reservedCash: number;
   portfolios: PortfolioSummary[];
   activePortfolioId: string | null;
   watchlistSymbols: string[];
@@ -99,6 +105,7 @@ async function loadShellData(): Promise<{
       avatarUrl: null,
       holdings: mockHoldings,
       cashBalance: 6242.5,
+      reservedCash: 0,
       portfolios: [
         { id: "preview", name: "Main Portfolio", description: null, cashBalance: 6242.5 },
       ],
@@ -124,6 +131,7 @@ async function loadShellData(): Promise<{
     { data: alertRows },
     { data: notificationRows },
     { data: profile },
+    { data: settingsRow },
   ] = await Promise.all([
     supabase
       .from("portfolios")
@@ -153,8 +161,19 @@ async function loadShellData(): Promise<{
       .select("admin_role, onboarding_complete, avatar_url")
       .eq("id", user.id)
       .maybeSingle(),
+    // Portfolio Redesign V1 — the new ledger's reserve preference, hydrated
+    // alongside cash_balance so deployable cash is correct on first paint.
+    // Distinct from deployable_capital_reserved_cash (Cash / Deployable
+    // Capital V1) — that one is read separately by
+    // features/investment-profile/service.ts, never here.
+    supabase
+      .from("user_settings")
+      .select("portfolio_reserved_cash")
+      .eq("user_id", user.id)
+      .maybeSingle(),
   ]);
   const isAdmin = profile?.admin_role === "admin" || profile?.admin_role === "super_admin";
+  const reservedCash = Number(settingsRow?.portfolio_reserved_cash ?? 0);
 
   // Belt and suspenders, same as the !user check above: middleware already
   // bounces an incomplete-onboarding user to /onboarding, but this shell
@@ -236,6 +255,7 @@ async function loadShellData(): Promise<{
     avatarUrl: profile?.avatar_url ?? null,
     holdings,
     cashBalance,
+    reservedCash,
     portfolios,
     activePortfolioId: activePortfolio?.id ?? null,
     watchlistSymbols,
