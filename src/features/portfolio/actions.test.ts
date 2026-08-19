@@ -132,6 +132,119 @@ describe("savePosition", () => {
     expect(result).toMatchObject({ success: true });
     expect(mockedTrigger).toHaveBeenCalledWith({ userId: "user-1", reasonCode: "holding-saved" });
   });
+
+  /**
+   * Onboarding Finalization V1 — the exact bug the finalization audit was
+   * asked to check for: an onboarding "existing position" import must never
+   * behave like a real BUY happening today. `savePosition` is a plain
+   * `portfolio_holdings` upsert with no ledger/cash write path at all (unlike
+   * `openPosition`'s atomic RPC) — this proves that invariant directly by
+   * tracking every table `.from()` targets and asserting `portfolios` (cash)
+   * is only ever read for ownership, never written, and no `.rpc(...)`
+   * (the atomic ledger operations) is ever reached.
+   */
+  it("never touches the portfolios table or any RPC — proves onboarding position import cannot double-debit cash", async () => {
+    const fromCalls: string[] = [];
+    const upsertCalls: Record<string, unknown>[] = [];
+    const responses = [
+      { data: { id: "portfolio-1" }, error: null }, // ownership check (select)
+      { data: null, error: null }, // no existing holding (mode: buy)
+      { data: null, error: null }, // upsert succeeds
+    ];
+    let index = 0;
+    const supabase = {
+      from: vi.fn((table: string) => {
+        fromCalls.push(table);
+        const builder = {
+          select: () => builder,
+          eq: () => builder,
+          upsert: (payload: Record<string, unknown>) => {
+            upsertCalls.push(payload);
+            return builder;
+          },
+          maybeSingle: () => builder,
+          then: (resolve: (value: ChainResult) => unknown) => {
+            const result = responses[index] ?? { data: null, error: null };
+            index += 1;
+            return Promise.resolve(result).then(resolve);
+          },
+        };
+        return builder;
+      }),
+    };
+
+    mockedResolveSession.mockResolvedValue({ user: USER, isPreview: false, supabase: supabase as never });
+
+    const result = await savePosition({
+      portfolioId: "11111111-1111-4111-8111-111111111111",
+      symbol: "AAPL",
+      name: "Apple Inc.",
+      assetType: "equity",
+      quantity: 10,
+      purchasePrice: 150,
+      currentPrice: 150,
+      currency: "USD",
+      mode: "buy",
+      openedAt: "2024-01-15",
+    });
+
+    expect(result).toMatchObject({ success: true });
+    // Every table this call touched — "portfolios" appears only for the
+    // read-only ownership check, never for a cash_balance write; there is
+    // no "portfolio_transactions" row and no atomic RPC involved at all.
+    expect(fromCalls).toEqual(["portfolios", "portfolio_holdings", "portfolio_holdings"]);
+    expect(upsertCalls).toHaveLength(1);
+    expect(upsertCalls[0]).toMatchObject({ opened_at: "2024-01-15" });
+    expect(upsertCalls[0]).not.toHaveProperty("cash_balance");
+  });
+
+  it("omits opened_at from the upsert entirely when not provided — never nulls out an existing value", async () => {
+    const upsertCalls: Record<string, unknown>[] = [];
+    mockedResolveSession.mockResolvedValue({
+      user: USER,
+      isPreview: false,
+      supabase: {
+        from: vi.fn(() => {
+          const responses = [
+            { data: { id: "portfolio-1" }, error: null },
+            { data: null, error: null },
+            { data: null, error: null },
+          ];
+          let index = 0;
+          const builder = {
+            select: () => builder,
+            eq: () => builder,
+            upsert: (payload: Record<string, unknown>) => {
+              upsertCalls.push(payload);
+              return builder;
+            },
+            maybeSingle: () => builder,
+            then: (resolve: (value: ChainResult) => unknown) => {
+              const result = responses[index] ?? { data: null, error: null };
+              index += 1;
+              return Promise.resolve(result).then(resolve);
+            },
+          };
+          return builder;
+        }),
+      } as never,
+    });
+
+    await savePosition({
+      portfolioId: "11111111-1111-4111-8111-111111111111",
+      symbol: "AAPL",
+      name: "Apple Inc.",
+      assetType: "equity",
+      quantity: 10,
+      purchasePrice: 150,
+      currentPrice: 150,
+      currency: "USD",
+      mode: "buy",
+    });
+
+    expect(upsertCalls).toHaveLength(1);
+    expect(upsertCalls[0]).not.toHaveProperty("opened_at");
+  });
 });
 
 describe("createPortfolio", () => {

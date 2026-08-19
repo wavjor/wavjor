@@ -161,6 +161,11 @@ export async function savePosition(
       current_price: parsed.data.currentPrice,
       currency: parsed.data.currency,
       cost_basis_estimated: costBasisEstimated,
+      // Only ever included when the caller supplies it (the onboarding
+      // "existing position" import) — omitting the key entirely on every
+      // other caller means Postgres's upsert leaves an already-set
+      // `opened_at` untouched, never silently nulled out.
+      ...(parsed.data.openedAt ? { opened_at: parsed.data.openedAt } : {}),
     },
     { onConflict: "portfolio_id,symbol" },
   );

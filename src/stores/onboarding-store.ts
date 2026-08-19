@@ -1,13 +1,15 @@
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
 
-// Personal Investment Profile V2 — grew from 6 to 12 steps: Welcome,
-// Personal Preferences, Goal, Risk, Horizon & Activity, Capital, Loss &
-// Profit Protection, Markets, Holdings, Watchlist, Review, Finish (see
-// `onboarding-wizard.tsx` for the exact mapping). Each new screen asks 1-4
-// quick-tap questions — kept to fewer, well-grouped screens per Phase 19
-// rather than one screen per individual field.
-export const ONBOARDING_TOTAL_STEPS = 12;
+// Onboarding Finalization V1 — consolidated from 12 steps down to the
+// approved 5-step blueprint: Let's get to know you / Let's get to know your
+// money / Add your portfolio / What do you want to track / You're all set
+// (see `onboarding-wizard.tsx` for the exact mapping and
+// WAVJOR-FINALIZATION-REPORT.md for the full old-step -> new-step audit).
+// Every field the old 12 steps collected is still real and still editable
+// via Settings > Investment Preferences — this consolidation only shortens
+// the first-run funnel, it doesn't remove the underlying data model.
+export const ONBOARDING_TOTAL_STEPS = 5;
 
 /**
  * Persists only the wizard's current step (localStorage, same pattern as

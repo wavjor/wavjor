@@ -36,8 +36,8 @@ export function WatchlistStep({
 
   return (
     <OnboardingStepShell
-      title="Build your watchlist"
-      description="Search for assets to track — you can add or remove these anytime later."
+      title="What do you want to track?"
+      description="Choose the assets you want Radar to track closely and regularly for you."
       footer={
         <>
           <Button type="button" variant="ghost" onClick={onBack}>
@@ -46,7 +46,7 @@ export function WatchlistStep({
           <div className="ml-auto flex gap-2">
             {symbols.length === 0 && (
               <Button type="button" variant="outline" onClick={onContinue}>
-                Skip
+                Skip for now
               </Button>
             )}
             <Button type="button" onClick={onContinue}>

@@ -2,18 +2,11 @@ import { Progress } from "@/components/ui/progress";
 import { ONBOARDING_TOTAL_STEPS } from "@/stores/onboarding-store";
 
 const STEP_LABELS = [
-  "Welcome",
-  "Profile",
-  "Goal",
-  "Risk",
-  "Horizon & activity",
-  "Capital",
-  "Loss & profit protection",
-  "Interests",
-  "Portfolio",
-  "Watchlist",
-  "Review",
-  "Finish",
+  "About you",
+  "Your money",
+  "Your portfolio",
+  "What to track",
+  "All set",
 ];
 
 export function OnboardingProgress({ step }: { step: number }) {

@@ -13,6 +13,8 @@ export const savePositionSchema = z.object({
   mode: z.enum(["buy", "edit"]),
   /** Personal Investment Profile V2 Phase 16 — true when `purchasePrice` is a neutral (live-quote) placeholder because the user said they don't know their real average cost, never a real cost basis. */
   costBasisEstimated: z.boolean().optional().default(false),
+  /** Onboarding Finalization V1 — date only (no time), matching `portfolio_holdings.opened_at`. Optional: only the onboarding "existing position" import currently sets this; every other `savePosition` caller omits it and leaves the column untouched (never overwritten to null on an edit). */
+  openedAt: z.string().optional(),
 });
 export type SavePositionInput = z.infer<typeof savePositionSchema>;
 
