@@ -1,83 +1,46 @@
 import type { Metadata } from "next";
-import { LineChart, Receipt } from "lucide-react";
 import { PageHeader } from "@/components/ui/page-header";
 import { PortfolioSwitcher } from "@/components/portfolio/portfolio-switcher";
 import { PortfolioMoneySummary } from "@/components/portfolio/portfolio-money-summary";
-import { PortfolioOverview } from "@/components/portfolio/portfolio-overview";
-import { NeedsAttentionSection } from "@/components/portfolio/needs-attention-section";
 import { HoldingsTable } from "@/components/portfolio/holdings-table";
-import { PortfolioIntelligenceSection } from "@/components/portfolio/portfolio-intelligence-section";
-import { AllocationBar } from "@/components/portfolio/allocation-bar";
-import { PortfolioAssessment } from "@/components/portfolio/portfolio-assessment";
 import { getPortfolioPageData } from "@/features/portfolio-intelligence/service";
 
 export const metadata: Metadata = { title: "Portfolio Tracker" };
 
 /**
- * WAVJOR — Portfolio Page Redesign. `/portfolio`'s role per this task's own
- * framing: "WHAT DOES MY PORTFOLIO MEAN AND WHAT SHOULD I PAY ATTENTION TO?"
- * — the single detailed home for Portfolio Intelligence V2, now that the
- * Dashboard only keeps a concise summary + attention preview (Part 1:
- * "Dashboard Cleanup"). Order matches the redesign's IA exactly: Overview
- * (incl. Portfolio Health) -> What Needs Attention -> Holdings -> Portfolio
- * Intelligence (Working/Hurting, Structure, Watching) -> Performance/History.
+ * Blueprint Parity V1 (Finalization) — `/portfolio` is exactly 3 sections
+ * per the approved blueprint: Portfolio Summary, Money Settings, Positions.
+ * `PortfolioMoneySummary` already covers the first two together (its own
+ * header renders the "Portfolio Summary" stats AND the `MoneySettingsDialog`
+ * trigger). Deep Portfolio Intelligence V2 rendering (Health verdict, Needs
+ * Attention, Working/Hurting, Structure, Watching, the allocation
+ * distribution chart, and the AI Portfolio Assessment) — real, tested
+ * components from the earlier "Portfolio Page Redesign" pass — are
+ * deliberately no longer rendered here, per this blueprint's explicit "only
+ * these 3 sections" instruction. None of that code was deleted (same
+ * least-destructive convention as Phase 8's retired routes) — see
+ * WAVJOR-FINALIZATION-REPORT.md for exactly which components are now
+ * orphaned and what, if anything, should give them a new home later.
  *
- * One server fetch (`getPortfolioPageData()`) composes the canonical
- * `PortfolioIntelligenceV2` once via `composePortfolioIntelligenceV2()` —
- * the SAME composer the Dashboard used before this redesign, so there is
- * still only one version of this logic in the app, just relocated to where
- * it's actually shown.
+ * `getPortfolioPageData()` is still called as-is (not trimmed) — it has a
+ * real Memory Engine write side effect via `getWavjorIntelligenceAction()`
+ * this page must keep triggering on every visit, independent of how much of
+ * its return value is actually rendered.
  */
 export default async function PortfolioPage() {
   const data = await getPortfolioPageData();
-  const concentrationSummary =
-    data.portfolioIntelligenceV2.structure.find((s) => s.topic === "CONCENTRATION")?.description ??
-    null;
 
   return (
     <div className="flex flex-col gap-6">
       <PageHeader
         title="Portfolio Tracker"
-        description="Your holdings, allocation, and AI-scored portfolio health."
+        description="Your holdings, cash, and positions."
         action={<PortfolioSwitcher />}
       />
 
       <PortfolioMoneySummary />
 
-      <PortfolioOverview
-        health={data.portfolioIntelligenceV2.health}
-        deployableCapitalContext={data.deployableCapitalContext}
-      />
-
-      <NeedsAttentionSection items={data.portfolioIntelligenceV2.needsAttention} />
-
       <HoldingsTable snapshots={data.snapshots} />
-
-      <PortfolioIntelligenceSection intelligence={data.portfolioIntelligenceV2} />
-
-      <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
-        <AllocationBar concentrationSummary={concentrationSummary} />
-        <PortfolioAssessment />
-      </div>
-
-      {/* Part 7 — compact empty states, never a giant blank panel; these
-          sections may naturally expand once real history exists. */}
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-        <div className="border-border/40 bg-card/50 flex items-center gap-3 rounded-xl border p-4">
-          <LineChart className="text-muted-foreground size-4 shrink-0" aria-hidden="true" />
-          <div>
-            <p className="text-foreground text-sm font-semibold">Performance history</p>
-            <p className="text-muted-foreground text-xs">Not enough history yet.</p>
-          </div>
-        </div>
-        <div className="border-border/40 bg-card/50 flex items-center gap-3 rounded-xl border p-4">
-          <Receipt className="text-muted-foreground size-4 shrink-0" aria-hidden="true" />
-          <div>
-            <p className="text-foreground text-sm font-semibold">Transaction history</p>
-            <p className="text-muted-foreground text-xs">No tracked transactions yet.</p>
-          </div>
-        </div>
-      </div>
     </div>
   );
 }
