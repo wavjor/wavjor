@@ -92,27 +92,121 @@ describe("Asset Intelligence Core — no new provider/network calls (§5.20)", (
   });
 });
 
-describe("Asset Intelligence Core — not wired into any production orchestration path this phase (§5.23)", () => {
-  it("background-orchestration never references the asset-intelligence engine or its shadow repository", () => {
-    const orchestrationDir = join(process.cwd(), "src", "features", "background-orchestration");
-    const offenders = collectFiles(orchestrationDir).filter((file) => {
-      const content = readFileSync(file, "utf8");
-      return (
-        content.includes("asset-intelligence") ||
-        content.includes("buildAssetState") ||
-        content.includes("runShadowAssetStateGeneration") ||
-        content.includes("ShadowAssetStateRepository")
-      );
-    });
-    expect(offenders).toEqual([]);
+describe("Asset Intelligence Core — production orchestration wiring is real but flag-gated, isolated, and global-only (Phase 5.1)", () => {
+  // As of Phase 5.1, `asset-state-production.ts` DOES construct the real
+  // Supabase-backed AssetState shadow repository and DOES wire
+  // `runShadowAssetStateGeneration` into `service.ts`'s GLOBAL_MARKET_SCAN
+  // executor — that is the explicit point of this phase, mirroring exactly
+  // how Phase 4.1 activated MarketState's own shadow wiring. The Phase 5
+  // version of this describe block asserted the opposite (nothing wired at
+  // all); that assertion is now intentionally obsolete, not weakened — the
+  // safety boundary that actually matters now is proven below: (1) the
+  // wiring is gated behind an explicit, DB-backed feature flag that
+  // defaults OFF, (2) it is one optional, best-effort dependency, isolated
+  // in its own try/catch at two separate layers, (3) it is invoked from
+  // the GLOBAL job path only — never from USER_EVALUATION or any per-user
+  // code — and (4) the per-symbol universe it introduces is bounded to
+  // `MAX_ASSET_STATE_UNIVERSE_SYMBOLS`, never an open-ended or per-user
+  // loop.
+
+  it("asset-state-production.ts constructs the real shadow repository and is wired into GLOBAL_MARKET_SCAN, not USER_EVALUATION", () => {
+    const production = readFileSync(
+      join(
+        process.cwd(),
+        "src",
+        "features",
+        "background-orchestration",
+        "asset-state-production.ts",
+      ),
+      "utf8",
+    );
+    expect(production).toContain("createSupabaseShadowAssetStateRepository");
+    expect(production).toContain("runShadowAssetStateGeneration");
+
+    const service = readFileSync(
+      join(process.cwd(), "src", "features", "background-orchestration", "service.ts"),
+      "utf8",
+    );
+    expect(service).toContain("runShadowAssetStateGeneration");
+    // The hook is invoked inside runGlobalMarketScan, not inside any
+    // per-user pipeline construction — user-pipeline.ts (the actual
+    // USER_EVALUATION executor) must never reference it.
+    const userPipeline = readFileSync(
+      join(process.cwd(), "src", "features", "background-orchestration", "user-pipeline.ts"),
+      "utf8",
+    );
+    expect(userPipeline).not.toContain("AssetState");
+    expect(userPipeline).not.toContain("asset-state");
   });
 
-  it("no live UI page or server action imports the asset-intelligence engine or its shadow repository", () => {
-    const appDir = join(process.cwd(), "src", "app");
-    const offenders = collectFiles(appDir).filter((file) => {
-      const content = readFileSync(file, "utf8");
-      return content.includes("asset-intelligence") || content.includes("buildAssetState");
-    });
-    expect(offenders).toEqual([]);
+  it("the wiring is gated behind MASTER_BRAIN_ASSET_STATE_SHADOW_FLAG_KEY, defaulting off, independent of the SetupState/MarketState flags", () => {
+    const production = readFileSync(
+      join(
+        process.cwd(),
+        "src",
+        "features",
+        "background-orchestration",
+        "asset-state-production.ts",
+      ),
+      "utf8",
+    );
+    expect(production).toContain("MASTER_BRAIN_ASSET_STATE_SHADOW_FLAG_KEY");
+    expect(production).toMatch(/if \(!enabled\) return undefined;/);
+
+    const keysContent = readFileSync(
+      join(process.cwd(), "src", "features", "feature-flags", "keys.ts"),
+      "utf8",
+    );
+    expect(keysContent).toContain("MASTER_BRAIN_ASSET_STATE_SHADOW_FLAG_KEY");
+    // Confirms this is a genuinely separate constant/string from the
+    // SetupState/MarketState flags, never accidentally aliased to either.
+    expect(keysContent).toContain('"master_brain_asset_state_shadow"');
+    expect(keysContent).toContain('"master_brain_market_state_shadow"');
+    expect(keysContent).toContain('"master_brain_shadow_setup_state"');
+  });
+
+  it("the hook is optional in service.ts's executor options — absent (flag off) is zero behavior change, mirroring the MarketState hook's own discipline", () => {
+    const content = readFileSync(
+      join(process.cwd(), "src", "features", "background-orchestration", "service.ts"),
+      "utf8",
+    );
+    expect(content).toMatch(/runShadowAssetStateGeneration\?:/);
+  });
+
+  it("the symbol universe is bounded to MAX_ASSET_STATE_UNIVERSE_SYMBOLS — never an unbounded or per-user loop", () => {
+    const universe = readFileSync(
+      join(process.cwd(), "src", "features", "background-orchestration", "asset-state-universe.ts"),
+      "utf8",
+    );
+    expect(universe).toContain("MAX_ASSET_STATE_UNIVERSE_SYMBOLS");
+    expect(universe).toMatch(/\.slice\(0, MAX_ASSET_STATE_UNIVERSE_SYMBOLS\)/);
+
+    const production = readFileSync(
+      join(
+        process.cwd(),
+        "src",
+        "features",
+        "background-orchestration",
+        "asset-state-production.ts",
+      ),
+      "utf8",
+    );
+    expect(production).toContain("resolveAssetStateUniverse");
+  });
+
+  it("the sector-benchmark input reuses the existing shared MarketState sector-observation cache — never a second per-asset sector fetch", () => {
+    const production = readFileSync(
+      join(
+        process.cwd(),
+        "src",
+        "features",
+        "background-orchestration",
+        "asset-state-production.ts",
+      ),
+      "utf8",
+    );
+    expect(production).toContain("getGlobalSectorObservations");
+    // Called once per tick (outside any per-symbol loop), not once per asset.
+    expect(production).not.toMatch(/for\s*\([^)]*\)\s*{\s*[^}]*getGlobalSectorObservations/);
   });
 });

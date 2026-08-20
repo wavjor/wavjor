@@ -1,6 +1,7 @@
 import "server-only";
 import { getQuotes } from "@/lib/market-data";
 import type { MarketStateShadowGenerationResult } from "@/features/master-brain/shadow/market-state-shadow-service";
+import type { ShadowAssetStateGenerationResult } from "@/features/master-brain/shadow/asset-state-shadow-service";
 import {
   buildSharedChange,
   buildUserEvaluationJobs,
@@ -10,6 +11,7 @@ import {
 import type { AffinityProvider } from "@/features/background-orchestration/fanout";
 import {
   getAffinityProvider,
+  getAssetStateShadowHookForProduction,
   getBackgroundUserPipeline,
   getMarketStateShadowHookForProduction,
   getOrchestrationRepository,
@@ -557,10 +559,31 @@ export function createProductionExecutors(options: {
   runShadowMarketStateGeneration?: (params: {
     now: string;
   }) => Promise<MarketStateShadowGenerationResult>;
+  /**
+   * Master Brain Phase 5.1 — optional, best-effort AssetState shadow
+   * generation, resolved once per tick by `persistence.ts`
+   * (`resolveShadowAssetStateGenerationForProduction`, flag-gated). Absent
+   * (the default, and every existing test's behavior) → the
+   * GLOBAL_MARKET_SCAN executor below simply never calls it — zero
+   * behavior change, mirrors `runShadowMarketStateGeneration`'s own
+   * optional-dependency discipline exactly.
+   */
+  runShadowAssetStateGeneration?: (params: { now: string }) => Promise<
+    ShadowAssetStateGenerationResult & {
+      universeEligibleBeforeCap: number;
+      universeExcludedByCap: number;
+    }
+  >;
   now: string;
 }): OrchestrationStageExecutors {
-  const { repository, affinityProvider, userPipeline, now, runShadowMarketStateGeneration } =
-    options;
+  const {
+    repository,
+    affinityProvider,
+    userPipeline,
+    now,
+    runShadowMarketStateGeneration,
+    runShadowAssetStateGeneration,
+  } = options;
   const checkProtectionFreshness = options.checkProtectionFreshness;
   const checkNewsRelevance = options.checkNewsRelevance;
   const resolveOutcomeEvaluationSituations =
@@ -715,6 +738,36 @@ export function createProductionExecutors(options: {
           }
         }
 
+        // Master Brain Phase 5.1 — best-effort, isolated in its own
+        // try/catch (on top of the hook's own internal isolation in
+        // `asset-state-production.ts`): an AssetState shadow failure must
+        // never fail this job or affect `result`/`counts` above. Absent
+        // (flag off, the default) → this block never runs at all.
+        let assetStateShadowCounts: Record<string, number> = {};
+        if (runShadowAssetStateGeneration) {
+          try {
+            const shadowResult = await runShadowAssetStateGeneration({ now });
+            assetStateShadowCounts = {
+              assetStateShadowAttempted: shadowResult.attempted,
+              assetStateShadowProduced: shadowResult.produced,
+              assetStateShadowProcessed: shadowResult.processed,
+              assetStateShadowMaterialTransitions: shadowResult.materialTransitions,
+              assetStateShadowNonMaterialEvaluations: shadowResult.nonMaterialEvaluations,
+              assetStateShadowStaleWriteRejections: shadowResult.staleWriteRejections,
+              assetStateShadowEngineFailures: shadowResult.engineFailures,
+              assetStateShadowPersistenceFailures: shadowResult.persistenceFailures,
+              assetStateUniverseEligibleBeforeCap: shadowResult.universeEligibleBeforeCap,
+              assetStateUniverseExcludedByCap: shadowResult.universeExcludedByCap,
+            };
+          } catch (error) {
+            console.error(
+              "[background-orchestration/service] AssetState shadow generation failed — isolated, does not affect the global market scan result",
+              error,
+            );
+            assetStateShadowCounts = { assetStateShadowUncaughtFailure: 1 };
+          }
+        }
+
         return {
           ok: true,
           counts: {
@@ -728,6 +781,7 @@ export function createProductionExecutors(options: {
             cryptoTier2FinalFailure: cryptoMetrics.finalFailure,
             ...cryptoFailureCounts,
             ...marketStateShadowCounts,
+            ...assetStateShadowCounts,
           },
         };
       } catch (error) {
@@ -821,6 +875,7 @@ export async function runDueOrchestration(params: {
       const affinityProvider = await getAffinityProvider();
       const userPipeline = await getBackgroundUserPipeline(now);
       const runShadowMarketStateGeneration = await getMarketStateShadowHookForProduction();
+      const runShadowAssetStateGeneration = await getAssetStateShadowHookForProduction();
       executors = createProductionExecutors({
         repository,
         affinityProvider,
@@ -830,6 +885,7 @@ export async function runDueOrchestration(params: {
         checkNewsRelevance: ({ job, previousSnapshotCapturedAt }) =>
           checkNewsRelevanceForSymbols({ symbols: job.symbols, previousSnapshotCapturedAt }),
         runShadowMarketStateGeneration,
+        runShadowAssetStateGeneration,
       });
     } catch (error) {
       console.error("[background-orchestration/service] executor wiring failed", error);

@@ -44,6 +44,7 @@ import {
 import { createSupabaseShadowSetupStateRepository } from "@/features/master-brain/shadow/supabase-repository";
 import { runShadowSetupStateGeneration } from "@/features/master-brain/shadow/setup-state-shadow-service";
 import { resolveShadowMarketStateGenerationForProduction } from "@/features/background-orchestration/market-state-production";
+import { resolveShadowAssetStateGenerationForProduction } from "@/features/background-orchestration/asset-state-production";
 import { resolveOutcomeEvaluationInputsForProduction } from "@/features/background-orchestration/outcome-evaluation-source";
 import { createSupabaseOutcomeEvaluationRepository } from "@/features/outcome-evaluation/repository";
 import type { OutcomeEvaluationRepository } from "@/features/outcome-evaluation/in-memory-repository";
@@ -197,6 +198,19 @@ export async function getMarketStateShadowHookForProduction(): Promise<
 > {
   const adminClient = createAdminClient();
   return resolveShadowMarketStateGenerationForProduction(adminClient);
+}
+
+/**
+ * Master Brain Phase 5.1 — resolved ONCE per GLOBAL_MARKET_SCAN tick,
+ * mirroring `getMarketStateShadowHookForProduction()` exactly. The real
+ * gating happens inside `resolveShadowAssetStateGenerationForProduction`
+ * itself (`MASTER_BRAIN_ASSET_STATE_SHADOW_FLAG_KEY`, default OFF).
+ */
+export async function getAssetStateShadowHookForProduction(): Promise<
+  Awaited<ReturnType<typeof resolveShadowAssetStateGenerationForProduction>>
+> {
+  const adminClient = createAdminClient();
+  return resolveShadowAssetStateGenerationForProduction(adminClient);
 }
 
 export async function getBackgroundUserPipeline(

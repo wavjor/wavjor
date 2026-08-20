@@ -44,3 +44,20 @@ export const MASTER_BRAIN_SHADOW_SETUP_STATE_FLAG_KEY = "master_brain_shadow_set
  * zero effect on SetupState shadow generation, and vice versa.
  */
 export const MASTER_BRAIN_MARKET_STATE_SHADOW_FLAG_KEY = "master_brain_market_state_shadow";
+
+/**
+ * Master Brain Phase 5.1 — narrowly-scoped operational kill switch for
+ * shadow `AssetState` generation, mirroring
+ * `MASTER_BRAIN_MARKET_STATE_SHADOW_FLAG_KEY`'s exact discipline: evaluated
+ * with no `userId` (AssetState is global-per-symbol, never per-user), read
+ * ONCE per orchestration tick — inside the `GLOBAL_MARKET_SCAN` executor,
+ * alongside the MarketState shadow hook, never from `USER_EVALUATION`. OFF
+ * (the default) stops AssetState shadow writes AND the new bounded global
+ * per-symbol history/fundamentals fetch that feeds them (`background-
+ * orchestration/asset-state-production.ts`) — both are entirely absent
+ * when this flag is off, never a degraded-but-still-firing computation.
+ * Independent of, and never toggled together with,
+ * `MASTER_BRAIN_SHADOW_SETUP_STATE_FLAG_KEY` or
+ * `MASTER_BRAIN_MARKET_STATE_SHADOW_FLAG_KEY`.
+ */
+export const MASTER_BRAIN_ASSET_STATE_SHADOW_FLAG_KEY = "master_brain_asset_state_shadow";
