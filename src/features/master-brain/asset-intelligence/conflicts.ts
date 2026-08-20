@@ -64,15 +64,30 @@ function detectConflicts(input: {
     });
   }
 
-  if (
-    input.trendDNA.alignment === "FULL_AGREEMENT" &&
-    (input.momentumQuality.state === "DETERIORATING" || input.momentumQuality.state === "EXHAUSTED")
-  ) {
+  // §5.1 real-data review (RCON/META/YYAI) — STRUCTURAL BUG FIX: this used
+  // to fire on `alignment === FULL_AGREEMENT` regardless of the trend's own
+  // direction, which meant a confirmed DOWNTREND with DETERIORATING
+  // momentum (the momentum accelerating in the SAME bearish direction the
+  // trend already agrees on — reinforcing evidence for a real breakdown,
+  // not a disagreement) was wrongly flagged as a conflict. A genuine
+  // momentum/trend tension is direction-relative: DETERIORATING momentum
+  // only conflicts with an UP-aligned trend (weakening bullish momentum);
+  // IMPROVING momentum only conflicts with a DOWN-aligned trend (weakening
+  // bearish momentum, an early reversal signal). EXHAUSTED is a tension
+  // regardless of direction — exhaustion signals the current move may be
+  // ending no matter which way the confirmed trend points.
+  const momentumTensionWithTrend =
+    input.momentumQuality.state === "EXHAUSTED" ||
+    (input.momentumQuality.direction === "UP" && input.momentumQuality.state === "DETERIORATING") ||
+    (input.momentumQuality.direction === "DOWN" && input.momentumQuality.state === "IMPROVING");
+
+  if (input.trendDNA.alignment === "FULL_AGREEMENT" && momentumTensionWithTrend) {
     candidates.push({
       type: "MOMENTUM_VS_TREND",
       severity: input.momentumQuality.state === "EXHAUSTED" ? "HIGH" : "MODERATE",
       evidence: [
         `trend-alignment:${input.trendDNA.alignment.toLowerCase()}`,
+        `trend-direction:${input.momentumQuality.direction.toLowerCase()}`,
         `momentum-state:${input.momentumQuality.state.toLowerCase()}`,
       ],
     });
