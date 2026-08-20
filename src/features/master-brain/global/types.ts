@@ -1,4 +1,8 @@
-import type { CanonicalEvidence } from "@/features/master-brain/evidence/types";
+import type { SourceProvenanceStatus } from "@/features/research-engine/types";
+import type {
+  CanonicalEvidence,
+  EvidenceInformationFamily,
+} from "@/features/master-brain/evidence/types";
 import type { CanonicalFreshness } from "@/features/master-brain/freshness/types";
 import type { CanonicalReliability } from "@/features/master-brain/reliability/types";
 import type { PointInTime } from "@/features/master-brain/time/types";
@@ -51,9 +55,14 @@ export type AssetState = GlobalStateCommon & {
 /**
  * The one fully-implemented global state this phase ships — the
  * user-invariant subset of `WavjorSignal` (direction/strength/evidence/
- * freshness/provenance/timeHorizon/invalidationConditions/review), proven
- * by Phase 0's function-signature audit of `signal-engine/direction.ts`/
- * `strength.ts`/`assessment.ts` to never receive holdings/watchlist input.
+ * freshness/provenance/timeHorizon), proven by Phase 0's function-signature
+ * audit of `signal-engine/direction.ts`/`strength.ts`/`assessment.ts` to
+ * never receive holdings/watchlist input.
+ *
+ * Phase 2 addition: `provenance` (Phase 0–1 had proven it invariant but the
+ * type never actually carried it — closed here) and `stateHash` (§2.5 —
+ * see `global/setup-state-hash.ts`).
+ *
  * Deliberately excludes `lifecycle` (legacy `WavjorSignal.lifecycle`
  * partially depends on `actionDirection`, which IS personal — see
  * `adapters/signal-engine-adapter.ts`'s own doc comment) and excludes
@@ -70,6 +79,27 @@ export type SetupState = GlobalStateCommon & {
   timeHorizon: "VERY_SHORT" | "SHORT" | "MEDIUM" | "LONG" | "UNKNOWN";
   invalidationConditionTypes: string[];
   evidence: CanonicalEvidence[];
+  /** Verbatim from the legacy signal's own `provenance` — never re-derived, never upgraded. */
+  provenance: SourceProvenanceStatus;
+  /**
+   * The distinct `EvidenceInformationFamily` values represented in
+   * `evidence` (§1.7/§2.3's "evidence independence metadata where
+   * available") — a derived READ, not a new computation; see
+   * `evidence/information-family.ts`'s `distinctInformationFamilies()`.
+   * Sorted for deterministic hashing/comparison.
+   */
+  evidenceInformationFamilies: EvidenceInformationFamily[];
+  /**
+   * Deterministic semantic-identity hash (§2.5) — same semantic setup
+   * always produces the same hash; a materially different setup always
+   * produces a different one. Excludes volatile metadata (`evaluatedAt`,
+   * `point`, `version`, evidence ordering) — see `setup-state-hash.ts`.
+   * NOT the materiality policy itself (`setup-state-material-change.ts`
+   * decides materiality using explicit domain rules, not hash equality
+   * alone — hash equality is necessary-but-not-sufficient shorthand for
+   * "definitely no change", never the reverse).
+   */
+  stateHash: string;
 };
 
 export type GlobalOpportunityState = GlobalStateCommon & {

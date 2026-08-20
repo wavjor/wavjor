@@ -2,10 +2,12 @@ import { isEvidentiaryProvenance } from "@/features/research-engine/types";
 import type { SignalEvidenceRef, WavjorSignal } from "@/features/signal-engine/types";
 import type { SetupState } from "@/features/master-brain/global/types";
 import { assertNoPersonalFields } from "@/features/master-brain/global/global-guard";
+import { computeSetupStateHash } from "@/features/master-brain/global/setup-state-hash";
 import type {
   CanonicalEvidence,
   EvidenceRelationship,
 } from "@/features/master-brain/evidence/types";
+import { distinctInformationFamilies } from "@/features/master-brain/evidence/information-family";
 import { toProvenanceClass } from "@/features/master-brain/adapters/evidence-family-adapter";
 import { computeCanonicalFreshness } from "@/features/master-brain/freshness/freshness";
 import { deriveReliability } from "@/features/master-brain/reliability/reliability";
@@ -103,7 +105,9 @@ export function toSetupState(signal: WavjorSignal, evaluatedAt: string): SetupSt
           .at(-1)!
       : null;
 
-  const state: SetupState = {
+  const evidenceInformationFamilies = Array.from(distinctInformationFamilies(evidence)).sort();
+
+  const semanticFields = {
     setupId: signal.signalId,
     symbol: signal.symbol,
     direction: signal.direction,
@@ -113,6 +117,16 @@ export function toSetupState(signal: WavjorSignal, evaluatedAt: string): SetupSt
     timeHorizon: signal.timeHorizon,
     invalidationConditionTypes: signal.invalidationConditions.map((condition) => condition.type),
     evidence,
+    // Verbatim from the legacy signal — never re-derived, never upgraded
+    // (Phase 0 proved this field user-invariant; it was previously proven
+    // but not actually carried onto `SetupState` — closed in Phase 2).
+    provenance: signal.provenance,
+    evidenceInformationFamilies,
+  };
+
+  const state: SetupState = {
+    ...semanticFields,
+    stateHash: computeSetupStateHash(semanticFields),
     freshness: computeCanonicalFreshness({
       evaluatedAt,
       latestObservationAt,

@@ -33,6 +33,13 @@ function fileImports(filePath: string, needle: string): boolean {
 }
 
 describe("Shadow Isolation — live surfaces never import master-brain", () => {
+  // `background-orchestration` is deliberately NOT in this list as of
+  // Phase 2: `user-pipeline.ts` now carries an OPTIONAL, type-only
+  // `runShadowSetupStateGeneration` dependency (§2.14) so the pipeline CAN
+  // run a shadow step once a real implementation exists. That reference is
+  // inert on its own — the real safety boundary is the describe block
+  // below: the actual PRODUCTION dependency construction
+  // (`persistence.ts`) must never populate it.
   const LIVE_SURFACE_DIRS = [
     join(SRC_ROOT, "app", "(app)", "today"),
     join(SRC_ROOT, "app", "(app)", "radar"),
@@ -42,7 +49,6 @@ describe("Shadow Isolation — live surfaces never import master-brain", () => {
     join(SRC_ROOT, "components", "history"),
     join(SRC_ROOT, "features", "radar-tracking"),
     join(SRC_ROOT, "features", "decision-tracking"),
-    join(SRC_ROOT, "features", "background-orchestration"),
   ];
 
   it.each(LIVE_SURFACE_DIRS)("%s contains no import of @/features/master-brain", (dir) => {
@@ -54,6 +60,33 @@ describe("Shadow Isolation — live surfaces never import master-brain", () => {
     }
     const offenders = files.filter((file) => fileImports(file, "@/features/master-brain"));
     expect(offenders).toEqual([]);
+  });
+});
+
+describe("Shadow Isolation — the REAL production orchestration wiring never activates shadow generation (§2.14)", () => {
+  it("background-orchestration/persistence.ts (the actual dependency construction for every real orchestration tick) does not import master-brain or populate runShadowSetupStateGeneration", () => {
+    const content = readFileSync(
+      join(SRC_ROOT, "features", "background-orchestration", "persistence.ts"),
+      "utf8",
+    );
+    expect(content).not.toContain("@/features/master-brain");
+    expect(content).not.toContain("runShadowSetupStateGeneration");
+  });
+
+  it("background-orchestration/service.ts (the other real production wiring point) does not import master-brain either", () => {
+    const content = readFileSync(
+      join(SRC_ROOT, "features", "background-orchestration", "service.ts"),
+      "utf8",
+    );
+    expect(content).not.toContain("@/features/master-brain");
+  });
+
+  it("user-pipeline.ts's shadow hook is TYPE-only and OPTIONAL — omitting it is the real production behavior and is proven elsewhere (user-pipeline.test.ts) to change nothing", () => {
+    const content = readFileSync(
+      join(SRC_ROOT, "features", "background-orchestration", "user-pipeline.ts"),
+      "utf8",
+    );
+    expect(content).toContain("runShadowSetupStateGeneration?(");
   });
 });
 

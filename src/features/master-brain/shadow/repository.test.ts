@@ -13,6 +13,9 @@ function buildSetupState(symbol: string): SetupState {
     timeHorizon: "MEDIUM",
     invalidationConditionTypes: [],
     evidence: [],
+    provenance: "LIVE",
+    evidenceInformationFamilies: [],
+    stateHash: `hash-${symbol}`,
     freshness: {
       evaluatedAt: "x",
       latestObservationAt: null,
@@ -70,5 +73,79 @@ describe("createInMemoryShadowSetupStateRepository", () => {
 
     const record = await repo.getLatest("AAPL");
     expect(record?.state.direction).toBe("NEGATIVE");
+  });
+});
+
+describe("createInMemoryShadowSetupStateRepository — history (idempotency, §2.6/§2.7)", () => {
+  it("returns an empty history for a symbol with no material events", async () => {
+    const repo = createInMemoryShadowSetupStateRepository();
+    expect(await repo.listHistoryForSymbol("AAPL")).toEqual([]);
+  });
+
+  it("appends and reads back a history event, ordered by occurredAt", async () => {
+    const repo = createInMemoryShadowSetupStateRepository();
+    await repo.appendHistoryEvent({
+      eventId: "AAPL:h:2",
+      symbol: "AAPL",
+      mode: "SHADOW",
+      previousStateHash: "hash-1",
+      newStateHash: "hash-2",
+      reasonCodes: ["setup:direction-changed"],
+      occurredAt: "2026-08-19T12:00:00.000Z",
+    });
+    await repo.appendHistoryEvent({
+      eventId: "AAPL:h:1",
+      symbol: "AAPL",
+      mode: "SHADOW",
+      previousStateHash: null,
+      newStateHash: "hash-1",
+      reasonCodes: ["initial-state"],
+      occurredAt: "2026-08-10T12:00:00.000Z",
+    });
+
+    const events = await repo.listHistoryForSymbol("AAPL");
+    expect(events.map((e) => e.eventId)).toEqual(["AAPL:h:1", "AAPL:h:2"]);
+  });
+
+  it("is idempotent — appending the same eventId twice does not duplicate", async () => {
+    const repo = createInMemoryShadowSetupStateRepository();
+    const event = {
+      eventId: "AAPL:h:1",
+      symbol: "AAPL",
+      mode: "SHADOW" as const,
+      previousStateHash: null,
+      newStateHash: "hash-1",
+      reasonCodes: ["setup:direction-changed"],
+      occurredAt: "2026-08-19T12:00:00.000Z",
+    };
+    await repo.appendHistoryEvent(event);
+    await repo.appendHistoryEvent(event);
+
+    expect(await repo.listHistoryForSymbol("AAPL")).toHaveLength(1);
+  });
+
+  it("scopes history strictly per symbol", async () => {
+    const repo = createInMemoryShadowSetupStateRepository();
+    await repo.appendHistoryEvent({
+      eventId: "AAPL:h:1",
+      symbol: "AAPL",
+      mode: "SHADOW",
+      previousStateHash: null,
+      newStateHash: "hash-1",
+      reasonCodes: [],
+      occurredAt: "2026-08-19T12:00:00.000Z",
+    });
+    await repo.appendHistoryEvent({
+      eventId: "MSFT:h:1",
+      symbol: "MSFT",
+      mode: "SHADOW",
+      previousStateHash: null,
+      newStateHash: "hash-1",
+      reasonCodes: [],
+      occurredAt: "2026-08-19T12:00:00.000Z",
+    });
+
+    expect(await repo.listHistoryForSymbol("AAPL")).toHaveLength(1);
+    expect(await repo.listHistoryForSymbol("MSFT")).toHaveLength(1);
   });
 });

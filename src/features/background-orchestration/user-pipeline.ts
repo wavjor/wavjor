@@ -6,6 +6,7 @@ import type {
   RunSignalEngineParams,
   SignalEngineRunResult,
 } from "@/features/signal-engine/service";
+import type { WavjorSignal } from "@/features/signal-engine/types";
 import type { RunRadarEngineParams, RadarEngineRunResult } from "@/features/radar-engine/service";
 import type { HeavyStage, UserPipelineResult } from "@/features/background-orchestration/runner";
 import type { LoadBackgroundUserContextResult } from "@/features/background-orchestration/user-context";
@@ -24,6 +25,7 @@ import type { HumanActionWiringContext } from "@/features/human-action-engine/co
 import type { DecisionTrackingRunResult } from "@/features/decision-tracking/service";
 import type { DecisionSnapshot, DecisionTransition } from "@/features/decision-tracking/types";
 import type { RunSmartAlertsResult } from "@/features/smart-alerts/service";
+import type { ShadowSetupStateGenerationResult } from "@/features/master-brain/shadow/setup-state-shadow-service";
 
 /**
  * Background User Pipeline Wiring — the real `USER_EVALUATION` executor
@@ -136,6 +138,24 @@ export type UserPipelineDependencies = {
     previousSnapshotsBySymbol?: ReadonlyMap<string, DecisionSnapshot>;
     decisionReady: boolean;
   }): Promise<RunSmartAlertsResult>;
+  /**
+   * Master Brain Phase 2 §2.14 — SHADOW ONLY, optional, best-effort.
+   * Absent (the real production `persistence.ts` construction, and every
+   * pre-Phase-2 test/caller) skips shadow SetupState generation entirely —
+   * zero behavior change, exactly the same "absent = pre-existing
+   * behavior" discipline as `runDecisionTracking`/`runSmartAlerts` above.
+   * Deliberately NOT wired into `persistence.ts`'s real dependency
+   * construction this phase (see `WAVJOR-MASTER-BRAIN-PHASE-2-REPORT.md`
+   * §H for why) — this type exists so the pipeline CAN run the shadow
+   * step once a real repository implementation exists, without needing a
+   * second change to this file's own sequencing/failure-isolation logic
+   * later. Reuses THIS run's own `signalResult.signals` — no new provider
+   * call, no new I/O beyond whatever the injected function itself does.
+   */
+  runShadowSetupStateGeneration?(params: {
+    signals: WavjorSignal[];
+    evaluatedAt: string;
+  }): Promise<ShadowSetupStateGenerationResult>;
 };
 
 function fail(
@@ -268,6 +288,27 @@ export function createUserPipelineExecutor(deps: UserPipelineDependencies) {
       signalsEvaluated: signalResult.signals.length,
       signalHistoryEvents: signalResult.historyEvents.length,
     };
+
+    // Master Brain Phase 2 §2.14/§2.15 — SHADOW ONLY, best-effort, isolated.
+    // Reuses THIS run's own already-computed `signalResult.signals` (no new
+    // provider/LLM call). A failure here is logged and otherwise ignored —
+    // it must NEVER fail this stage, block Radar below, or affect anything
+    // this function returns. Absent (the real production wiring today)
+    // skips this entirely, byte-for-byte the same behavior as before this
+    // phase.
+    if (deps.runShadowSetupStateGeneration) {
+      try {
+        await deps.runShadowSetupStateGeneration({
+          signals: signalResult.signals,
+          evaluatedAt: deps.now,
+        });
+      } catch (error) {
+        console.error(
+          "[background-orchestration/user-pipeline] shadow SetupState generation failed — isolated, best-effort, never fails the pipeline run",
+          error,
+        );
+      }
+    }
 
     // This user's stated risk profile / investment horizon — an additive
     // personalization input, never allowed to fail the pipeline. Even

@@ -541,14 +541,20 @@ describe("user pipeline — real risk profile / investment horizon loading (Fina
       },
     };
     const harness = makeHarness({
-      loadUserContext: async (userId) => (userId === USER ? holdingUserContext : okUserContext("nope")),
+      loadUserContext: async (userId) =>
+        userId === USER ? holdingUserContext : okUserContext("nope"),
       buildContext: async () => aaplContext,
-      loadPersonalProfile: async () => ({ riskProfile: "AGGRESSIVE", investmentHorizon: "MEDIUM_TERM" }),
+      loadPersonalProfile: async () => ({
+        riskProfile: "AGGRESSIVE",
+        investmentHorizon: "MEDIUM_TERM",
+      }),
     });
 
     await execute(buildChangeDrivenJob(), harness);
 
-    const aapl = (await harness.radarRepo.listSituations(USER)).find((s) => s.primarySymbol === "AAPL");
+    const aapl = (await harness.radarRepo.listSituations(USER)).find(
+      (s) => s.primarySymbol === "AAPL",
+    );
     expect(aapl?.personalRelevance?.riskAlignment).not.toBe("UNKNOWN");
     expect(aapl?.personalRelevance?.riskAlignment).toBe("ALIGNED");
   });
@@ -752,11 +758,23 @@ describe("user pipeline — Position Protection & Decision Tracking V1 integrati
     const harness = makeHarness({
       loadHumanActionContext: async (userId) => {
         contextLoadedFor = userId;
-        return { decisionProfile: null, positionsBySymbol: new Map(), hasDeployableCapital: true, deployableCapitalContext: null };
+        return {
+          decisionProfile: null,
+          positionsBySymbol: new Map(),
+          hasDeployableCapital: true,
+          deployableCapitalContext: null,
+        };
       },
       runDecisionTracking: async (params) => {
         trackingCalledWithSymbolCount = params.records.length;
-        return { evaluatedSymbols: ["AAPL"], snapshots: [], materialTransitions: [], previousSnapshots: new Map(), persisted: true, warnings: [] };
+        return {
+          evaluatedSymbols: ["AAPL"],
+          snapshots: [],
+          materialTransitions: [],
+          previousSnapshots: new Map(),
+          persisted: true,
+          warnings: [],
+        };
       },
     });
 
@@ -784,10 +802,71 @@ describe("user pipeline — Position Protection & Decision Tracking V1 integrati
   });
 });
 
+describe("user pipeline — Master Brain shadow SetupState generation (Phase 2 §2.14/§2.15)", () => {
+  it("without an injected runShadowSetupStateGeneration, shadow generation is skipped entirely — zero behavior change", async () => {
+    const harness = makeHarness();
+    const { run } = await execute(buildChangeDrivenJob(), harness);
+    expect(run?.status).toBe("SUCCEEDED");
+  });
+
+  it("with runShadowSetupStateGeneration injected, it receives THIS run's own Signal records and evaluatedAt", async () => {
+    let receivedSignalCount: number | null = null;
+    let receivedEvaluatedAt: string | null = null;
+    const harness = makeHarness({
+      runShadowSetupStateGeneration: async (params) => {
+        receivedSignalCount = params.signals.length;
+        receivedEvaluatedAt = params.evaluatedAt;
+        return { processed: params.signals.length, materialTransitions: 0, failures: 0 };
+      },
+    });
+
+    const { run } = await execute(buildChangeDrivenJob(), harness);
+    expect(run?.status).toBe("SUCCEEDED");
+    expect(receivedSignalCount).not.toBeNull();
+    expect(receivedEvaluatedAt).toBe(NOW);
+  });
+
+  it("a shadow-generation failure is best-effort — never fails the already-successful live pipeline run, and Signal/Radar persist normally", async () => {
+    const harness = makeHarness({
+      runShadowSetupStateGeneration: async () => {
+        throw new Error("shadow repository unavailable");
+      },
+    });
+
+    const { run } = await execute(buildChangeDrivenJob(), harness);
+    expect(run?.status).toBe("SUCCEEDED");
+    expect(await harness.radarRepo.listSituations(USER)).not.toHaveLength(0);
+  });
+
+  it("shadow generation runs AFTER Signal persists but does not block or alter Radar's own result", async () => {
+    const callOrder: string[] = [];
+    const harness = makeHarness({
+      runShadowSetupStateGeneration: async () => {
+        callOrder.push("shadow");
+        return { processed: 0, materialTransitions: 0, failures: 0 };
+      },
+    });
+    // Radar's own repository write is observable after `execute()` resolves;
+    // this test only needs to prove the run still succeeds and Radar still
+    // persisted — the ordering guarantee itself is enforced by this file's
+    // source position (before the Radar call) in `user-pipeline.ts`, not
+    // re-derived here via a race.
+    const { run } = await execute(buildChangeDrivenJob(), harness);
+    expect(run?.status).toBe("SUCCEEDED");
+    expect(callOrder).toEqual(["shadow"]);
+    expect(await harness.radarRepo.listSituations(USER)).not.toHaveLength(0);
+  });
+});
+
 describe("user pipeline — Smart Alerts V2 integration (Phase 36/37/38)", () => {
   it("without an injected runSmartAlerts, Smart Alerts is skipped entirely — zero behavior change", async () => {
     const harness = makeHarness({
-      loadHumanActionContext: async () => ({ decisionProfile: null, positionsBySymbol: new Map(), hasDeployableCapital: true, deployableCapitalContext: null }),
+      loadHumanActionContext: async () => ({
+        decisionProfile: null,
+        positionsBySymbol: new Map(),
+        hasDeployableCapital: true,
+        deployableCapitalContext: null,
+      }),
       runDecisionTracking: async () => ({
         evaluatedSymbols: ["AAPL"],
         snapshots: [],
@@ -854,7 +933,16 @@ describe("user pipeline — Smart Alerts V2 integration (Phase 36/37/38)", () =>
           smartAlertCreated: 1,
           smartAlertSuppressed: 0,
           bySeverity: { LOW: 0, MEDIUM: 0, HIGH: 1, CRITICAL: 0 },
-          byCategory: { POSITION_RISK: 1, POSITION_RECOVERY: 0, NEW_OPPORTUNITY: 0, OPPORTUNITY_WEAKENED: 0, DECISION_CHANGED: 0, THESIS_WARNING: 0, PROFILE_OR_PORTFOLIO_RISK: 0, SYSTEM_STATUS: 0 },
+          byCategory: {
+            POSITION_RISK: 1,
+            POSITION_RECOVERY: 0,
+            NEW_OPPORTUNITY: 0,
+            OPPORTUNITY_WEAKENED: 0,
+            DECISION_CHANGED: 0,
+            THESIS_WARNING: 0,
+            PROFILE_OR_PORTFOLIO_RISK: 0,
+            SYSTEM_STATUS: 0,
+          },
           notificationEligibleCount: 1,
           persisted: true,
           warnings: [],
@@ -874,7 +962,12 @@ describe("user pipeline — Smart Alerts V2 integration (Phase 36/37/38)", () =>
 
   it("a Smart Alerts failure is best-effort — never fails the already-successful pipeline run, and Decision Tracking's own success is unaffected", async () => {
     const harness = makeHarness({
-      loadHumanActionContext: async () => ({ decisionProfile: null, positionsBySymbol: new Map(), hasDeployableCapital: true, deployableCapitalContext: null }),
+      loadHumanActionContext: async () => ({
+        decisionProfile: null,
+        positionsBySymbol: new Map(),
+        hasDeployableCapital: true,
+        deployableCapitalContext: null,
+      }),
       runDecisionTracking: async () => ({
         evaluatedSymbols: ["AAPL"],
         snapshots: [],

@@ -1,26 +1,34 @@
 import { describe, expect, it } from "vitest";
-import { compareLegacySignalToShadowSetupState } from "@/features/master-brain/shadow/setup-state-comparison";
+import { runShadowEquivalenceHarness } from "@/features/master-brain/shadow/setup-state-comparison";
 import { toSetupState } from "@/features/master-brain/adapters/signal-engine-adapter";
 import type { SignalEvidenceRef, WavjorSignal } from "@/features/signal-engine/types";
 
-const EVIDENCE_REF: SignalEvidenceRef = {
-  refId: "sit:1",
-  situationType: "ASSET_MOVE",
-  subjectKey: "AAPL",
-  direction: "POSITIVE",
-  importanceBand: "HIGH",
-  confidenceScore: 80,
-  window: null,
-  role: "PRIMARY",
-  evidenceFamilies: ["market"],
-  conflictCount: 0,
-  observedAt: "2026-08-19T10:00:00.000Z",
-  effectiveAt: "2026-08-19T09:00:00.000Z",
-  isSimulated: false,
-  provenance: "LIVE",
-  supportStatus: "SUPPORTING",
-  reasonCode: "supporting:primary",
-};
+/**
+ * Fixtures per §2.9 — no external provider calls anywhere in this file;
+ * every signal is a hand-built, deterministic literal.
+ */
+
+function buildEvidenceRef(overrides: Partial<SignalEvidenceRef> = {}): SignalEvidenceRef {
+  return {
+    refId: "sit:1",
+    situationType: "ASSET_MOVE",
+    subjectKey: "AAPL",
+    direction: "POSITIVE",
+    importanceBand: "HIGH",
+    confidenceScore: 80,
+    window: null,
+    role: "PRIMARY",
+    evidenceFamilies: ["market"],
+    conflictCount: 0,
+    observedAt: "2026-08-19T10:00:00.000Z",
+    effectiveAt: "2026-08-19T09:00:00.000Z",
+    isSimulated: false,
+    provenance: "LIVE",
+    supportStatus: "SUPPORTING",
+    reasonCode: "supporting:primary",
+    ...overrides,
+  };
+}
 
 function buildSignal(overrides: Partial<WavjorSignal> = {}): WavjorSignal {
   return {
@@ -49,7 +57,7 @@ function buildSignal(overrides: Partial<WavjorSignal> = {}): WavjorSignal {
       reasons: [],
     },
     invalidationConditions: [],
-    evidence: [EVIDENCE_REF],
+    evidence: [buildEvidenceRef()],
     freshness: "FRESH",
     freshnessReasons: [],
     provenance: "LIVE",
@@ -63,42 +71,90 @@ function buildSignal(overrides: Partial<WavjorSignal> = {}): WavjorSignal {
   };
 }
 
-describe("compareLegacySignalToShadowSetupState", () => {
-  const evaluatedAt = "2026-08-19T12:00:00.000Z";
+const EVALUATED_AT = "2026-08-19T12:00:00.000Z";
 
-  it("reports equivalent when the shadow state was itself derived from the same legacy signal", () => {
-    const signal = buildSignal();
-    const shadow = toSetupState(signal, evaluatedAt);
-    const result = compareLegacySignalToShadowSetupState(signal, shadow, evaluatedAt);
-    expect(result.equivalent).toBe(true);
-    expect(result.mismatchedFields).toEqual([]);
-  });
-
-  it("reports equivalent even when the legacy signal's PERSONAL fields differ (different user)", () => {
-    const shadow = toSetupState(buildSignal(), evaluatedAt);
-    const differentUsersSignal = buildSignal({
-      actionDirection: "CONSIDER_REDUCING_RISK",
-      relevance: {
-        tier: "HOLDING",
-        positionWeightPercent: 40,
-        portfolioConcentrationFlag: true,
-        assetConcentrationFlag: true,
-        reasons: [],
-      },
+describe("runShadowEquivalenceHarness — fixtures", () => {
+  it("bullish setup: all invariant fields equivalent, lifecycle intentionally excluded", () => {
+    const signal = buildSignal({
+      direction: "POSITIVE",
+      strength: { score: 80, band: "STRONG", components: [] },
     });
-    const result = compareLegacySignalToShadowSetupState(differentUsersSignal, shadow, evaluatedAt);
-    expect(result.equivalent).toBe(true);
+    const result = runShadowEquivalenceHarness(signal, EVALUATED_AT);
+    expect(result.overall).toBe("EQUIVALENT");
+    const lifecycle = result.fields.find((f) => f.field === "lifecycle");
+    expect(lifecycle?.status).toBe("INTENTIONALLY_EXCLUDED");
   });
 
-  it("reports a mismatch when market truth genuinely differs", () => {
-    const shadow = toSetupState(buildSignal(), evaluatedAt);
-    const genuinelyDifferentSignal = buildSignal({ direction: "NEGATIVE" });
-    const result = compareLegacySignalToShadowSetupState(
-      genuinelyDifferentSignal,
-      shadow,
-      evaluatedAt,
-    );
-    expect(result.equivalent).toBe(false);
-    expect(result.mismatchedFields).toContain("direction");
+  it("bearish setup: equivalent", () => {
+    const signal = buildSignal({
+      direction: "NEGATIVE",
+      strength: { score: 65, band: "MODERATE", components: [] },
+      evidence: [buildEvidenceRef({ direction: "NEGATIVE" })],
+    });
+    expect(runShadowEquivalenceHarness(signal, EVALUATED_AT).overall).toBe("EQUIVALENT");
+  });
+
+  it("neutral/weak setup: equivalent", () => {
+    const signal = buildSignal({
+      direction: "NEUTRAL",
+      strength: { score: 20, band: "WEAK", components: [] },
+    });
+    expect(runShadowEquivalenceHarness(signal, EVALUATED_AT).overall).toBe("EQUIVALENT");
+  });
+
+  it("stale data: equivalent (freshness field compares data-availability, not staleness itself)", () => {
+    const signal = buildSignal({ freshness: "STALE" });
+    const result = runShadowEquivalenceHarness(signal, EVALUATED_AT);
+    expect(result.overall).toBe("EQUIVALENT");
+  });
+
+  it("partial evidence (single ref, INSUFFICIENT_EVIDENCE direction): equivalent", () => {
+    const signal = buildSignal({
+      direction: "INSUFFICIENT_EVIDENCE",
+      strength: { score: 0, band: "NONE", components: [] },
+      evidence: [buildEvidenceRef({ supportStatus: "NON_DIRECTIONAL", direction: "UNKNOWN" })],
+    });
+    expect(runShadowEquivalenceHarness(signal, EVALUATED_AT).overall).toBe("EQUIVALENT");
+  });
+
+  it("simulated/degraded data: equivalent on invariant fields, reliability degraded separately (not part of the harness's compared fields)", () => {
+    const signal = buildSignal({
+      isSimulated: true,
+      evidence: [buildEvidenceRef({ isSimulated: true })],
+    });
+    const result = runShadowEquivalenceHarness(signal, EVALUATED_AT);
+    expect(result.overall).toBe("EQUIVALENT");
+    const derived = toSetupState(signal, EVALUATED_AT);
+    expect(derived.reliability.degradedBy).toContain("SIMULATED_PROVIDER_DATA");
+  });
+
+  it("conflicting evidence (two refs, opposite directions): equivalent on invariant fields", () => {
+    const signal = buildSignal({
+      evidence: [
+        buildEvidenceRef({ refId: "sit:1", direction: "POSITIVE" }),
+        buildEvidenceRef({ refId: "sit:2", direction: "NEGATIVE" }),
+      ],
+    });
+    expect(runShadowEquivalenceHarness(signal, EVALUATED_AT).overall).toBe("EQUIVALENT");
+  });
+
+  it("reports a MISMATCH with a field-level reason when comparing against a genuinely stale shadow record", () => {
+    const signal = buildSignal();
+    const staleShadow = toSetupState(buildSignal({ direction: "NEGATIVE" }), EVALUATED_AT);
+    const result = runShadowEquivalenceHarness(signal, EVALUATED_AT, staleShadow);
+
+    expect(result.overall).toBe("MISMATCH");
+    const directionField = result.fields.find((f) => f.field === "direction");
+    expect(directionField?.status).toBe("MISMATCH");
+    expect(directionField?.reason).toMatch(/legacy=POSITIVE canonical=NEGATIVE/);
+  });
+
+  it("lifecycle is always INTENTIONALLY_EXCLUDED, never EQUIVALENT or MISMATCH", () => {
+    const signal = buildSignal({ lifecycle: "STRENGTHENING" });
+    const result = runShadowEquivalenceHarness(signal, EVALUATED_AT);
+    const lifecycle = result.fields.find((f) => f.field === "lifecycle");
+    expect(lifecycle?.status).toBe("INTENTIONALLY_EXCLUDED");
+    expect(lifecycle?.status).not.toBe("EQUIVALENT");
+    expect(lifecycle?.status).not.toBe("MISMATCH");
   });
 });
