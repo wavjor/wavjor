@@ -20,6 +20,22 @@ import type {
   VolatilityRegimeState,
   MarketAnomaly,
 } from "@/features/master-brain/market-intelligence/types";
+import type {
+  AssetConflict,
+  AssetCounterfactual,
+  AssetIdentity,
+  AssetMemory,
+  CatalystState,
+  FundamentalThesis,
+  MomentumQuality,
+  PriceStructure,
+  RelativeStrength,
+  SectorThemeAlignment,
+  SetupArchetype,
+  TrendDNA,
+  VolatilityProfile,
+  VolumeIntelligence,
+} from "@/features/master-brain/asset-intelligence/types";
 
 /**
  * Master Brain — GLOBAL INTELLIGENCE layer (§1.1/§1.4).
@@ -89,9 +105,45 @@ export type SectorState = GlobalStateCommon & {
   evidence: CanonicalEvidence[];
 };
 
+/**
+ * Master Brain Phase 5 — the canonical, multidimensional Asset
+ * Intelligence Core state (`asset-intelligence/engine.ts` is the one place
+ * this is computed). Answers "what is structurally happening in this
+ * asset, how healthy/fragile is that, how does it compare to market/
+ * sector, what fundamental/catalyst context matters, what would prove the
+ * interpretation wrong" — never a BUY/SELL/allocation instruction, never
+ * whether this asset fits any particular portfolio. Deliberately NOT a
+ * single opaque score: every component dimension is preserved on the
+ * state itself. See `asset-intelligence/types.ts` for each dimension's own
+ * contract and every `PROVISIONAL_CALIBRATION_DEFAULT` threshold.
+ *
+ * §5.19's critical boundary: this is NEW canonical intelligence,
+ * deliberately separate from and not a replacement for `SetupState`
+ * (the user-invariant subset of the legacy `WavjorSignal`, above) — the
+ * two answer different questions and neither consumes the other this
+ * phase.
+ */
 export type AssetState = GlobalStateCommon & {
   symbol: string;
+  identity: AssetIdentity;
+  trendDNA: TrendDNA;
+  priceStructure: PriceStructure;
+  momentumQuality: MomentumQuality;
+  volumeIntelligence: VolumeIntelligence;
+  volatilityProfile: VolatilityProfile;
+  relativeStrength: RelativeStrength;
+  sectorThemeAlignment: SectorThemeAlignment;
+  fundamentalThesis: FundamentalThesis;
+  catalysts: CatalystState;
+  setupArchetype: SetupArchetype;
+  conflicts: AssetConflict[];
+  counterfactual: AssetCounterfactual;
+  memory: AssetMemory;
   evidence: CanonicalEvidence[];
+  /** Verbatim from the underlying price/fundamentals/catalyst data's own provenance — never re-derived, never upgraded. */
+  provenance: SourceProvenanceStatus;
+  /** Deterministic semantic-identity hash over classified/discrete fields only — see `asset-state-hash.ts`'s own doc comment. */
+  stateHash: string;
 };
 
 /**

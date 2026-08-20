@@ -1695,6 +1695,93 @@ export type Database = {
         };
         Relationships: [];
       };
+      // Hand-added ahead of codegen — Master Brain Phase 5. See
+      // supabase/migrations/20260822000000_master_brain_asset_state_shadow.sql.
+      // NOT applied to any remote project — this migration is local-only.
+      master_brain_shadow_asset_state: {
+        Row: {
+          symbol: string;
+          mode: string;
+          asset_class: string;
+          archetype_label: string;
+          trend_alignment: string;
+          momentum_state: string;
+          relative_strength_state: string;
+          reliability_band: string;
+          state_hash: string;
+          payload: unknown;
+          evaluated_at: string;
+          created_at: string;
+          updated_at: string;
+        };
+        Insert: {
+          symbol: string;
+          mode?: string;
+          asset_class: string;
+          archetype_label: string;
+          trend_alignment: string;
+          momentum_state: string;
+          relative_strength_state: string;
+          reliability_band: string;
+          state_hash: string;
+          payload: unknown;
+          evaluated_at: string;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Update: {
+          symbol?: string;
+          mode?: string;
+          asset_class?: string;
+          archetype_label?: string;
+          trend_alignment?: string;
+          momentum_state?: string;
+          relative_strength_state?: string;
+          reliability_band?: string;
+          state_hash?: string;
+          payload?: unknown;
+          evaluated_at?: string;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Relationships: [];
+      };
+      master_brain_shadow_asset_state_history: {
+        Row: {
+          event_id: string;
+          symbol: string;
+          mode: string;
+          previous_state_hash: string | null;
+          new_state_hash: string;
+          reason_codes: string[];
+          payload: unknown;
+          occurred_at: string;
+          created_at: string;
+        };
+        Insert: {
+          event_id: string;
+          symbol: string;
+          mode?: string;
+          previous_state_hash?: string | null;
+          new_state_hash: string;
+          reason_codes?: string[];
+          payload: unknown;
+          occurred_at: string;
+          created_at?: string;
+        };
+        Update: {
+          event_id?: string;
+          symbol?: string;
+          mode?: string;
+          previous_state_hash?: string | null;
+          new_state_hash?: string;
+          reason_codes?: string[];
+          payload?: unknown;
+          occurred_at?: string;
+          created_at?: string;
+        };
+        Relationships: [];
+      };
       // Hand-added ahead of codegen — Market Intelligence V2 Phase 10. See
       // supabase/migrations/20260813030000_outcome_evaluation_persistence.sql.
       outcome_evaluations: {
@@ -1940,6 +2027,25 @@ export type Database = {
           p_risk_appetite: string;
           p_volatility_band: string;
           p_breadth_state: string;
+          p_state_hash: string;
+          p_payload: unknown;
+          p_evaluated_at: string;
+        };
+        Returns: boolean;
+      };
+      // Hand-added ahead of codegen — Master Brain Phase 5. See
+      // supabase/migrations/20260822000000_master_brain_asset_state_shadow.sql.
+      // NOT applied to any remote project — this migration is local-only.
+      upsert_master_brain_shadow_asset_state: {
+        Args: {
+          p_symbol: string;
+          p_mode: string;
+          p_asset_class: string;
+          p_archetype_label: string;
+          p_trend_alignment: string;
+          p_momentum_state: string;
+          p_relative_strength_state: string;
+          p_reliability_band: string;
           p_state_hash: string;
           p_payload: unknown;
           p_evaluated_at: string;
