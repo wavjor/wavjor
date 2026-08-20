@@ -63,14 +63,44 @@ describe("Shadow Isolation — live surfaces never import master-brain", () => {
   });
 });
 
-describe("Shadow Isolation — the REAL production orchestration wiring never activates shadow generation (§2.14)", () => {
-  it("background-orchestration/persistence.ts (the actual dependency construction for every real orchestration tick) does not import master-brain or populate runShadowSetupStateGeneration", () => {
+describe("Shadow Isolation — production orchestration wiring is real but flag-gated and best-effort (Phase 3 §3.5/§3.6/§3.7)", () => {
+  // As of Phase 3, `persistence.ts` DOES construct the real Supabase-backed
+  // shadow repository and DOES populate `runShadowSetupStateGeneration` —
+  // that is the explicit point of this phase (§3.5). The Phase 2 version of
+  // this test asserted the opposite (no real wiring at all); that assertion
+  // is now intentionally obsolete, not weakened — the safety boundary this
+  // phase actually needs proven is narrower and still fully enforced below:
+  // (1) the wiring is gated behind an explicit, DB-backed feature flag that
+  // defaults OFF, (2) it is one optional, best-effort dependency — never
+  // unconditional, and (3) it is still never reachable from any live UI/read
+  // path (see the isolation describe block above, unchanged).
+  it("persistence.ts DOES construct the real shadow repository and populate the hook (Phase 3 activation)", () => {
     const content = readFileSync(
       join(SRC_ROOT, "features", "background-orchestration", "persistence.ts"),
       "utf8",
     );
-    expect(content).not.toContain("@/features/master-brain");
-    expect(content).not.toContain("runShadowSetupStateGeneration");
+    expect(content).toContain("@/features/master-brain/shadow/supabase-repository");
+    expect(content).toContain("runShadowSetupStateGeneration");
+  });
+
+  it("persistence.ts gates shadow generation behind MASTER_BRAIN_SHADOW_SETUP_STATE_FLAG_KEY, defaulting off", () => {
+    const content = readFileSync(
+      join(SRC_ROOT, "features", "background-orchestration", "persistence.ts"),
+      "utf8",
+    );
+    expect(content).toContain("MASTER_BRAIN_SHADOW_SETUP_STATE_FLAG_KEY");
+    // The flag check must gate the hook — i.e. the hook resolver returns
+    // `undefined` on the disabled path, never an unconditionally-populated
+    // dependency.
+    expect(content).toMatch(/if \(!enabled\) return undefined;/);
+  });
+
+  it("the flag key itself defaults to disabled — a missing feature_flags row evaluates to false (feature-flags/service.ts's own proven contract, not re-implemented here)", () => {
+    const keysContent = readFileSync(
+      join(SRC_ROOT, "features", "feature-flags", "keys.ts"),
+      "utf8",
+    );
+    expect(keysContent).toContain("MASTER_BRAIN_SHADOW_SETUP_STATE_FLAG_KEY");
   });
 
   it("background-orchestration/service.ts (the other real production wiring point) does not import master-brain either", () => {

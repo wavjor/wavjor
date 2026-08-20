@@ -11,7 +11,10 @@ import {
   createSupabaseAffinityProvider,
   createSupabaseOrchestrationRepository,
 } from "@/features/background-orchestration/repository";
-import { createUserPipelineExecutor } from "@/features/background-orchestration/user-pipeline";
+import {
+  createUserPipelineExecutor,
+  type UserPipelineDependencies,
+} from "@/features/background-orchestration/user-pipeline";
 import { getAllBackgroundIntelligenceItemsForUser } from "@/features/background-intelligence/service";
 import { materializeBackgroundIntelligenceNotifications } from "@/features/background-intelligence/notification-materialization";
 import { createSupabaseBackgroundNotificationRepository } from "@/features/background-intelligence/notification-store";
@@ -35,8 +38,11 @@ import { loadPersonalRelevanceProfileForUser } from "@/features/personal-relevan
 import { isFeatureFlagEnabled } from "@/features/feature-flags/service";
 import {
   GLOBAL_MARKET_SCANNER_FLAG_KEY,
+  MASTER_BRAIN_SHADOW_SETUP_STATE_FLAG_KEY,
   USER_DISCOVERY_ROLLOUT_FLAG_KEY,
 } from "@/features/feature-flags/keys";
+import { createSupabaseShadowSetupStateRepository } from "@/features/master-brain/shadow/supabase-repository";
+import { runShadowSetupStateGeneration } from "@/features/master-brain/shadow/setup-state-shadow-service";
 import { resolveOutcomeEvaluationInputsForProduction } from "@/features/background-orchestration/outcome-evaluation-source";
 import { createSupabaseOutcomeEvaluationRepository } from "@/features/outcome-evaluation/repository";
 import type { OutcomeEvaluationRepository } from "@/features/outcome-evaluation/in-memory-repository";
@@ -144,6 +150,38 @@ async function resolveDiscoveryCandidatesForProduction(
   }
 }
 
+/**
+ * Master Brain Phase 3 §3.5/§3.7 — the shadow SetupState generation hook,
+ * read ONCE per orchestration tick (this function is itself called once per
+ * `runDueOrchestration` tick, same "read once, share across every
+ * USER_EVALUATION job this tick processes" discipline as
+ * `resolveDiscoveryCandidatesForProduction` above) and gated behind
+ * `MASTER_BRAIN_SHADOW_SETUP_STATE_FLAG_KEY`. OFF (the default — a missing
+ * flag row evaluates to `false`) returns `undefined`, which
+ * `createUserPipelineExecutor` treats exactly like every pre-Phase-3
+ * test/caller: shadow generation is skipped entirely, zero behavior change,
+ * zero repository construction, zero query. ON constructs the real
+ * Supabase-backed repository (service-role for writes, same client for
+ * reads — both tables are genuinely global) and reuses THIS run's own
+ * `signalResult.signals` — no new provider/LLM call, no new I/O beyond the
+ * shadow tables themselves.
+ */
+async function resolveShadowSetupStateGenerationForProduction(
+  adminClient: ReturnType<typeof createAdminClient>,
+): Promise<UserPipelineDependencies["runShadowSetupStateGeneration"]> {
+  const enabled = await isFeatureFlagEnabled({
+    key: MASTER_BRAIN_SHADOW_SETUP_STATE_FLAG_KEY,
+    client: adminClient,
+  });
+  if (!enabled) return undefined;
+
+  const shadowRepository = createSupabaseShadowSetupStateRepository({
+    client: adminClient,
+    adminClient,
+  });
+  return (params) => runShadowSetupStateGeneration({ ...params, repository: shadowRepository });
+}
+
 export async function getBackgroundUserPipeline(
   now: string,
 ): Promise<ReturnType<typeof createUserPipelineExecutor>> {
@@ -158,6 +196,8 @@ export async function getBackgroundUserPipeline(
   });
   const notificationRepository = createSupabaseBackgroundNotificationRepository(adminClient);
   const discoveryCandidates = await resolveDiscoveryCandidatesForProduction(adminClient);
+  const runShadowSetupStateGenerationForProduction =
+    await resolveShadowSetupStateGenerationForProduction(adminClient);
   // Service-role client for BOTH read and write, same rationale as every
   // other repository construction in this file — no request-bound RLS
   // client exists in a background worker.
@@ -184,13 +224,18 @@ export async function getBackgroundUserPipeline(
     // function itself scopes every query by the explicit `userId` param,
     // exactly like `loadBackgroundUserContext` above).
     loadHumanActionContext: (userId) => loadHumanActionWiringContext(userId, adminClient),
-    runDecisionTracking: (params) => runDecisionTracking({ ...params, repository: decisionTrackingRepository }),
+    runDecisionTracking: (params) =>
+      runDecisionTracking({ ...params, repository: decisionTrackingRepository }),
     // Smart Alerts V2 — same sessionless, service-role-only wiring as
     // decision tracking above.
     runSmartAlerts: async (params) => {
       const preferences = await loadSmartAlertPreferencesForUser(params.userId);
       return runSmartAlerts({ ...params, preferences, repository: smartAlertRepository });
     },
+    // Master Brain Phase 3 §3.5/§3.7 — `undefined` when the shadow flag is
+    // off (the default), which `user-pipeline.ts` treats exactly like every
+    // pre-Phase-3 caller: entirely skipped, zero behavior change.
+    runShadowSetupStateGeneration: runShadowSetupStateGenerationForProduction,
   });
 
   return async (params) => {
@@ -258,12 +303,15 @@ export async function getBackgroundUserPipeline(
         // with more detail, inside `notifyRadarTransitions()` itself — this
         // catch only fires for something broader (e.g. the post-run
         // situations read itself failing).
-        console.error("[background-orchestration/persistence] Radar transition notification failed — best-effort, never fails the pipeline run", {
-          stage: "pre-write",
-          errorClass: error instanceof Error ? error.name : typeof error,
-          errorMessage: error instanceof Error ? error.message : String(error),
-          userId,
-        });
+        console.error(
+          "[background-orchestration/persistence] Radar transition notification failed — best-effort, never fails the pipeline run",
+          {
+            stage: "pre-write",
+            errorClass: error instanceof Error ? error.name : typeof error,
+            errorMessage: error instanceof Error ? error.message : String(error),
+            userId,
+          },
+        );
       }
     }
     return result;

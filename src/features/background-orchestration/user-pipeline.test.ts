@@ -802,7 +802,27 @@ describe("user pipeline — Position Protection & Decision Tracking V1 integrati
   });
 });
 
-describe("user pipeline — Master Brain shadow SetupState generation (Phase 2 §2.14/§2.15)", () => {
+function buildShadowResult(
+  overrides: Partial<{ processed: number; materialTransitions: number; failures: number }> = {},
+) {
+  return {
+    attempted: overrides.processed ?? 0,
+    produced: overrides.processed ?? 0,
+    adapterFailures: 0,
+    persistenceFailures: 0,
+    failures: overrides.failures ?? 0,
+    processed: overrides.processed ?? 0,
+    materialTransitions: overrides.materialTransitions ?? 0,
+    nonMaterialEvaluations: 0,
+    staleWriteRejections: 0,
+    equivalenceMatches: 0,
+    equivalenceMismatches: 0,
+    intentionallyExcludedLifecycleCount: 0,
+    reasonCodeCounts: {},
+  };
+}
+
+describe("user pipeline — Master Brain shadow SetupState generation (Phase 2 §2.14/§2.15, activated Phase 3)", () => {
   it("without an injected runShadowSetupStateGeneration, shadow generation is skipped entirely — zero behavior change", async () => {
     const harness = makeHarness();
     const { run } = await execute(buildChangeDrivenJob(), harness);
@@ -816,7 +836,7 @@ describe("user pipeline — Master Brain shadow SetupState generation (Phase 2 �
       runShadowSetupStateGeneration: async (params) => {
         receivedSignalCount = params.signals.length;
         receivedEvaluatedAt = params.evaluatedAt;
-        return { processed: params.signals.length, materialTransitions: 0, failures: 0 };
+        return buildShadowResult({ processed: params.signals.length });
       },
     });
 
@@ -843,7 +863,7 @@ describe("user pipeline — Master Brain shadow SetupState generation (Phase 2 �
     const harness = makeHarness({
       runShadowSetupStateGeneration: async () => {
         callOrder.push("shadow");
-        return { processed: 0, materialTransitions: 0, failures: 0 };
+        return buildShadowResult();
       },
     });
     // Radar's own repository write is observable after `execute()` resolves;

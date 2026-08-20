@@ -76,6 +76,62 @@ describe("createInMemoryShadowSetupStateRepository", () => {
   });
 });
 
+function withEvaluatedAt(symbol: string, evaluatedAt: string, overrides: Partial<SetupState> = {}) {
+  const state = buildSetupState(symbol);
+  return {
+    ...state,
+    ...overrides,
+    point: { ...state.point, evaluatedAt },
+    version: { ...state.version, evaluatedAt },
+  };
+}
+
+describe("createInMemoryShadowSetupStateRepository — out-of-order / stale-write protection (§3.4)", () => {
+  it("save() reports applied: true and applied: false correctly, and a strictly newer evaluatedAt supersedes an older one", async () => {
+    const repo = createInMemoryShadowSetupStateRepository();
+    const first = await repo.save({
+      mode: "SHADOW",
+      state: withEvaluatedAt("AAPL", "2026-08-20T12:00:00.000Z"),
+    });
+    expect(first.applied).toBe(true);
+
+    const second = await repo.save({
+      mode: "SHADOW",
+      state: withEvaluatedAt("AAPL", "2026-08-20T12:05:00.000Z", { direction: "NEGATIVE" }),
+    });
+    expect(second.applied).toBe(true);
+    expect((await repo.getLatest("AAPL"))?.state.direction).toBe("NEGATIVE");
+  });
+
+  it("a strictly older evaluatedAt is rejected (applied: false) and never overwrites the newer current state", async () => {
+    const repo = createInMemoryShadowSetupStateRepository();
+    await repo.save({
+      mode: "SHADOW",
+      state: withEvaluatedAt("AAPL", "2026-08-20T12:05:00.000Z", { direction: "NEGATIVE" }),
+    });
+
+    const late = await repo.save({
+      mode: "SHADOW",
+      state: withEvaluatedAt("AAPL", "2026-08-20T12:00:00.000Z", { direction: "POSITIVE" }),
+    });
+
+    expect(late.applied).toBe(false);
+    expect((await repo.getLatest("AAPL"))?.state.direction).toBe("NEGATIVE");
+  });
+
+  it("an equal evaluatedAt is treated as safe/idempotent — applies harmlessly, never rejected", async () => {
+    const repo = createInMemoryShadowSetupStateRepository();
+    await repo.save({ mode: "SHADOW", state: withEvaluatedAt("AAPL", "2026-08-20T12:00:00.000Z") });
+
+    const retry = await repo.save({
+      mode: "SHADOW",
+      state: withEvaluatedAt("AAPL", "2026-08-20T12:00:00.000Z"),
+    });
+
+    expect(retry.applied).toBe(true);
+  });
+});
+
 describe("createInMemoryShadowSetupStateRepository — history (idempotency, §2.6/§2.7)", () => {
   it("returns an empty history for a symbol with no material events", async () => {
     const repo = createInMemoryShadowSetupStateRepository();

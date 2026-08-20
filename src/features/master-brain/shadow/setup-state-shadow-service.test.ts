@@ -155,5 +155,84 @@ describe("runShadowSetupStateGeneration", () => {
 
     expect(result.failures).toBe(1);
     expect(result.processed).toBe(0);
+    expect(result.persistenceFailures).toBe(1);
+    expect(result.adapterFailures).toBe(0);
+  });
+});
+
+describe("runShadowSetupStateGeneration — Phase 3 observability (§3.8)", () => {
+  it("tracks attempted/produced/equivalenceMatches/intentionallyExcludedLifecycleCount for a clean batch", async () => {
+    const repository = createInMemoryShadowSetupStateRepository();
+    const result = await runShadowSetupStateGeneration({
+      signals: [buildSignal({ symbol: "AAPL" }), buildSignal({ symbol: "MSFT" })],
+      evaluatedAt: EVALUATED_AT,
+      repository,
+    });
+
+    expect(result.attempted).toBe(2);
+    expect(result.produced).toBe(2);
+    expect(result.equivalenceMatches).toBe(2);
+    expect(result.equivalenceMismatches).toBe(0);
+    expect(result.intentionallyExcludedLifecycleCount).toBe(2);
+    expect(result.nonMaterialEvaluations).toBe(2); // first evaluation of each — not a "transition"
+  });
+
+  it("a genuinely material change's reason codes are tallied in reasonCodeCounts", async () => {
+    const repository = createInMemoryShadowSetupStateRepository();
+    await runShadowSetupStateGeneration({
+      signals: [buildSignal({ symbol: "AAPL", direction: "POSITIVE" })],
+      evaluatedAt: EVALUATED_AT,
+      repository,
+    });
+    const result = await runShadowSetupStateGeneration({
+      signals: [buildSignal({ symbol: "AAPL", direction: "NEGATIVE" })],
+      evaluatedAt: "2026-08-19T12:15:00.000Z",
+      repository,
+    });
+
+    expect(result.reasonCodeCounts["setup:direction-changed"]).toBe(1);
+  });
+});
+
+describe("runShadowSetupStateGeneration — out-of-order / stale-write protection (§3.4)", () => {
+  it("an older evaluatedAt than what's already stored is rejected — no overwrite, no history event, counted as staleWriteRejections", async () => {
+    const repository = createInMemoryShadowSetupStateRepository();
+    await runShadowSetupStateGeneration({
+      signals: [buildSignal({ symbol: "AAPL", direction: "POSITIVE" })],
+      evaluatedAt: "2026-08-19T12:15:00.000Z",
+      repository,
+    });
+
+    // A straggler worker finishes late, evaluating an OLDER instant with a
+    // different (materially different, if it were allowed to apply) direction.
+    const result = await runShadowSetupStateGeneration({
+      signals: [buildSignal({ symbol: "AAPL", direction: "NEGATIVE" })],
+      evaluatedAt: EVALUATED_AT, // earlier than the already-stored evaluation above
+      repository,
+    });
+
+    expect(result.staleWriteRejections).toBe(1);
+    expect(result.materialTransitions).toBe(0);
+    expect(result.processed).toBe(0);
+    expect((await repository.getLatest("AAPL"))?.state.direction).toBe("POSITIVE");
+    expect(await repository.listHistoryForSymbol("AAPL")).toEqual([]);
+  });
+
+  it("an equal evaluatedAt (retried evaluation of the same tick) is harmless — applies, never counted as a stale rejection", async () => {
+    const repository = createInMemoryShadowSetupStateRepository();
+    const signal = buildSignal({ symbol: "AAPL" });
+    await runShadowSetupStateGeneration({
+      signals: [signal],
+      evaluatedAt: EVALUATED_AT,
+      repository,
+    });
+    const result = await runShadowSetupStateGeneration({
+      signals: [signal],
+      evaluatedAt: EVALUATED_AT,
+      repository,
+    });
+
+    expect(result.staleWriteRejections).toBe(0);
+    expect(result.processed).toBe(1);
   });
 });

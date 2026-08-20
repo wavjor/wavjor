@@ -5,16 +5,19 @@
 -- — see `src/features/master-brain/adapters/signal-engine-adapter.ts`'s own
 -- doc comment for the exact proof).
 --
--- IMPORTANT: this migration is created LOCALLY ONLY and has NOT been
--- applied to the linked remote project (verified via
--- `supabase migration list --linked` before Phase 1 started, and
--- unchanged since — see WAVJOR-BRAIN-REBUILD-IMPLEMENTATION-AUDIT.md and
--- the Phase 0/1/2 reports). Applying it remotely is an explicit, separate
--- decision for a later phase. Nothing in this codebase reads or writes
--- either table below yet: only an in-memory repository implementation
--- exists (`src/features/master-brain/shadow/repository.ts`) — there is
--- deliberately NO Supabase-backed implementation this phase either, so
--- these tables have no real caller at all, by design.
+-- STATUS (Phase 3 §3.2/§3.13): applied to the linked remote project —
+-- verified via `supabase migration list --linked` (both tables present,
+-- zero drift against the other 38 migrations), `supabase db push --linked
+-- --dry-run` (this file was the only pending migration), and a direct
+-- `information_schema`/`pg_policies` read confirming the exact column set,
+-- RLS enabled on both tables, and exactly one SELECT-only policy each (no
+-- user_id column, no insert/update/delete policy for anon/authenticated).
+-- A real Supabase-backed repository now exists
+-- (`src/features/master-brain/shadow/supabase-repository.ts`), wired into
+-- production behind an explicit, DB-backed feature flag
+-- (`MASTER_BRAIN_SHADOW_SETUP_STATE_FLAG_KEY`, default OFF — see
+-- `background-orchestration/persistence.ts`). See
+-- `WAVJOR-MASTER-BRAIN-PHASE-3-REPORT.md` for the full activation record.
 --
 -- Genuinely global, one row per symbol (mirrors `global_candidates`'
 -- proven "no user_id column by design" shape, NOT `signal_states`' current

@@ -12,3 +12,18 @@ export const GLOBAL_MARKET_SCANNER_FLAG_KEY = "global_market_scanner";
 
 /** Gates whether a SPECIFIC user's USER_EVALUATION job receives Global Scanner discovery fan-out — evaluated per-user, separate from the scanner's own on/off. */
 export const USER_DISCOVERY_ROLLOUT_FLAG_KEY = "market_intelligence_v2_discovery";
+
+/**
+ * Master Brain Phase 3 §3.7 — narrowly-scoped operational kill switch for
+ * shadow `SetupState` generation. Evaluated with no `userId` (a purely
+ * global, non-per-user concern, same rationale as
+ * `GLOBAL_MARKET_SCANNER_FLAG_KEY`) — read ONCE per orchestration tick, not
+ * once per user job. OFF (the default — missing row evaluates to `false`,
+ * same convention as every other flag) stops shadow writes ONLY:
+ * `getBackgroundUserPipeline()` simply omits `runShadowSetupStateGeneration`
+ * from the executor's dependencies, which is byte-for-byte the same
+ * "absent = pre-existing behavior" path Phase 2 already proved inert. This
+ * flag has no effect on Signal/Radar/Decision Tracking/HumanAction/Smart
+ * Alerts — it can only ever turn shadow persistence on or off.
+ */
+export const MASTER_BRAIN_SHADOW_SETUP_STATE_FLAG_KEY = "master_brain_shadow_setup_state";

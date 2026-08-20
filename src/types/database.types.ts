@@ -1531,6 +1531,86 @@ export type Database = {
         };
         Relationships: [];
       };
+      // Hand-added ahead of codegen — Master Brain Phase 2/3. See
+      // supabase/migrations/20260820000000_master_brain_shadow_setup_state.sql.
+      master_brain_shadow_setup_state: {
+        Row: {
+          symbol: string;
+          mode: string;
+          direction: string;
+          strength_score: number;
+          strength_band: string;
+          time_horizon: string;
+          state_hash: string;
+          payload: unknown;
+          evaluated_at: string;
+          created_at: string;
+          updated_at: string;
+        };
+        Insert: {
+          symbol: string;
+          mode?: string;
+          direction: string;
+          strength_score: number;
+          strength_band: string;
+          time_horizon: string;
+          state_hash: string;
+          payload: unknown;
+          evaluated_at: string;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Update: {
+          symbol?: string;
+          mode?: string;
+          direction?: string;
+          strength_score?: number;
+          strength_band?: string;
+          time_horizon?: string;
+          state_hash?: string;
+          payload?: unknown;
+          evaluated_at?: string;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Relationships: [];
+      };
+      master_brain_shadow_setup_state_history: {
+        Row: {
+          event_id: string;
+          symbol: string;
+          mode: string;
+          previous_state_hash: string | null;
+          new_state_hash: string;
+          reason_codes: string[];
+          payload: unknown;
+          occurred_at: string;
+          created_at: string;
+        };
+        Insert: {
+          event_id: string;
+          symbol: string;
+          mode?: string;
+          previous_state_hash?: string | null;
+          new_state_hash: string;
+          reason_codes?: string[];
+          payload: unknown;
+          occurred_at: string;
+          created_at?: string;
+        };
+        Update: {
+          event_id?: string;
+          symbol?: string;
+          mode?: string;
+          previous_state_hash?: string | null;
+          new_state_hash?: string;
+          reason_codes?: string[];
+          payload?: unknown;
+          occurred_at?: string;
+          created_at?: string;
+        };
+        Relationships: [];
+      };
       // Hand-added ahead of codegen — Market Intelligence V2 Phase 10. See
       // supabase/migrations/20260813030000_outcome_evaluation_persistence.sql.
       outcome_evaluations: {
