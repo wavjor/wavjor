@@ -79,6 +79,10 @@ export function OnboardingWizard({
     preferredAssetClasses: defaultProfile.preferredAssetClasses,
     maxSinglePositionWeightPercent: defaultProfile.maxSinglePositionWeightPercent,
     targetPositionCount: defaultProfile.targetPositionCount,
+    goal: defaultProfile.goal,
+    activityStyle: defaultProfile.activityStyle,
+    positionLossTolerance: defaultProfile.positionLossTolerance,
+    profitProtectionPreference: defaultProfile.profitProtectionPreference,
   };
 
   return (

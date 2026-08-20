@@ -75,16 +75,20 @@ const OWNED_PLAN_PRIORITY: Partial<Record<HumanAction, number>> = {
 
 /**
  * "Your Portfolio Plan" — owned items only, max 3, priority order
- * sell/reduce > add > important hold. Never NO_ACTION_NEEDED, never an
- * unchanged/boring HOLD (a HOLD only counts as "important" here when it has
- * a real recent transition attached — otherwise it's not worth surfacing).
+ * sell/reduce > add > hold. Never NO_ACTION_NEEDED. A HOLD is included
+ * whether or not it has a recent transition attached: `lastTransition` is
+ * only ever set from a MATERIAL decision-tracking transition (see
+ * `composer.ts`), and a brand-new/freshly-imported holding's very first
+ * evaluation is intentionally non-material (`baselineTransition` in
+ * `decision-tracking/transition.ts`) — gating HOLD on `lastTransition`
+ * used to make a real, currently-owned position (correctly shown in
+ * Portfolio/Radar) silently vanish from Today's plan forever. The same
+ * authoritative owned holding must appear consistently across all three.
  */
 export function selectTodayPortfolioPlan(owned: RadarOwnedItem[], max = 3): RadarOwnedItem[] {
-  const eligible = owned.filter((item) => {
-    if (!item.action || !(item.action in OWNED_PLAN_PRIORITY)) return false;
-    if (item.action === "HOLD") return item.lastTransition !== null;
-    return true;
-  });
+  const eligible = owned.filter(
+    (item) => item.action !== null && item.action in OWNED_PLAN_PRIORITY,
+  );
 
   return [...eligible]
     .sort((a, b) => (OWNED_PLAN_PRIORITY[a.action!] ?? 99) - (OWNED_PLAN_PRIORITY[b.action!] ?? 99))

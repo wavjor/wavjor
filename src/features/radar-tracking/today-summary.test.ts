@@ -185,9 +185,26 @@ describe("selectTodayPortfolioPlan", () => {
     expect(selectTodayPortfolioPlan(items)).toHaveLength(0);
   });
 
-  it("excludes an unchanged HOLD (no lastTransition) — not 'important'", () => {
+  it("includes a HOLD with no lastTransition — a real owned position, not fabricated", () => {
     const items = [buildOwned({ symbol: "X", action: "HOLD", lastTransition: null })];
-    expect(selectTodayPortfolioPlan(items)).toHaveLength(0);
+    expect(selectTodayPortfolioPlan(items).map((item) => item.symbol)).toEqual(["X"]);
+  });
+
+  it("regression: an onboarding-imported holding (HOLD, never transitioned) still appears in Today's plan", () => {
+    // Mirrors a freshly onboarded user: one real owned position, evaluated
+    // for the first time (action HOLD), with no MATERIAL decision-tracking
+    // transition yet recorded (lastTransition: null) since there is no prior
+    // snapshot to transition from. Portfolio and Radar Owned already show
+    // this holding; Today's plan must show the same authoritative holding
+    // instead of "You don't have any active positions yet."
+    const importedHolding = buildOwned({
+      symbol: "AAPL",
+      action: "HOLD",
+      lastTransition: null,
+    });
+    const result = selectTodayPortfolioPlan([importedHolding]);
+    expect(result).toHaveLength(1);
+    expect(result[0]?.symbol).toBe("AAPL");
   });
 
   it("caps at max", () => {

@@ -53,11 +53,17 @@ describe("PersonalInvestmentProfile completeness", () => {
   });
 
   it("positionGuidanceReady requires both decision-readiness AND real holdings", () => {
-    const readyNoHoldings = computePersonalInvestmentProfileCompleteness(BALANCED_INVESTOR_FIXTURE, 0);
+    const readyNoHoldings = computePersonalInvestmentProfileCompleteness(
+      BALANCED_INVESTOR_FIXTURE,
+      0,
+    );
     expect(readyNoHoldings.decisionReadyProfile).toBe(true);
     expect(readyNoHoldings.positionGuidanceReady).toBe(false);
 
-    const readyWithHoldings = computePersonalInvestmentProfileCompleteness(BALANCED_INVESTOR_FIXTURE, 3);
+    const readyWithHoldings = computePersonalInvestmentProfileCompleteness(
+      BALANCED_INVESTOR_FIXTURE,
+      3,
+    );
     expect(readyWithHoldings.positionGuidanceReady).toBe(true);
   });
 
@@ -71,6 +77,35 @@ describe("PersonalInvestmentProfile completeness", () => {
     expect(isDecisionReadyProfile(minimalOnly)).toBe(false);
   });
 
+  it("regression: a profile shaped exactly like what the 5-step onboarding wizard now persists is decision-ready", () => {
+    // Mirrors InvestmentSnapshotStep's handleContinue() exactly: goal via
+    // saveInvestmentGoal, risk via saveRiskPreferences (statedRiskLabel
+    // only), horizon+activityStyle+experienceLevel via
+    // saveHorizonAndActivity, loss/profit via saveLossAndProfitPreferences,
+    // then ReadyStep's completeInvestmentProfileReview() stamps completedAt.
+    // Before the fix, onboarding never called saveInvestmentGoal/
+    // saveLossAndProfitPreferences and hardcoded activityStyle to null, so
+    // this exact shape used to fail isDecisionReadyProfile — which is what
+    // made Radar show "Complete your investment profile" on every owned
+    // position immediately after onboarding, even though the user had just
+    // completed it.
+    const onboardedProfile = buildPersonalInvestmentProfileFixture({
+      goal: "BALANCED",
+      experienceLevel: "INTERMEDIATE",
+      statedRiskLabel: "BALANCED",
+      investmentHorizon: "MEDIUM_TERM",
+      activityStyle: "BALANCED_ACTIVITY",
+      positionLossTolerance: "TOL_10",
+      profitProtectionPreference: "BALANCED",
+      completedAt: "2026-08-20T00:00:00.000Z",
+    });
+
+    expect(isDecisionReadyProfile(onboardedProfile)).toBe(true);
+    expect(
+      computePersonalInvestmentProfileCompleteness(onboardedProfile, 1).missingForDecisionReady,
+    ).toEqual([]);
+  });
+
   it("decision-ready requires investment_profile_completed_at even if every other field is filled", () => {
     const almostReady = buildPersonalInvestmentProfileFixture({
       goal: "BALANCED",
@@ -81,8 +116,8 @@ describe("PersonalInvestmentProfile completeness", () => {
       completedAt: null,
     });
     expect(isDecisionReadyProfile(almostReady)).toBe(false);
-    expect(computePersonalInvestmentProfileCompleteness(almostReady, 0).missingForDecisionReady).toContain(
-      "Time horizon confirmation",
-    );
+    expect(
+      computePersonalInvestmentProfileCompleteness(almostReady, 0).missingForDecisionReady,
+    ).toContain("Time horizon confirmation");
   });
 });
