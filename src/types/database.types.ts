@@ -1611,6 +1611,90 @@ export type Database = {
         };
         Relationships: [];
       };
+      // Hand-added ahead of codegen — Master Brain Phase 4. See
+      // supabase/migrations/20260821000000_master_brain_market_state_shadow.sql.
+      // NOT applied to any remote project — this migration is local-only.
+      master_brain_shadow_market_state: {
+        Row: {
+          market_id: string;
+          mode: string;
+          index_symbol: string;
+          regime_label: string;
+          risk_appetite: string;
+          volatility_band: string;
+          breadth_state: string;
+          state_hash: string;
+          payload: unknown;
+          evaluated_at: string;
+          created_at: string;
+          updated_at: string;
+        };
+        Insert: {
+          market_id: string;
+          mode?: string;
+          index_symbol: string;
+          regime_label: string;
+          risk_appetite: string;
+          volatility_band: string;
+          breadth_state: string;
+          state_hash: string;
+          payload: unknown;
+          evaluated_at: string;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Update: {
+          market_id?: string;
+          mode?: string;
+          index_symbol?: string;
+          regime_label?: string;
+          risk_appetite?: string;
+          volatility_band?: string;
+          breadth_state?: string;
+          state_hash?: string;
+          payload?: unknown;
+          evaluated_at?: string;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Relationships: [];
+      };
+      master_brain_shadow_market_state_history: {
+        Row: {
+          event_id: string;
+          market_id: string;
+          mode: string;
+          previous_state_hash: string | null;
+          new_state_hash: string;
+          reason_codes: string[];
+          payload: unknown;
+          occurred_at: string;
+          created_at: string;
+        };
+        Insert: {
+          event_id: string;
+          market_id: string;
+          mode?: string;
+          previous_state_hash?: string | null;
+          new_state_hash: string;
+          reason_codes?: string[];
+          payload: unknown;
+          occurred_at: string;
+          created_at?: string;
+        };
+        Update: {
+          event_id?: string;
+          market_id?: string;
+          mode?: string;
+          previous_state_hash?: string | null;
+          new_state_hash?: string;
+          reason_codes?: string[];
+          payload?: unknown;
+          occurred_at?: string;
+          created_at?: string;
+        };
+        Relationships: [];
+      };
       // Hand-added ahead of codegen — Market Intelligence V2 Phase 10. See
       // supabase/migrations/20260813030000_outcome_evaluation_persistence.sql.
       outcome_evaluations: {
@@ -1838,6 +1922,24 @@ export type Database = {
           p_strength_score: number;
           p_strength_band: string;
           p_time_horizon: string;
+          p_state_hash: string;
+          p_payload: unknown;
+          p_evaluated_at: string;
+        };
+        Returns: boolean;
+      };
+      // Hand-added ahead of codegen — Master Brain Phase 4. See
+      // supabase/migrations/20260821000000_master_brain_market_state_shadow.sql.
+      // NOT applied to any remote project — this migration is local-only.
+      upsert_master_brain_shadow_market_state: {
+        Args: {
+          p_market_id: string;
+          p_mode: string;
+          p_index_symbol: string;
+          p_regime_label: string;
+          p_risk_appetite: string;
+          p_volatility_band: string;
+          p_breadth_state: string;
           p_state_hash: string;
           p_payload: unknown;
           p_evaluated_at: string;

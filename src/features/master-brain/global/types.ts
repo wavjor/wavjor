@@ -7,6 +7,19 @@ import type { CanonicalFreshness } from "@/features/master-brain/freshness/types
 import type { CanonicalReliability } from "@/features/master-brain/reliability/types";
 import type { PointInTime } from "@/features/master-brain/time/types";
 import type { VersionedState } from "@/features/master-brain/versioning/types";
+import type {
+  LiquidityParticipation,
+  MarketBreadth,
+  MarketCounterfactual,
+  MarketMemory,
+  MarketRegime,
+  RegimeTransition,
+  RiskAppetite,
+  SectorRotation,
+  TrendStructure,
+  VolatilityRegimeState,
+  MarketAnomaly,
+} from "@/features/master-brain/market-intelligence/types";
 
 /**
  * Master Brain — GLOBAL INTELLIGENCE layer (§1.1/§1.4).
@@ -36,10 +49,39 @@ type GlobalStateCommon = {
   version: VersionedState;
 };
 
+/**
+ * Master Brain Phase 4 — the canonical, multidimensional Market
+ * Intelligence Core state (`market-intelligence/engine.ts` is the one
+ * place this is computed). Answers "what kind of market environment are
+ * we in, how strong/stable is that conclusion, what's changing, what
+ * would prove it wrong" — never a BUY/SELL/allocation instruction (no
+ * field here expresses one). Deliberately NOT a single opaque score:
+ * every component dimension is preserved on the state itself, and
+ * `regime`/`regimeTransition` are DERIVED from, never a replacement for,
+ * those preserved components. See `market-intelligence/types.ts` for each
+ * dimension's own contract and every `PROVISIONAL_CALIBRATION_DEFAULT`
+ * threshold.
+ */
 export type MarketState = GlobalStateCommon & {
   marketId: string;
-  regime: string;
+  /** The real broad-market index this state is grounded in (e.g. `"SPX"`) — never presented without this provenance, mirrors `MarketRegimeClassification.indexSymbol`'s own discipline. */
+  indexSymbol: string;
+  trendStructure: TrendStructure;
+  breadth: MarketBreadth;
+  volatilityRegime: VolatilityRegimeState;
+  riskAppetite: RiskAppetite;
+  liquidityParticipation: LiquidityParticipation;
+  sectorRotation: SectorRotation;
+  regime: MarketRegime;
+  regimeTransition: RegimeTransition;
+  anomalies: MarketAnomaly[];
+  counterfactual: MarketCounterfactual;
+  memory: MarketMemory;
   evidence: CanonicalEvidence[];
+  /** Verbatim from the underlying index/sector history's own provenance — never re-derived, never upgraded (mirrors `SetupState.provenance`'s exact discipline). */
+  provenance: SourceProvenanceStatus;
+  /** Deterministic semantic-identity hash over classified/discrete fields only — see `market-state-hash.ts`'s own doc comment for exactly what's included/excluded. */
+  stateHash: string;
 };
 
 export type SectorState = GlobalStateCommon & {
