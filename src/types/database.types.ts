@@ -1828,6 +1828,22 @@ export type Database = {
         Args: Record<PropertyKey, never>;
         Returns: undefined;
       };
+      // Hand-added ahead of codegen — Master Brain Phase 3.1. See
+      // supabase/migrations/20260820010000_master_brain_shadow_atomic_upsert.sql.
+      upsert_master_brain_shadow_setup_state: {
+        Args: {
+          p_symbol: string;
+          p_mode: string;
+          p_direction: string;
+          p_strength_score: number;
+          p_strength_band: string;
+          p_time_horizon: string;
+          p_state_hash: string;
+          p_payload: unknown;
+          p_evaluated_at: string;
+        };
+        Returns: boolean;
+      };
       consume_ai_chat_credit: {
         Args: {
           p_amount?: number;

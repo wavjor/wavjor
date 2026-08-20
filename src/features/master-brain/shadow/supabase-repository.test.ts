@@ -7,13 +7,30 @@ import type { Database } from "@/types/database.types";
 /**
  * A minimal, purpose-built fake Postgrest client — same "small chainable
  * stub" convention `feature-flags/service.test.ts` already established for
- * this codebase, extended just enough to exercise `save()`'s real
- * conditional-UPDATE-then-INSERT-fallback logic (§3.4/§3.17) without a real
- * Postgres instance (none is available in this environment — see
- * `WAVJOR-MASTER-BRAIN-PHASE-0-1-REPORT.md`). Two real in-memory tables
- * (`current`/`history`, keyed by primary key) back the fake so out-of-order
- * behavior is genuinely exercised, not just asserted against a mock's call
- * log.
+ * this codebase, extended just enough to exercise `save()`'s persistence
+ * logic (§3.4/§3.17, race-fixed §3.1 — see `supabase-repository.ts`'s own
+ * doc comment) without a real Postgres instance (none is available in this
+ * environment — see `WAVJOR-MASTER-BRAIN-PHASE-0-1-REPORT.md`). Two real
+ * in-memory tables (`current`/`history`, keyed by primary key) back the
+ * fake so out-of-order behavior is genuinely exercised, not just asserted
+ * against a mock's call log.
+ *
+ * `rpc("upsert_master_brain_shadow_setup_state", ...)` models the atomic
+ * Postgres function 1:1: a single synchronous read-decide-write with no
+ * `await` in between (see its `then()` below) — exactly the property the
+ * real `INSERT ... ON CONFLICT ... WHERE` statement gives inside one
+ * Postgres transaction. This is what makes `save()` now issue exactly ONE
+ * network/RPC call instead of the Phase 3 two-step UPDATE-then-INSERT
+ * (which had a real await/round-trip gap between them — the actual race
+ * window a second, concurrent connection could land in). Concurrency tests
+ * below prove the AGGREGATE outcome (max `evaluatedAt` always wins,
+ * regardless of call/array ordering) is correct given that single-call
+ * atomicity — they do NOT and cannot prove real cross-process Postgres
+ * row-locking behavior under true network concurrency, since no local
+ * Postgres/Docker is available in this environment (documented,
+ * pre-existing limitation since Phase 0–1). That remains genuinely
+ * unverified until a remote/staging check runs concurrent real writers
+ * against the actual linked database.
  */
 type Row = Record<string, unknown>;
 
@@ -128,7 +145,48 @@ function createFakeSupabaseClient() {
     return chain;
   }
 
-  const fakeClient = { from: (name: string) => builder(name) };
+  /**
+   * Models `upsert_master_brain_shadow_setup_state` — see the file-level
+   * doc comment for exactly what this does and does not prove.
+   */
+  function rpc(name: string, args: Record<string, unknown>) {
+    if (name !== "upsert_master_brain_shadow_setup_state") {
+      throw new Error(`fake client: unknown rpc "${name}"`);
+    }
+    return {
+      then(
+        resolve: (result: {
+          data: boolean | null;
+          error: { code?: string; message: string } | null;
+        }) => void,
+      ) {
+        const symbol = args.p_symbol as string;
+        const incomingEvaluatedAt = args.p_evaluated_at as string;
+        const existing = current.get(symbol);
+        if (existing && (existing.evaluated_at as string) > incomingEvaluatedAt) {
+          resolve({ data: false, error: null });
+          return;
+        }
+        const nowIso = new Date().toISOString();
+        current.set(symbol, {
+          symbol,
+          mode: args.p_mode,
+          direction: args.p_direction,
+          strength_score: args.p_strength_score,
+          strength_band: args.p_strength_band,
+          time_horizon: args.p_time_horizon,
+          state_hash: args.p_state_hash,
+          payload: args.p_payload,
+          evaluated_at: incomingEvaluatedAt,
+          created_at: existing?.created_at ?? nowIso,
+          updated_at: nowIso,
+        });
+        resolve({ data: true, error: null });
+      },
+    };
+  }
+
+  const fakeClient = { from: (name: string) => builder(name), rpc };
   return fakeClient as unknown as SupabaseClient<Database>;
 }
 
@@ -229,11 +287,27 @@ describe("createSupabaseShadowSetupStateRepository — service-role write bounda
         readClientCalled = true;
         return (client as unknown as { from: (t: string) => unknown }).from(name);
       },
+      rpc: (name: string, args: Record<string, unknown>) => {
+        readClientCalled = true;
+        return (
+          client as unknown as {
+            rpc: (n: string, a: Record<string, unknown>) => unknown;
+          }
+        ).rpc(name, args);
+      },
     } as unknown as SupabaseClient<Database>;
     const adminClient = {
       from: (name: string) => {
         adminClientCalled = true;
         return (client as unknown as { from: (t: string) => unknown }).from(name);
+      },
+      rpc: (name: string, args: Record<string, unknown>) => {
+        adminClientCalled = true;
+        return (
+          client as unknown as {
+            rpc: (n: string, a: Record<string, unknown>) => unknown;
+          }
+        ).rpc(name, args);
       },
     } as unknown as SupabaseClient<Database>;
 
@@ -303,6 +377,97 @@ describe("createSupabaseShadowSetupStateRepository — out-of-order / stale-writ
     });
 
     expect(retry.applied).toBe(true);
+  });
+});
+
+describe("createSupabaseShadowSetupStateRepository — distributed race fix (Phase 3.1, §3.4 gap)", () => {
+  /**
+   * Reproduces the exact Phase 3 defect: two writers for a symbol that has
+   * NEVER been saved before (both would have observed "zero rows" under
+   * the old conditional-UPDATE-then-INSERT-fallback, and raced on the bare
+   * INSERT). Under the new single-RPC atomic path there is no separate
+   * check-then-act step to race — see this file's own doc comment for
+   * exactly what the fake's `rpc()` does and does not prove.
+   */
+  it("two concurrent first writers (older T1, newer T2) — final row is T2 regardless of call order", async () => {
+    const client = createFakeSupabaseClient();
+    const repo = createSupabaseShadowSetupStateRepository({ client, adminClient: client });
+    const older = buildSetupState("AAPL", "2026-08-20T12:00:00.000Z", { direction: "POSITIVE" });
+    const newer = buildSetupState("AAPL", "2026-08-20T12:05:00.000Z", { direction: "NEGATIVE" });
+
+    const [, newerResult] = await Promise.all([
+      repo.save({ mode: "SHADOW", state: older }),
+      repo.save({ mode: "SHADOW", state: newer }),
+    ]);
+
+    // The newer write must be the one reflected in the FINAL current row —
+    // the old bug meant whichever INSERT committed second was rejected
+    // regardless of which evaluatedAt was newer, so an implementation that
+    // regresses to that behavior would fail this assertion roughly half
+    // the time depending on call order.
+    expect(newerResult.applied).toBe(true);
+    const finalState = (await repo.getLatest("AAPL"))?.state;
+    expect(finalState?.version.evaluatedAt).toBe("2026-08-20T12:05:00.000Z");
+    expect(finalState?.direction).toBe("NEGATIVE");
+  });
+
+  it("reversed Promise scheduling (newer submitted first, older second) gives the same final result", async () => {
+    const client = createFakeSupabaseClient();
+    const repo = createSupabaseShadowSetupStateRepository({ client, adminClient: client });
+    const older = buildSetupState("AAPL", "2026-08-20T12:00:00.000Z", { direction: "POSITIVE" });
+    const newer = buildSetupState("AAPL", "2026-08-20T12:05:00.000Z", { direction: "NEGATIVE" });
+
+    // Reversed array order relative to the previous test — proves the
+    // outcome does not depend on which writer happens to be listed/started
+    // first.
+    const [newerResult, olderResult] = await Promise.all([
+      repo.save({ mode: "SHADOW", state: newer }),
+      repo.save({ mode: "SHADOW", state: older }),
+    ]);
+
+    expect(newerResult.applied).toBe(true);
+    expect(olderResult.applied).toBe(false);
+    const finalState = (await repo.getLatest("AAPL"))?.state;
+    expect(finalState?.version.evaluatedAt).toBe("2026-08-20T12:05:00.000Z");
+    expect(finalState?.direction).toBe("NEGATIVE");
+  });
+
+  it("5-10 concurrent writers with shuffled evaluatedAt values — max evaluatedAt always wins", async () => {
+    const client = createFakeSupabaseClient();
+    const repo = createSupabaseShadowSetupStateRepository({ client, adminClient: client });
+
+    // Deliberately non-monotonic order — the max (":07") is neither first
+    // nor last, and is not adjacent to the minimum.
+    const shuffledMinuteOffsets = [3, 7, 1, 5, 0, 6, 2, 4];
+    const evaluatedAts = shuffledMinuteOffsets.map((m) => `2026-08-20T12:0${m}:00.000Z`);
+    const maxEvaluatedAt = evaluatedAts.reduce((max, ts) => (ts > max ? ts : max));
+
+    await Promise.all(
+      evaluatedAts.map((evaluatedAt) =>
+        repo.save({
+          mode: "SHADOW",
+          state: buildSetupState("AAPL", evaluatedAt, { stateHash: `hash-${evaluatedAt}` }),
+        }),
+      ),
+    );
+
+    const finalState = (await repo.getLatest("AAPL"))?.state;
+    expect(finalState?.version.evaluatedAt).toBe(maxEvaluatedAt);
+  });
+
+  it("retries of the same write do not duplicate the current row (idempotent under concurrency, not just sequentially)", async () => {
+    const client = createFakeSupabaseClient();
+    const repo = createSupabaseShadowSetupStateRepository({ client, adminClient: client });
+    const state = buildSetupState("AAPL", "2026-08-20T12:00:00.000Z");
+
+    const results = await Promise.all([
+      repo.save({ mode: "SHADOW", state }),
+      repo.save({ mode: "SHADOW", state }),
+      repo.save({ mode: "SHADOW", state }),
+    ]);
+
+    expect(results.every((r) => r.applied)).toBe(true);
+    expect((await repo.listLatestForSymbols(["AAPL"])).size).toBe(1);
   });
 });
 

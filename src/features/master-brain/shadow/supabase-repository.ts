@@ -28,20 +28,22 @@ import type {
  *   implements the exact same `ShadowSetupStateRepository` interface
  *   (`repository.ts`), just backed by real persistence instead of a `Map`.
  *
- * OUT-OF-ORDER / STALE-WRITE PROTECTION (§3.4) — mirrors
- * `decision-tracking/repository.ts`'s proven `saveSnapshot` pattern
- * (conditional UPDATE, INSERT fallback, unique-violation swallowed) with
- * ONE deliberate difference: the UPDATE guard here is `evaluated_at <=
- * incoming.evaluatedAt` (`.lte`), not strictly `<`. An EQUAL `evaluatedAt`
- * is a retried evaluation of the literal same instant — by construction
- * (the same deterministic adapter over the same signal) its payload is
- * identical, so re-applying it is safe and should count as `applied: true`
- * (idempotent), never as a rejected stale write. Only a STRICTLY OLDER
- * incoming `evaluatedAt` (existing row's `evaluated_at` is greater) fails
- * both the UPDATE guard and the INSERT's primary-key uniqueness — that, and
- * only that, is reported as `applied: false`. No in-process mutex: the
- * guard is enforced by Postgres itself via the conditional UPDATE, safe
- * across distributed workers.
+ * OUT-OF-ORDER / STALE-WRITE PROTECTION (§3.4, race-fixed in Phase 3.1) —
+ * `save()` calls the `upsert_master_brain_shadow_setup_state` Postgres
+ * function (`supabase/migrations/20260820010000_master_brain_shadow_atomic_upsert.sql`),
+ * a single atomic `INSERT ... ON CONFLICT (symbol) DO UPDATE ... WHERE
+ * evaluated_at <= excluded.evaluated_at` statement. "no row yet" / "existing
+ * older-or-equal" / "existing strictly newer" are all resolved inside that
+ * one statement — there is no separate check-then-act step left to race.
+ * Phase 3's original two-step conditional-UPDATE/INSERT-fallback (mirroring
+ * `decision-tracking/repository.ts`'s pattern) had a narrow but genuine gap:
+ * two concurrent writers who both observed zero existing rows for the same
+ * symbol (the symbol's very first write) would race on the plain INSERT
+ * fallback, and whichever committed second was rejected by the primary-key
+ * constraint regardless of which `evaluatedAt` was actually newer. The RPC
+ * closes that gap — Postgres resolves the conflict/lock atomically inside
+ * the single statement, safe across truly concurrent distributed workers,
+ * still with no in-process mutex anywhere.
  */
 
 const UNIQUE_VIOLATION = "23505";
@@ -113,36 +115,26 @@ export function createSupabaseShadowSetupStateRepository(
     },
 
     async save(record): Promise<ShadowSetupStateSaveResult> {
-      const nowIso = new Date().toISOString();
       const columns = stateColumns(record.state);
 
-      const { data: updated, error: updateError } = await adminClient
-        .from("master_brain_shadow_setup_state")
-        .update({ ...columns, updated_at: nowIso })
-        .eq("symbol", record.state.symbol)
-        .lte("evaluated_at", record.state.version.evaluatedAt)
-        .select("symbol");
-      if (updateError) {
-        throw new Error(
-          `master_brain_shadow_setup_state save (update) failed: ${updateError.message}`,
-        );
+      const { data: applied, error } = await adminClient.rpc(
+        "upsert_master_brain_shadow_setup_state",
+        {
+          p_symbol: columns.symbol,
+          p_mode: columns.mode,
+          p_direction: columns.direction,
+          p_strength_score: columns.strength_score,
+          p_strength_band: columns.strength_band,
+          p_time_horizon: columns.time_horizon,
+          p_state_hash: columns.state_hash,
+          p_payload: columns.payload,
+          p_evaluated_at: columns.evaluated_at,
+        },
+      );
+      if (error) {
+        throw new Error(`master_brain_shadow_setup_state save (rpc) failed: ${error.message}`);
       }
-      if (updated && updated.length > 0) return { applied: true };
-
-      // No row updated: either this symbol has never been evaluated (insert
-      // it) or the stored evaluated_at is strictly newer than this one
-      // (out-of-order — the insert below fails on the primary key, which
-      // means "applied: false", never a corrupted overwrite).
-      const { error: insertError } = await adminClient
-        .from("master_brain_shadow_setup_state")
-        .insert({ ...columns, created_at: nowIso, updated_at: nowIso });
-      if (insertError) {
-        if (insertError.code === UNIQUE_VIOLATION) return { applied: false };
-        throw new Error(
-          `master_brain_shadow_setup_state save (insert) failed: ${insertError.message}`,
-        );
-      }
-      return { applied: true };
+      return { applied: Boolean(applied) };
     },
 
     async appendHistoryEvent(event: ShadowSetupStateHistoryEvent) {
