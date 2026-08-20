@@ -85,7 +85,8 @@ Audited `features/investment-profile/` (the canonical model), `components/settin
 
 ## 9. AI Analysis Engine retirement
 
-- **Route:** `/ai-analysis/page.tsx` now `redirect("/today")`. `/dashboard/page.tsx` — found as a second, undocumented legacy leftover during the audit (the full old Dashboard implementation was still live despite `today/page.tsx`'s own doc comment and an existing `e2e/production/today.spec.ts` test asserting it redirects) — also converted to `redirect("/today")`, making that pre-existing test true instead of leaving it silently broken.
+- **Route:** `/ai-analysis/page.tsx` now `redirect("/today")` — this route had **no** existing redirect anywhere, so this is a genuine, previously-missing fix.
+- **Correction during this pass:** `next.config.ts` already has a Phase 8 `redirects()` entry sending `/dashboard → /today` (`permanent: false`, deliberately, per its own comment: "the old page files are deliberately left in place" for bookmarks). That config-level redirect wins over the page component every time, so `/dashboard` was **already** correctly redirecting in production, and `e2e/production/today.spec.ts`'s "the retired /dashboard route redirects to /today" test was already passing — my initial audit read of `dashboard/page.tsx` (still the full ~200-line old Dashboard implementation) mistakenly flagged this as a live bug before checking `next.config.ts`. It was dead/unreachable source, not a live defect. I still converted `dashboard/page.tsx` itself to `redirect("/today")` — harmless, redundant with the config redirect, but removes a large duplicate implementation that could otherwise mislead a future reader into thinking that page still renders.
 - **Nav:** the "AI Analysis Engine" entry removed entirely from `nav-items.tsx` (not demoted — removed), and its now-unused `aiAnalysisEngine` translation key removed from `messages/en.json`/`messages/tr.json`.
 - **Backend preserved:** `features/ai-analysis/` (the AI-provider layer — deterministic + OpenAI providers, `service.ts`, `actions.ts`) is completely untouched; it remains the only place an AI provider is ever called from, per `CLAUDE.md`.
 - **Useful components retained/relocated:** none relocated. `AIHealthHero`/`TacticalSignals`/`MarketSentimentSection`/`StressTestSimulator`/`SimulationBar` (`components/ai-analysis/*`) were audited and found to be legacy, Dashboard-era mock-shaped modules (AI Health Index, tactical signals/rebalancing, macro sentiment) with no already-approved new destination — left in place, unused, not deleted, per the "reuse backend only, don't blindly copy the page" instruction.
@@ -98,15 +99,16 @@ Audited `features/investment-profile/` (the canonical model), `components/settin
 
 | Item | Classification | Action taken |
 |---|---|---|
-| `/dashboard` (full old Dashboard page, still live) | REDIRECT | Now `redirect("/today")` |
-| `/ai-analysis` (mock AI Health/Tactical/Sentiment page) | REDIRECT | Now `redirect("/today")`; nav entry removed |
+| `/dashboard` (full old Dashboard page.tsx, already unreachable via `next.config.ts`'s existing redirect) | RESTYLE (dead-code cleanup, not a live bug) | Page itself now also `redirect("/today")`, matching the config-level redirect that was already live |
+| `/ai-analysis` (mock AI Health/Tactical/Sentiment page — **genuinely still live**, no prior redirect existed) | REDIRECT | Now `redirect("/today")`; nav entry removed |
 | `components/ai-analysis/*` (AIHealthHero, TacticalSignals, etc.) | REUSE BACKEND ONLY (not relocated) | Left in place, unused, not deleted |
+| `/watchlist`, `/opportunities`, `/activity` (already redirected to `/radar`/`/radar`/`/history` via `next.config.ts`, page files left as intentional dead code per Phase 8's own comment) | AUDITED, NO CHANGE | Confirmed already correctly redirected; out of scope to also touch their dead page files |
 | Nav sidebar rendering all 9 items identically | RESTYLE | Primary/secondary visual split added |
 | `ActivityRow` per-row bordered card | RESTYLE | List row + thin divider |
 | Radar Detail generic single-sentence reasoning | RESTYLE / REMAP | Full hierarchy per blueprint |
 | `describeTransactionSource`'s dead `recommendedAmount`-only path | REMAP | Additive action-only attribution path |
 | `features/investment-profile/` canonical model | AUDITED, NO CHANGE | Already single-sourced |
-| `/watchlist`, `/opportunities`, `/news`, `/alerts` standalone routes | REUSE (unchanged) | Real, working, intentionally non-primary; untouched |
+| `/news`, `/alerts` standalone routes | REUSE (unchanged) | Real, working, intentionally non-primary; untouched |
 
 ## 12. Test results
 
@@ -136,15 +138,26 @@ Today plan rows: real `<Link>`s, keyboard-reachable, `focus-visible:ring-2`, no 
 
 ## 18. Production smoke
 
-See addendum below (recorded after deploy).
+Ran the authenticated production Playwright suite (`pnpm e2e:prod`, real dedicated E2E account against `https://www.wavjor.com`) scoped to the surfaces this pass touched — 18/18 passed:
+
+- `today.spec.ts` — Today renders correctly; **"the retired /dashboard route redirects to /today"** passes (this was already true via `next.config.ts`'s existing redirect, confirmed still true).
+- `radar.spec.ts` — 3-column board + detail Sheet render correctly; "the retired /opportunities route redirects to /radar" passes.
+- `history.spec.ts` — both tabs render, tab-switching works, no client errors; "the retired /activity route redirects to /history" passes.
+- `mobile-viewport.spec.ts` (375px) — `/today`, `/radar`, `/portfolio`, `/assets`, `/history`, `/news`, `/alerts`, `/settings`, `/settings/profile`, `/settings/security`, `/settings/investment-profile` all pass with no horizontal overflow and a working bottom nav; the retired `/ai-analysis` entry was removed from this spec's route list (see section 16).
+
+Additional targeted checks (authenticated, via the same Playwright-saved session, run outside the test files since no existing spec covered this new behavior specifically):
+- `GET /ai-analysis` (authenticated) → `307` → `/today`. Live confirmation the new retirement redirect deployed correctly.
+- `/today`'s rendered HTML contains zero occurrences of "AI Analysis" anywhere (nav item fully gone) and still contains "Smart Alerts" (secondary nav item correctly preserved).
+
+Not run: `money-transaction-lifecycle.spec.ts` (mutates real transactions on the production account — out of scope for this pass, deliberately skipped to avoid unrelated side effects), `portfolio.spec.ts`/`settings.spec.ts`/`settings-reliability.spec.ts`/`admin-research.spec.ts`/`portfolio-intelligence-v2.spec.ts`/`radar-candidate-tracking.spec.ts`/`accessibility.spec.ts` (untouched surfaces by this pass — full-suite production run can be requested separately if wanted).
 
 ## 19. Commit hash
 
-See addendum below (recorded after commit).
+`02642dfdcaa589e95541f8975f09dd2d7f8f2c06` (`shell-cleanup: Today->Radar navigation, Radar ordering/detail parity, recommendation attribution, legacy retirement`), pushed to `origin/main`.
 
 ## 20. Deploy hash
 
-See addendum below (recorded after push).
+No separate build/deploy identifier was captured from the hosting provider directly (no `gh`/Vercel CLI available in this environment) — deploy propagation was confirmed indirectly instead: production behavior changed to match this commit within minutes of the push (the `/ai-analysis` redirect, absent before, was live and correct when checked), and the full scoped smoke suite in section 18 passed against `https://www.wavjor.com` afterward. The live commit is `02642df`.
 
 ## 21. Remaining gaps requiring user decision
 
