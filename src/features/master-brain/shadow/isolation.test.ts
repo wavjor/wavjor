@@ -103,12 +103,29 @@ describe("Shadow Isolation — production orchestration wiring is real but flag-
     expect(keysContent).toContain("MASTER_BRAIN_SHADOW_SETUP_STATE_FLAG_KEY");
   });
 
-  it("background-orchestration/service.ts (the other real production wiring point) does not import master-brain either", () => {
+  it("background-orchestration/service.ts's only master-brain reference is the TYPE-only, OPTIONAL MarketState shadow result (Phase 4.1) — never a broader coupling", () => {
+    // Revised for Phase 4.1: MarketState is a GLOBAL (not per-user) concern,
+    // so its shadow hook is deliberately wired into the GLOBAL_MARKET_SCAN
+    // executor here in service.ts, not into persistence.ts's per-user
+    // pipeline the way SetupState's hook is. That is an intentional,
+    // narrower exception to this file's original "service.ts never imports
+    // master-brain at all" assertion — proven narrow below, not just
+    // asserted away.
     const content = readFileSync(
       join(SRC_ROOT, "features", "background-orchestration", "service.ts"),
       "utf8",
     );
-    expect(content).not.toContain("@/features/master-brain");
+    const masterBrainImportLines = content
+      .split("\n")
+      .filter((line) => line.includes("@/features/master-brain"));
+    expect(masterBrainImportLines).toHaveLength(1);
+    expect(masterBrainImportLines[0]).toContain("import type");
+    expect(masterBrainImportLines[0]).toContain("MarketStateShadowGenerationResult");
+    expect(masterBrainImportLines[0]).not.toContain("shadow/supabase-repository");
+    expect(masterBrainImportLines[0]).not.toContain("setup-state-shadow-service");
+    // The dependency itself is optional on the executor options, exactly
+    // like `userPipeline` and the SetupState hook.
+    expect(content).toMatch(/runShadowMarketStateGeneration\?:/);
   });
 
   it("user-pipeline.ts's shadow hook is TYPE-only and OPTIONAL — omitting it is the real production behavior and is proven elsewhere (user-pipeline.test.ts) to change nothing", () => {

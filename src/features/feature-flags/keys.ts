@@ -27,3 +27,20 @@ export const USER_DISCOVERY_ROLLOUT_FLAG_KEY = "market_intelligence_v2_discovery
  * Alerts — it can only ever turn shadow persistence on or off.
  */
 export const MASTER_BRAIN_SHADOW_SETUP_STATE_FLAG_KEY = "master_brain_shadow_setup_state";
+
+/**
+ * Master Brain Phase 4.1 — narrowly-scoped operational kill switch for
+ * shadow `MarketState` generation, mirroring
+ * `MASTER_BRAIN_SHADOW_SETUP_STATE_FLAG_KEY`'s exact discipline: evaluated
+ * with no `userId` (`MarketState` is a global singleton, not per-user),
+ * read ONCE per orchestration tick — specifically inside the
+ * `GLOBAL_MARKET_SCAN` executor, the one job type that already runs once
+ * globally rather than once per user (see `background-orchestration/
+ * market-state-production.ts`). OFF (the default) stops MarketState shadow
+ * writes AND the new bounded global sector-ETF fetch that feeds them —
+ * both are entirely absent when this flag is off, never a degraded-but-
+ * still-firing computation. Independent of, and never toggled together
+ * with, `MASTER_BRAIN_SHADOW_SETUP_STATE_FLAG_KEY` — turning this off has
+ * zero effect on SetupState shadow generation, and vice versa.
+ */
+export const MASTER_BRAIN_MARKET_STATE_SHADOW_FLAG_KEY = "master_brain_market_state_shadow";

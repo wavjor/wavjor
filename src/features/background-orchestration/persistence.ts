@@ -43,6 +43,7 @@ import {
 } from "@/features/feature-flags/keys";
 import { createSupabaseShadowSetupStateRepository } from "@/features/master-brain/shadow/supabase-repository";
 import { runShadowSetupStateGeneration } from "@/features/master-brain/shadow/setup-state-shadow-service";
+import { resolveShadowMarketStateGenerationForProduction } from "@/features/background-orchestration/market-state-production";
 import { resolveOutcomeEvaluationInputsForProduction } from "@/features/background-orchestration/outcome-evaluation-source";
 import { createSupabaseOutcomeEvaluationRepository } from "@/features/outcome-evaluation/repository";
 import type { OutcomeEvaluationRepository } from "@/features/outcome-evaluation/in-memory-repository";
@@ -180,6 +181,22 @@ async function resolveShadowSetupStateGenerationForProduction(
     adminClient,
   });
   return (params) => runShadowSetupStateGeneration({ ...params, repository: shadowRepository });
+}
+
+/**
+ * Master Brain Phase 4.1 — resolved ONCE per GLOBAL_MARKET_SCAN tick
+ * (called from `service.ts`'s `runDueOrchestration`, alongside
+ * `getBackgroundUserPipeline` — never from a per-user path). Its own
+ * `adminClient` construction is cheap (no I/O) and mirrors
+ * `getBackgroundUserPipeline`'s exact pattern; the real gating happens
+ * inside `resolveShadowMarketStateGenerationForProduction` itself
+ * (`MASTER_BRAIN_MARKET_STATE_SHADOW_FLAG_KEY`, default OFF).
+ */
+export async function getMarketStateShadowHookForProduction(): Promise<
+  Awaited<ReturnType<typeof resolveShadowMarketStateGenerationForProduction>>
+> {
+  const adminClient = createAdminClient();
+  return resolveShadowMarketStateGenerationForProduction(adminClient);
 }
 
 export async function getBackgroundUserPipeline(
