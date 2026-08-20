@@ -1,25 +1,20 @@
-import type { Metadata } from "next";
-import { PageHeader } from "@/components/ui/page-header";
-import { AIHealthHero } from "@/components/ai-analysis/ai-health-hero";
-import { MarketSentimentSection } from "@/components/ai-analysis/market-sentiment-section";
-import { TacticalSignals } from "@/components/ai-analysis/tactical-signals";
-import { StressTestSimulator } from "@/components/ai-analysis/stress-test-simulator";
-import { SimulationBar } from "@/components/ai-analysis/simulation-bar";
+import { redirect } from "next/navigation";
 
-export const metadata: Metadata = { title: "AI Analysis Engine" };
-
+/**
+ * Product Shell / Legacy Cleanup Pass — "AI Analysis Engine" is retired as a
+ * standalone user-facing product surface (per the rebuild spec: only
+ * Today/Radar/Portfolio/Assets/History/Settings remain primary, and this
+ * page specifically should not remain reachable at all). Its old content
+ * (AI Health Index, tactical signals, macro sentiment — `components/
+ * ai-analysis/*`) was audited and found to be legacy, mock-shaped Dashboard-
+ * era modules with no already-approved new destination, so nothing here was
+ * blindly copied elsewhere; genuinely personalized decision content already
+ * lives in Radar, general asset sentiment in Assets. The components
+ * themselves are left in place (unused, not deleted) in case a future phase
+ * wants to mine them — this route just no longer renders them. The
+ * underlying `features/ai-analysis/` AI-provider layer is completely
+ * untouched.
+ */
 export default function AIAnalysisPage() {
-  return (
-    <div className="flex flex-col gap-8 pb-24">
-      <PageHeader
-        title="AI Analysis Engine"
-        description="Your portfolio and the market, continuously analyzed — nothing here is manual."
-      />
-      <AIHealthHero />
-      <TacticalSignals />
-      <MarketSentimentSection />
-      <StressTestSimulator />
-      <SimulationBar />
-    </div>
-  );
+  redirect("/today");
 }

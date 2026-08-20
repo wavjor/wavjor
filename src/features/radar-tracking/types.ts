@@ -32,6 +32,8 @@ export type RadarOwnedItem = {
   isConcentrated: boolean;
   /** Most recent MATERIAL decision-tracking transition for this symbol, if any within the lookback window `loadDashboardDecisionDataForUser` already uses. */
   lastTransition: DecisionTransitionPresentation | null;
+  /** Radar Detail Blueprint Parity — `DecisionSnapshot.observedAt`, the last time Wavjor evaluated this symbol at all (not only the last MATERIAL change `lastTransition` carries). `null` only when there's no snapshot yet (`presentation` is also null in that case). */
+  lastEvaluatedAt: string | null;
 };
 
 /** A material plan change for a CANDIDATE/unowned symbol — reuses features/decision-tracking's existing DecisionTransition, never a second "opportunity" scoring concept. */
@@ -51,6 +53,16 @@ export type RadarOpportunityItem = {
    * — "missing data stays missing" rather than a fabricated dollar figure.
    */
   recommendedAmount: null;
+  /**
+   * Radar Detail Blueprint Parity — the SAME `HumanActionPresentation` an
+   * OWNED/CANDIDATE detail view renders, joined from the current
+   * `DecisionSnapshot` for this symbol (a material transition always has a
+   * corresponding current snapshot). `null` only in the never-actually-
+   * reachable case where the snapshot has since been removed between the
+   * transition and this read — never a recomputation, never a fabricated
+   * presentation.
+   */
+  presentation: HumanActionPresentation | null;
 };
 
 /** "Değerlendirebileceklerin" — an explicitly-tracked unowned candidate (features/watchlist's watchlist_items, reused verbatim — see this feature's service.ts doc comment for why no separate table/column was added). */

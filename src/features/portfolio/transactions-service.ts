@@ -4,6 +4,7 @@ import { resolveSession } from "@/lib/session";
 import { formatCurrency } from "@/lib/utils";
 import { classifyExecutionRelation } from "@/features/portfolio/position-math";
 import type { PortfolioTransaction } from "@/features/portfolio/position-types";
+import type { HumanAction } from "@/features/human-action-engine/types";
 
 type SupabaseServerClient = Awaited<ReturnType<typeof createClient>>;
 
@@ -67,7 +68,13 @@ export async function getRecentPortfolioTransactionsForUser(
 export type TransactionSourceLabel =
   "Wavjor recommendation applied" | "Wavjor recommendation partially applied" | "Your own trade";
 
-/** "Why" a transaction happened — real only, never claims a Wavjor link that doesn't exist. */
+/**
+ * "Why" a transaction happened — real only, never claims a Wavjor link that
+ * doesn't exist. Explicit `recommendedAmount` (set only when a transaction
+ * genuinely originated from a recommendation that carried a real dollar
+ * target) always wins and can distinguish FULL vs PARTIAL; this is the ONLY
+ * path allowed to show a recommended/executed amount comparison.
+ */
 export function describeTransactionSource(transaction: {
   recommendedAmount: number | null;
   grossAmount: number;
@@ -80,6 +87,27 @@ export function describeTransactionSource(transaction: {
   return relation === "FULL"
     ? "Wavjor recommendation applied"
     : "Wavjor recommendation partially applied";
+}
+
+/**
+ * Recommendation -> Execution Attribution — the transaction-list-facing
+ * resolver. `matchedRecommendationAction` is `null` unless
+ * `attributeTransactionsForUser()` (`decision-tracking/execution-attribution-
+ * service.ts`) safely identified a compatible, recent Wavjor recommendation
+ * for this exact transaction with NO explicit `recommendedAmount` involved.
+ * That action-only match can only ever read as "applied" — never "partially
+ * applied," since there is no real target amount to compare against
+ * (fabricating a full/partial distinction without one is exactly what this
+ * pass forbids). An explicit `recommendedAmount` always takes priority and
+ * keeps the existing FULL/PARTIAL behavior unchanged.
+ */
+export function describeTransactionSourceWithAttribution(
+  transaction: { recommendedAmount: number | null; grossAmount: number },
+  matchedRecommendationAction: HumanAction | null,
+): TransactionSourceLabel {
+  if (transaction.recommendedAmount != null) return describeTransactionSource(transaction);
+  if (matchedRecommendationAction != null) return "Wavjor recommendation applied";
+  return "Your own trade";
 }
 
 /** History V1 (Phase 6B) — the one real "what did you do" sentence, built only from the transaction's own `kind`/`grossAmount`. */

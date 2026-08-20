@@ -15,6 +15,11 @@ import type {
   RadarOwnedItem,
   RadarTrackingData,
 } from "@/features/radar-tracking/types";
+import {
+  sortRadarCandidateItems,
+  sortRadarOpportunityItems,
+  sortRadarOwnedItems,
+} from "@/features/radar-tracking/ordering";
 
 /**
  * Radar Tracking Foundation V1 (Phase 3) — pure composers, zero I/O, zero
@@ -69,7 +74,7 @@ export function buildRadarOwnedItems(params: {
   const snapshotMap = snapshotsBySymbol(params.snapshots);
   const transitionMap = latestTransitionBySymbol(params.recentTransitions);
 
-  return params.holdingsRows.map((row) => {
+  const items = params.holdingsRows.map((row) => {
     const key = normalizeSymbol(row.symbol);
     const snapshot = snapshotMap.get(key) ?? null;
     const transition = transitionMap.get(key) ?? null;
@@ -87,8 +92,11 @@ export function buildRadarOwnedItems(params: {
       },
       isConcentrated: row.isConcentrated,
       lastTransition: transition ? buildDecisionTransitionPresentation(transition) : null,
+      lastEvaluatedAt: snapshot?.observedAt ?? null,
     };
   });
+
+  return sortRadarOwnedItems(items);
 }
 
 const WHY_IMPORTANT_LABEL: Record<DecisionEventSeverity, string> = {
@@ -102,14 +110,17 @@ const WHY_IMPORTANT_LABEL: Record<DecisionEventSeverity, string> = {
 export function buildRadarOpportunityItems(params: {
   recentTransitions: DecisionTransition[];
   ownedSymbols: ReadonlySet<string>;
+  /** Optional — Radar Detail Blueprint Parity's richer per-item presentation join. Omitted call sites (existing tests) degrade `presentation` to `null`, exactly as before this pass. */
+  snapshots?: DecisionSnapshot[];
 }): RadarOpportunityItem[] {
   const ownedNormalized = new Set(Array.from(params.ownedSymbols, normalizeSymbol));
   const unownedTransitions = params.recentTransitions.filter(
     (transition) => !ownedNormalized.has(normalizeSymbol(transition.symbol)),
   );
   const latest = latestTransitionBySymbol(unownedTransitions);
+  const snapshotMap = snapshotsBySymbol(params.snapshots ?? []);
 
-  return Array.from(latest.values())
+  const items = Array.from(latest.values())
     .map((transition) => {
       const presentation = buildDecisionTransitionPresentation(transition);
       // `latestTransitionBySymbol` only ever draws from `recentTransitions`,
@@ -118,6 +129,7 @@ export function buildRadarOpportunityItems(params: {
       // one, so this is unreachable in practice; skip defensively rather
       // than assert.
       if (!presentation) return null;
+      const snapshot = snapshotMap.get(normalizeSymbol(transition.symbol)) ?? null;
       return {
         symbol: transition.symbol,
         transition: presentation,
@@ -126,9 +138,12 @@ export function buildRadarOpportunityItems(params: {
         whyImportantLabel: WHY_IMPORTANT_LABEL[transition.severity],
         recommendedAction: transition.to,
         recommendedAmount: null,
+        presentation: snapshot ? buildHumanActionPresentationFromSnapshot(snapshot) : null,
       } satisfies RadarOpportunityItem;
     })
     .filter((item): item is RadarOpportunityItem => item !== null);
+
+  return sortRadarOpportunityItems(items);
 }
 
 /** "Değerlendirebileceklerin" — explicitly-tracked unowned candidates (watchlist symbols minus anything now owned). */
@@ -140,7 +155,7 @@ export function buildRadarCandidateItems(params: {
   const ownedNormalized = new Set(Array.from(params.ownedSymbols, normalizeSymbol));
   const snapshotMap = snapshotsBySymbol(params.snapshots);
 
-  return params.watchlistSymbols
+  const items = params.watchlistSymbols
     .filter((symbol) => !ownedNormalized.has(normalizeSymbol(symbol)))
     .map((symbol) => {
       const snapshot = snapshotMap.get(normalizeSymbol(symbol)) ?? null;
@@ -151,6 +166,8 @@ export function buildRadarCandidateItems(params: {
         lastCheckedAt: snapshot?.observedAt ?? null,
       };
     });
+
+  return sortRadarCandidateItems(items);
 }
 
 /**

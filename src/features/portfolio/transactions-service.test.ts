@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import {
   describeTransactionAction,
   describeTransactionSource,
+  describeTransactionSourceWithAttribution,
   getRecentPortfolioTransactions,
 } from "@/features/portfolio/transactions-service";
 
@@ -32,6 +33,32 @@ describe("describeTransactionSource", () => {
     expect(describeTransactionSource({ recommendedAmount: 1000, grossAmount: 700 })).toBe(
       "Wavjor recommendation partially applied",
     );
+  });
+});
+
+describe("describeTransactionSourceWithAttribution", () => {
+  it("labels an action-only safe match as applied, never partial (no real amount to compare)", () => {
+    expect(
+      describeTransactionSourceWithAttribution(
+        { recommendedAmount: null, grossAmount: 700 },
+        "CONSIDER_SELLING",
+      ),
+    ).toBe("Wavjor recommendation applied");
+  });
+
+  it("labels an unmatched transaction as the user's own trade", () => {
+    expect(
+      describeTransactionSourceWithAttribution({ recommendedAmount: null, grossAmount: 700 }, null),
+    ).toBe("Your own trade");
+  });
+
+  it("prefers the explicit recommendedAmount/FULL-PARTIAL path over the action-only match when both are present", () => {
+    expect(
+      describeTransactionSourceWithAttribution(
+        { recommendedAmount: 1000, grossAmount: 700 },
+        "CONSIDER_SELLING",
+      ),
+    ).toBe("Wavjor recommendation partially applied");
   });
 });
 

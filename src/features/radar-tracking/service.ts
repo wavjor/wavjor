@@ -101,6 +101,7 @@ export async function getRadarTrackingData(): Promise<RadarTrackingData> {
     opportunities: buildRadarOpportunityItems({
       recentTransitions: decisionData.recentTransitions,
       ownedSymbols,
+      snapshots: decisionData.snapshots,
     }),
     candidates: buildRadarCandidateItems({
       watchlistSymbols,

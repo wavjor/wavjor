@@ -6,14 +6,17 @@ export function RadarColumn({
   count,
   children,
   emptyState,
+  id,
 }: {
   title: string;
   count: number;
   children: ReactNode;
   emptyState: ReactNode;
+  /** Product Shell / Legacy Cleanup Pass — scroll target for Today's "see full plan"/"see all" links (`?section=owned|candidates`), and for the desktop grid where there are no tabs to switch. */
+  id?: string;
 }) {
   return (
-    <section className="flex flex-col gap-2">
+    <section id={id} className="flex scroll-mt-6 flex-col gap-2">
       <div className="flex items-center justify-between">
         <p className="text-muted-foreground text-xs font-semibold tracking-[0.14em] uppercase">
           {title}

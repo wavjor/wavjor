@@ -9,6 +9,13 @@ import type { RadarOwnedItem } from "@/features/radar-tracking/types";
  * Today Experience V1 (Phase 5) — "Your Portfolio Plan," Layer 1 of Today's
  * Plan. `items` is already pre-selected/prioritized by
  * `selectTodayPortfolioPlan()` (max 3) — this component only renders.
+ *
+ * Product Shell / Legacy Cleanup Pass — each row now opens the SAME Radar
+ * Detail sheet Radar's own board links to (`/radar?symbol=`), reusing that
+ * one navigation mechanism rather than building a second detail view. Rows
+ * are real `<Link>`s (mouse + keyboard + focus-visible, no nested
+ * interactive controls) with a thin divider and hover/focus tint instead of
+ * a bordered card, per the visual-hierarchy pass.
  */
 export function TodayPortfolioPlan({
   items,
@@ -27,9 +34,13 @@ export function TodayPortfolioPlan({
       {items.length === 0 ? (
         <EmptyState icon={Layers} title="You don't have any active positions yet." />
       ) : (
-        <div className="flex flex-col gap-5">
+        <div className="flex flex-col">
           {items.map((item) => (
-            <div key={item.symbol} className="flex flex-col gap-1.5">
+            <Link
+              key={item.symbol}
+              href={`/radar?symbol=${encodeURIComponent(item.symbol)}`}
+              className="border-border/40 hover:bg-muted/30 focus-visible:ring-primary/40 flex flex-col gap-1.5 border-b py-4 outline-none first:pt-0 last:border-b-0 focus-visible:ring-2"
+            >
               <p className="flex items-baseline gap-1.5">
                 <span className="text-foreground font-semibold">{item.symbol}</span>
                 {item.presentation && (
@@ -48,17 +59,7 @@ export function TodayPortfolioPlan({
                   {item.presentation.reason}
                 </p>
               )}
-              {item.presentation && (
-                <p
-                  className={cn(
-                    "text-sm font-semibold",
-                    HUMAN_ACTION_TONE_TEXT_CLASS[item.presentation.tone],
-                  )}
-                >
-                  Recommended: {item.presentation.label}
-                </p>
-              )}
-              <p className="text-muted-foreground text-xs tabular-nums">
+              <p className="text-foreground/90 text-sm tabular-nums">
                 {formatCurrency(item.position.value)} · {item.position.weightPercent.toFixed(1)}% ·{" "}
                 <span className={item.position.pnlValue >= 0 ? "text-gain" : "text-loss"}>
                   {item.position.pnlValue >= 0 ? "+" : ""}
@@ -66,13 +67,16 @@ export function TodayPortfolioPlan({
                   {formatPercent(item.position.pnlPercent)})
                 </span>
               </p>
-            </div>
+            </Link>
           ))}
         </div>
       )}
 
       {totalOwnedEligible > items.length && (
-        <Link href="/radar" className="text-gold w-fit text-xs font-semibold hover:underline">
+        <Link
+          href="/radar?section=owned"
+          className="text-gold w-fit text-xs font-semibold hover:underline"
+        >
           See your full portfolio plan
         </Link>
       )}

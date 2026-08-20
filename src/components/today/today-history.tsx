@@ -1,8 +1,9 @@
 import { formatCurrency, formatRelativeTime } from "@/lib/utils";
-import { describeTransactionSource } from "@/features/portfolio/transactions-service";
+import { describeTransactionSourceWithAttribution } from "@/features/portfolio/transactions-service";
 import { buildDecisionTransitionPresentation } from "@/features/decision-tracking/presentation";
 import type { PortfolioTransaction } from "@/features/portfolio/position-types";
 import type { DecisionTransition } from "@/features/decision-tracking/types";
+import type { HumanAction } from "@/features/human-action-engine/types";
 
 const TRANSACTION_KIND_LABEL: Record<PortfolioTransaction["kind"], string> = {
   BUY: "Buy",
@@ -14,9 +15,12 @@ const TRANSACTION_KIND_LABEL: Record<PortfolioTransaction["kind"], string> = {
 /** Today Experience V1 (Phase 5) — short, real previews only (Phase 6B builds the full History pages). Never fabricated rows — an honest empty state when there's genuinely no history yet. */
 export function TodayHistory({
   transactions,
+  attribution,
   radarTransitions,
 }: {
   transactions: PortfolioTransaction[];
+  /** Per-transaction-id safe recommendation match — see `describeTransactionSourceWithAttribution`. */
+  attribution?: Map<string, HumanAction | null>;
   radarTransitions: DecisionTransition[];
 }) {
   return (
@@ -39,7 +43,10 @@ export function TodayHistory({
                 </p>
                 <p className="text-muted-foreground text-xs">
                   {transaction.transactionDate} · {formatCurrency(transaction.grossAmount)} ·{" "}
-                  {describeTransactionSource(transaction)}
+                  {describeTransactionSourceWithAttribution(
+                    transaction,
+                    attribution?.get(transaction.id) ?? null,
+                  )}
                 </p>
                 {transaction.realizedPnl !== null && (
                   <p

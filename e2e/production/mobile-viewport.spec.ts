@@ -25,7 +25,6 @@ const ROUTES = [
   "/settings/profile",
   "/settings/security",
   "/settings/investment-profile",
-  "/ai-analysis",
 ];
 
 test.describe("Mobile viewport (375px) — production, authenticated", () => {

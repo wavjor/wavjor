@@ -3,9 +3,10 @@ import { Receipt } from "lucide-react";
 import { cn, formatCurrency } from "@/lib/utils";
 import {
   describeTransactionAction,
-  describeTransactionSource,
+  describeTransactionSourceWithAttribution,
 } from "@/features/portfolio/transactions-service";
 import type { PortfolioTransaction } from "@/features/portfolio/position-types";
+import type { HumanAction } from "@/features/human-action-engine/types";
 
 const TRANSACTION_KIND_LABEL: Record<PortfolioTransaction["kind"], string> = {
   BUY: "Buy",
@@ -24,8 +25,11 @@ const TRANSACTION_KIND_LABEL: Record<PortfolioTransaction["kind"], string> = {
  */
 export function HistoryTransactionsList({
   transactions,
+  attribution,
 }: {
   transactions: PortfolioTransaction[];
+  /** Per-transaction-id safe recommendation match — `undefined`/`null` both mean "no safely identifiable recommendation," never a claim either way. */
+  attribution?: Map<string, HumanAction | null>;
 }) {
   if (transactions.length === 0) {
     return <EmptyState icon={Receipt} title="No transactions yet." />;
@@ -34,7 +38,10 @@ export function HistoryTransactionsList({
   return (
     <div className="flex flex-col">
       {transactions.map((transaction) => {
-        const sourceLabel = describeTransactionSource(transaction);
+        const sourceLabel = describeTransactionSourceWithAttribution(
+          transaction,
+          attribution?.get(transaction.id) ?? null,
+        );
         const isPartial = sourceLabel === "Wavjor recommendation partially applied";
 
         return (

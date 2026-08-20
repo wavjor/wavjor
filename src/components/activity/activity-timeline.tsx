@@ -50,7 +50,10 @@ export function ActivityTimeline({
   const [isPending, startTransition] = useTransition();
   const [loadError, setLoadError] = useState(false);
 
-  const filtered = useMemo(() => filterActivityEvents(items, { search, severity }), [items, search, severity]);
+  const filtered = useMemo(
+    () => filterActivityEvents(items, { search, severity }),
+    [items, search, severity],
+  );
   const groups = useMemo(() => groupActivityByDay(filtered, nowIso), [filtered, nowIso]);
 
   function handleLoadMore() {
@@ -72,8 +75,8 @@ export function ActivityTimeline({
       <div className="border-border/40 flex flex-col items-center gap-2 rounded-2xl border border-dashed py-16 text-center">
         <p className="text-foreground/80 text-sm">No activity yet.</p>
         <p className="text-muted-foreground max-w-md text-sm leading-relaxed">
-          Once Wavjor changes a decision, or a setup you&apos;re tracking meaningfully shifts, it will
-          show up here.
+          Once Wavjor changes a decision, or a setup you&apos;re tracking meaningfully shifts, it
+          will show up here.
         </p>
       </div>
     );
@@ -97,9 +100,17 @@ export function ActivityTimeline({
           />
         </div>
 
-        <Select value={severity} onValueChange={(value) => setSeverity(value as ActivitySeverityFilter)}>
-          <SelectTrigger aria-label="Filter by severity" className="h-8 w-auto min-w-[144px] text-xs">
-            <SelectValue>{(value: ActivitySeverityFilter) => SEVERITY_FILTER_LABEL[value]}</SelectValue>
+        <Select
+          value={severity}
+          onValueChange={(value) => setSeverity(value as ActivitySeverityFilter)}
+        >
+          <SelectTrigger
+            aria-label="Filter by severity"
+            className="h-8 w-auto min-w-[144px] text-xs"
+          >
+            <SelectValue>
+              {(value: ActivitySeverityFilter) => SEVERITY_FILTER_LABEL[value]}
+            </SelectValue>
           </SelectTrigger>
           <SelectContent>
             {(Object.keys(SEVERITY_FILTER_LABEL) as ActivitySeverityFilter[]).map((value) => (
@@ -112,7 +123,9 @@ export function ActivityTimeline({
       </div>
 
       {filtered.length === 0 ? (
-        <p className="text-muted-foreground py-8 text-center text-sm">No activity matches these filters.</p>
+        <p className="text-muted-foreground py-8 text-center text-sm">
+          No activity matches these filters.
+        </p>
       ) : (
         <div className="flex flex-col gap-6">
           {groups.map((group) => (
@@ -120,7 +133,7 @@ export function ActivityTimeline({
               <h2 className="text-muted-foreground/80 text-[13px] font-bold tracking-[0.1em] uppercase">
                 {group.dayLabel}
               </h2>
-              <div className="flex flex-col gap-2">
+              <div className="flex flex-col">
                 {group.items.map((event) => (
                   <ActivityRow key={event.eventId} event={event} />
                 ))}
@@ -141,7 +154,9 @@ export function ActivityTimeline({
         </button>
       )}
       {loadError && (
-        <p className="text-loss self-center text-xs">Couldn&apos;t load more activity — try again.</p>
+        <p className="text-loss self-center text-xs">
+          Couldn&apos;t load more activity — try again.
+        </p>
       )}
     </div>
   );

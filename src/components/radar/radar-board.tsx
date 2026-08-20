@@ -1,5 +1,7 @@
 "use client";
 
+import { useEffect } from "react";
+import { useSearchParams } from "next/navigation";
 import { Layers, Search, Sparkles } from "lucide-react";
 import { EmptyState } from "@/components/ui/empty-state";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -21,6 +23,13 @@ import type {
  * accessibility requirement) rather than a bespoke swipe implementation —
  * this app has no swipe/carousel library and none was added for this.
  */
+/** The three valid Radar sections — also the Tabs values and the desktop scroll-anchor ids (`radar-${section}`). Today's "see full plan"/"see all" links deep-link here via `?section=`. */
+type RadarSection = "owned" | "opportunities" | "candidates";
+
+function isRadarSection(value: string | null): value is RadarSection {
+  return value === "owned" || value === "opportunities" || value === "candidates";
+}
+
 export function RadarBoard({
   owned,
   opportunities,
@@ -30,71 +39,94 @@ export function RadarBoard({
   opportunities: RadarOpportunityItem[];
   candidates: RadarCandidateItem[];
 }) {
-  const ownedColumn = (
-    <RadarColumn
-      title="Owned"
-      count={owned.length}
-      emptyState={<EmptyState icon={Layers} title="You don't have any active positions yet." />}
-    >
-      {owned.map((item) => (
-        <RadarOwnedRow key={item.symbol} item={item} />
-      ))}
-    </RadarColumn>
-  );
+  const searchParams = useSearchParams();
+  const rawSection = searchParams.get("section");
+  const section = isRadarSection(rawSection) ? rawSection : null;
 
-  const opportunitiesColumn = (
-    <RadarColumn
-      title="Notable Changes & Opportunities"
-      count={opportunities.length}
-      emptyState={
-        <EmptyState
-          icon={Sparkles}
-          title="Nothing new today"
-          description="Radar keeps scanning the market."
-        />
-      }
-    >
-      {opportunities.map((item) => (
-        <RadarOpportunityRow key={item.symbol} item={item} />
-      ))}
-    </RadarColumn>
-  );
+  // Product Shell / Legacy Cleanup Pass — Today's section links land here as
+  // `?section=owned`/`?section=candidates`. The desktop grid has no tabs to
+  // switch, so it scrolls the matching column into view instead; the mobile
+  // Tabs below reads the same param as its initial value.
+  useEffect(() => {
+    if (!section) return;
+    const target = document.getElementById(`radar-${section}`);
+    target?.scrollIntoView({ behavior: "smooth", block: "start" });
+  }, [section]);
 
-  const candidatesColumn = (
-    <RadarColumn
-      title="Candidates"
-      count={candidates.length}
-      emptyState={
-        <EmptyState
-          icon={Search}
-          title="You haven't added anything to track yet."
-          description="Search for an asset above and add it to your candidates."
-        />
-      }
-    >
-      {candidates.map((item) => (
-        <RadarCandidateRow key={item.symbol} item={item} />
-      ))}
-    </RadarColumn>
-  );
+  function renderOwnedColumn(id?: string) {
+    return (
+      <RadarColumn
+        id={id}
+        title="Owned"
+        count={owned.length}
+        emptyState={<EmptyState icon={Layers} title="You don't have any active positions yet." />}
+      >
+        {owned.map((item) => (
+          <RadarOwnedRow key={item.symbol} item={item} />
+        ))}
+      </RadarColumn>
+    );
+  }
+
+  function renderOpportunitiesColumn(id?: string) {
+    return (
+      <RadarColumn
+        id={id}
+        title="Notable Changes & Opportunities"
+        count={opportunities.length}
+        emptyState={
+          <EmptyState
+            icon={Sparkles}
+            title="Nothing new today"
+            description="Radar keeps scanning the market."
+          />
+        }
+      >
+        {opportunities.map((item) => (
+          <RadarOpportunityRow key={item.symbol} item={item} />
+        ))}
+      </RadarColumn>
+    );
+  }
+
+  function renderCandidatesColumn(id?: string) {
+    return (
+      <RadarColumn
+        id={id}
+        title="Candidates"
+        count={candidates.length}
+        emptyState={
+          <EmptyState
+            icon={Search}
+            title="You haven't added anything to track yet."
+            description="Search for an asset above and add it to your candidates."
+          />
+        }
+      >
+        {candidates.map((item) => (
+          <RadarCandidateRow key={item.symbol} item={item} />
+        ))}
+      </RadarColumn>
+    );
+  }
 
   return (
     <>
       <div className="hidden gap-6 lg:grid lg:grid-cols-3">
-        {ownedColumn}
-        {opportunitiesColumn}
-        {candidatesColumn}
+        {renderOwnedColumn("radar-owned")}
+        {renderOpportunitiesColumn("radar-opportunities")}
+        {renderCandidatesColumn("radar-candidates")}
       </div>
 
-      <Tabs defaultValue="owned" className="lg:hidden">
+      <Tabs defaultValue={section ?? "owned"} className="lg:hidden">
         <TabsList className="w-full">
           <TabsTrigger value="owned">Owned</TabsTrigger>
           <TabsTrigger value="opportunities">Opportunities</TabsTrigger>
           <TabsTrigger value="candidates">Candidates</TabsTrigger>
         </TabsList>
-        <TabsContent value="owned">{ownedColumn}</TabsContent>
-        <TabsContent value="opportunities">{opportunitiesColumn}</TabsContent>
-        <TabsContent value="candidates">{candidatesColumn}</TabsContent>
+        <TabsContent value="owned">{renderOwnedColumn()}</TabsContent>
+        <TabsContent value="opportunities">{renderOpportunitiesColumn()}</TabsContent>
+        <TabsContent value="candidates">{renderCandidatesColumn()}</TabsContent>
       </Tabs>
     </>
   );

@@ -1,5 +1,10 @@
 import { HUMAN_ACTION_LABEL } from "@/features/human-action-engine/types";
-import type { HumanAction, HumanActionConfidenceBand, HumanActionDecision, HumanActionUrgency } from "@/features/human-action-engine/types";
+import type {
+  HumanAction,
+  HumanActionConfidenceBand,
+  HumanActionDecision,
+  HumanActionUrgency,
+} from "@/features/human-action-engine/types";
 import { DECISION_BASIS_LABEL } from "@/features/human-action-engine/decision-basis";
 import type { DecisionBasis } from "@/features/human-action-engine/decision-basis";
 
@@ -60,6 +65,27 @@ export const TONE_BY_ACTION: Record<HumanAction, HumanActionTone> = {
   CONSIDER_SELLING: "negative",
 };
 
+/**
+ * Product Shell / Legacy Cleanup Pass — Radar Detail's "Önerilen" section
+ * needs a natural-sentence phrasing of the recommendation, not just the raw
+ * `HUMAN_ACTION_LABEL` badge text repeated. This is a PURE re-phrasing of
+ * the already-decided `action` enum — it invents no price, amount, or
+ * position-size figure the engine didn't produce (per this pass's explicit
+ * instruction: if the engine only says CONSIDER_SELLING, the recommendation
+ * text must stay "Consider selling this position," never a fabricated
+ * target/quantity).
+ */
+export const HUMAN_ACTION_RECOMMENDATION_SENTENCE: Record<HumanAction, string> = {
+  CONSIDER_BUYING: "Consider opening a new position.",
+  CONSIDER_ADDING: "Consider adding to this position.",
+  HOLD: "Hold this position as-is.",
+  CONSIDER_REDUCING: "Consider reducing this position.",
+  CONSIDER_SELLING: "Consider selling this position.",
+  WAIT: "Wait — no action for now.",
+  STAY_AWAY: "Stay away from this asset for now.",
+  NO_ACTION_NEEDED: "No action needed right now.",
+};
+
 export const CONFIDENCE_LABEL: Record<HumanActionConfidenceBand, string> = {
   LOW: "Low confidence",
   MODERATE: "Moderate confidence",
@@ -112,7 +138,9 @@ export type HumanActionPresentation = {
   stabilityStatusLabel: string | null;
 };
 
-export function buildHumanActionPresentation(decision: HumanActionDecision): HumanActionPresentation {
+export function buildHumanActionPresentation(
+  decision: HumanActionDecision,
+): HumanActionPresentation {
   return {
     action: decision.action,
     label: HUMAN_ACTION_LABEL[decision.action],
@@ -159,5 +187,8 @@ export function buildConfidenceDisplay(input: {
       ? { text: "Critical override", isCriticalOverride: true }
       : { text: "Confidence unavailable", isCriticalOverride: false };
   }
-  return { text: `${input.confidenceLabel} · ${input.confidencePercent}%`, isCriticalOverride: false };
+  return {
+    text: `${input.confidenceLabel} · ${input.confidencePercent}%`,
+    isCriticalOverride: false,
+  };
 }

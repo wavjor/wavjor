@@ -10,6 +10,7 @@ import {
 } from "@/features/radar-tracking/today-summary";
 import { getRecentPortfolioTransactionsForUser } from "@/features/portfolio/transactions-service";
 import { getDashboardDecisionDataAction } from "@/features/decision-tracking/actions";
+import { attributeTransactionsForUser } from "@/features/decision-tracking/execution-attribution-service";
 import {
   runAlertCheckForSession,
   runPersonalAlertCheckForSession,
@@ -77,6 +78,12 @@ export default async function TodayPage() {
     radarData.candidates.length,
   ).length;
 
+  // Recommendation -> Execution Attribution — same resolver History uses,
+  // scoped to just this preview's transactions.
+  const { user, isPreview } = await resolveSession();
+  const attribution =
+    !user || isPreview ? new Map() : await attributeTransactionsForUser(user.id, transactions);
+
   return (
     <div className="flex flex-col gap-8">
       <div className="flex flex-col gap-4">
@@ -96,6 +103,7 @@ export default async function TodayPage() {
 
       <TodayHistory
         transactions={transactions}
+        attribution={attribution}
         radarTransitions={decisionData.recentTransitions.slice(0, HISTORY_PREVIEW_LIMIT)}
       />
     </div>

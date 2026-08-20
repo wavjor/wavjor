@@ -8,6 +8,10 @@ import type { RadarCandidateItem } from "@/features/radar-tracking/types";
  * Today's Plan. Same family as `TodayPortfolioPlan`, deliberately lighter
  * emphasis (smaller text, no position line — these are unowned) via
  * `opacity-90`/muted styling rather than a visually competing section.
+ *
+ * Product Shell / Legacy Cleanup Pass — rows open the same Radar Detail
+ * sheet (`/radar?symbol=`) as everything else; the section link deep-links
+ * to Radar's Candidates column (`?section=candidates`).
  */
 export function TodayCandidatesPlan({
   items,
@@ -27,9 +31,13 @@ export function TodayCandidatesPlan({
           Radar isn&apos;t suggesting a new opportunity today — it keeps scanning the market.
         </p>
       ) : (
-        <div className="flex flex-col gap-4 opacity-90">
+        <div className="flex flex-col opacity-90">
           {items.map((item) => (
-            <div key={item.symbol} className="flex flex-col gap-1">
+            <Link
+              key={item.symbol}
+              href={`/radar?symbol=${encodeURIComponent(item.symbol)}`}
+              className="border-border/30 hover:bg-muted/30 focus-visible:ring-primary/40 flex flex-col gap-1 border-b py-3 outline-none first:pt-0 last:border-b-0 focus-visible:ring-2"
+            >
               <p className="flex items-baseline gap-1.5">
                 <span className="text-foreground text-sm font-semibold">{item.symbol}</span>
                 {item.presentation && (
@@ -48,13 +56,16 @@ export function TodayCandidatesPlan({
                   {item.presentation.reason}
                 </p>
               )}
-            </div>
+            </Link>
           ))}
         </div>
       )}
 
       {totalCandidatesEligible > items.length && (
-        <Link href="/radar" className="text-gold w-fit text-xs font-semibold hover:underline">
+        <Link
+          href="/radar?section=candidates"
+          className="text-gold w-fit text-xs font-semibold hover:underline"
+        >
           See all candidates
         </Link>
       )}

@@ -5,6 +5,8 @@ import { HistoryTransactionsList } from "@/components/history/history-transactio
 import { ActivityTimeline } from "@/components/activity/activity-timeline";
 import { getRecentPortfolioTransactionsForUser } from "@/features/portfolio/transactions-service";
 import { getRecentActivityAction } from "@/features/activity/actions";
+import { attributeTransactionsForUser } from "@/features/decision-tracking/execution-attribution-service";
+import { resolveSession } from "@/lib/session";
 
 export const metadata: Metadata = { title: "History" };
 
@@ -27,6 +29,15 @@ export default async function HistoryPage() {
     getRecentActivityAction({ limit: 30 }),
   ]);
 
+  // Recommendation -> Execution Attribution — resolved here, once, for
+  // every transaction on the page (never per-row), then handed down as a
+  // plain lookup. `isPreview`/session-less both degrade to an empty map
+  // (every transaction reads as unattributed), matching this page's
+  // existing dev-preview/no-session discipline elsewhere.
+  const { user, isPreview } = await resolveSession();
+  const attribution =
+    !user || isPreview ? new Map() : await attributeTransactionsForUser(user.id, transactions);
+
   return (
     <div className="flex flex-col gap-6">
       <PageHeader
@@ -41,7 +52,7 @@ export default async function HistoryPage() {
         </TabsList>
 
         <TabsContent value="transactions">
-          <HistoryTransactionsList transactions={transactions} />
+          <HistoryTransactionsList transactions={transactions} attribution={attribution} />
         </TabsContent>
 
         <TabsContent value="radar">

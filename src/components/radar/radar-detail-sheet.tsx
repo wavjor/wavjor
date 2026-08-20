@@ -15,11 +15,66 @@ import { Button } from "@/components/ui/button";
 import { cn, formatCurrency, formatPercent, formatRelativeTime } from "@/lib/utils";
 import { HUMAN_ACTION_TONE_TEXT_CLASS } from "@/components/dashboard/human-action-tone";
 import { addWatchlistSymbol, removeWatchlistSymbol } from "@/features/watchlist/actions";
-import { HUMAN_ACTION_LABEL } from "@/features/human-action-engine/types";
+import { HUMAN_ACTION_LABEL, type HumanAction } from "@/features/human-action-engine/types";
+import { HUMAN_ACTION_RECOMMENDATION_SENTENCE } from "@/features/human-action-engine/presentation";
 import type { RadarDetailState } from "@/features/radar-tracking/types";
-import type { HumanActionPresentation } from "@/features/human-action-engine/presentation";
+import type {
+  HumanActionPresentation,
+  HumanActionTone,
+} from "@/features/human-action-engine/presentation";
 
-function ReasonSections({ presentation }: { presentation: HumanActionPresentation }) {
+/**
+ * Radar Detail Blueprint Parity (Product Shell / Legacy Cleanup Pass) — the
+ * approved information chain, strongest to calmest: decision summary ->
+ * recommended -> position/change/update -> why I think this -> the main
+ * points influencing the decision -> what would change this plan. No
+ * separate "evidence" section (cancelled previously, per this pass's own
+ * instruction) — reasoning lives inside "why"/"influencing points" only.
+ */
+
+function DecisionSummary({
+  symbol,
+  action,
+  tone,
+}: {
+  symbol: string;
+  action: HumanAction | null;
+  tone: HumanActionTone;
+}) {
+  return (
+    <SheetHeader>
+      <SheetTitle className="text-xl">
+        <span className="text-foreground">{symbol}</span>
+        {action && (
+          <>
+            {" — "}
+            <span className={HUMAN_ACTION_TONE_TEXT_CLASS[tone]}>
+              {HUMAN_ACTION_LABEL[action].toUpperCase()}
+            </span>
+          </>
+        )}
+      </SheetTitle>
+    </SheetHeader>
+  );
+}
+
+function RecommendedSection({ action, tone }: { action: HumanAction; tone: HumanActionTone }) {
+  return (
+    <div className="flex flex-col gap-1">
+      <p className="text-muted-foreground text-xs font-semibold tracking-[0.1em] uppercase">
+        Recommended
+      </p>
+      <p className={cn("text-base font-semibold", HUMAN_ACTION_TONE_TEXT_CLASS[tone])}>
+        {HUMAN_ACTION_RECOMMENDATION_SENTENCE[action]}
+      </p>
+    </div>
+  );
+}
+
+function ReasoningSections({ presentation }: { presentation: HumanActionPresentation }) {
+  const hasFactors =
+    presentation.supportingReasons.length > 0 || presentation.cautionReasons.length > 0;
+
   return (
     <div className="flex flex-col gap-4">
       <div className="flex flex-col gap-1.5">
@@ -30,25 +85,38 @@ function ReasonSections({ presentation }: { presentation: HumanActionPresentatio
           {presentation.decisionBasisLabel}
         </span>
         <p className="text-foreground/85 text-sm leading-relaxed">{presentation.reason}</p>
-        {presentation.supportingReasons.length > 0 && (
-          <ul className="flex flex-col gap-1 pl-4 text-sm leading-relaxed">
-            {presentation.supportingReasons.map((reason) => (
-              <li key={reason} className="text-foreground/75 list-disc">
-                {reason}
-              </li>
-            ))}
-          </ul>
-        )}
-        {presentation.cautionReasons.length > 0 && (
-          <ul className="flex flex-col gap-1 pl-4 text-sm leading-relaxed">
-            {presentation.cautionReasons.map((reason) => (
-              <li key={reason} className="text-action-wait list-disc">
-                {reason}
-              </li>
-            ))}
-          </ul>
+        {presentation.stabilityStatusLabel && (
+          <p className="text-muted-foreground/80 text-xs italic">
+            {presentation.stabilityStatusLabel}
+          </p>
         )}
       </div>
+
+      {hasFactors && (
+        <div className="flex flex-col gap-1.5">
+          <p className="text-muted-foreground text-xs font-semibold tracking-[0.1em] uppercase">
+            What&apos;s influencing this decision
+          </p>
+          {presentation.supportingReasons.length > 0 && (
+            <ul className="flex flex-col gap-1 pl-4 text-sm leading-relaxed">
+              {presentation.supportingReasons.map((reason) => (
+                <li key={reason} className="text-foreground/75 list-disc">
+                  {reason}
+                </li>
+              ))}
+            </ul>
+          )}
+          {presentation.cautionReasons.length > 0 && (
+            <ul className="flex flex-col gap-1 pl-4 text-sm leading-relaxed">
+              {presentation.cautionReasons.map((reason) => (
+                <li key={reason} className="text-action-wait list-disc">
+                  {reason}
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      )}
 
       {presentation.whatWouldChange.length > 0 && (
         <div className="flex flex-col gap-1.5">
@@ -122,12 +190,8 @@ function RemoveFromCandidatesButton({ symbol }: { symbol: string }) {
  *
  * Deliberately no separate "evidence" section — `HumanActionPresentation`'s
  * `reason`/`supportingReasons`/`cautionReasons` IS the complete "why I
- * think this" content (per this phase's own instruction). The OPPORTUNITY
- * state shows the material transition's own explanation instead of a full
- * supporting/caution breakdown — that richer breakdown only exists on a
- * current-moment `HumanActionPresentation`, which `RadarOpportunityItem`
- * (built from a `DecisionTransition`, not a snapshot) doesn't carry; a
- * documented, honest scope line rather than an invented breakdown.
+ * think this" + "what's influencing this" content (per this phase's own
+ * instruction, reaffirmed by the Product Shell / Legacy Cleanup Pass).
  */
 export function RadarDetailSheet({ detail }: { detail: RadarDetailState | null }) {
   const router = useRouter();
@@ -151,16 +215,24 @@ export function RadarDetailSheet({ detail }: { detail: RadarDetailState | null }
 
         {detail?.kind === "OWNED" && (
           <>
-            <SheetHeader>
-              <SheetTitle>
-                {detail.item.symbol}
-                {detail.item.presentation && ` — ${detail.item.presentation.label}`}
-              </SheetTitle>
-              {detail.item.presentation && (
-                <SheetDescription>{detail.item.presentation.reason}</SheetDescription>
-              )}
-            </SheetHeader>
+            <DecisionSummary
+              symbol={detail.item.symbol}
+              action={detail.item.action}
+              tone={detail.item.presentation?.tone ?? "neutral"}
+            />
+            {detail.item.presentation && (
+              <SheetDescription className="px-4">
+                {detail.item.presentation.reason}
+              </SheetDescription>
+            )}
             <div className="flex flex-col gap-4 px-4">
+              {detail.item.presentation && (
+                <RecommendedSection
+                  action={detail.item.presentation.action}
+                  tone={detail.item.presentation.tone}
+                />
+              )}
+
               <div className="flex flex-col gap-1">
                 <p className="text-muted-foreground text-xs font-semibold tracking-[0.1em] uppercase">
                   Position
@@ -174,20 +246,23 @@ export function RadarDetailSheet({ detail }: { detail: RadarDetailState | null }
                     {formatPercent(detail.item.position.pnlPercent)})
                   </span>
                 </p>
-              </div>
-              {detail.item.lastTransition && (
-                <div className="flex flex-col gap-1">
-                  <p className="text-muted-foreground text-xs font-semibold tracking-[0.1em] uppercase">
-                    Plan change
-                  </p>
+                {detail.item.lastTransition && (
                   <p className="text-foreground/85 text-sm">
-                    {detail.item.lastTransition.subheadline} ·{" "}
-                    {formatRelativeTime(detail.item.lastTransition.occurredAt)}
+                    Plan change: {detail.item.lastTransition.subheadline}
                   </p>
-                </div>
-              )}
+                )}
+                {(detail.item.lastTransition?.occurredAt ?? detail.item.lastEvaluatedAt) && (
+                  <p className="text-muted-foreground/70 text-xs">
+                    Last updated:{" "}
+                    {formatRelativeTime(
+                      detail.item.lastTransition?.occurredAt ?? detail.item.lastEvaluatedAt!,
+                    )}
+                  </p>
+                )}
+              </div>
+
               {detail.item.presentation && (
-                <ReasonSections presentation={detail.item.presentation} />
+                <ReasoningSections presentation={detail.item.presentation} />
               )}
             </div>
           </>
@@ -195,21 +270,24 @@ export function RadarDetailSheet({ detail }: { detail: RadarDetailState | null }
 
         {detail?.kind === "CANDIDATE" && (
           <>
-            <SheetHeader>
-              <SheetTitle>
-                {detail.item.symbol}
-                {detail.item.presentation && ` — ${detail.item.presentation.label}`}
-              </SheetTitle>
-              <SheetDescription>
-                Last checked:{" "}
-                {detail.item.lastCheckedAt
-                  ? formatRelativeTime(detail.item.lastCheckedAt)
-                  : "never"}
-              </SheetDescription>
-            </SheetHeader>
+            <DecisionSummary
+              symbol={detail.item.symbol}
+              action={detail.item.action}
+              tone={detail.item.presentation?.tone ?? "neutral"}
+            />
+            <SheetDescription className="px-4">
+              Last checked:{" "}
+              {detail.item.lastCheckedAt ? formatRelativeTime(detail.item.lastCheckedAt) : "never"}
+            </SheetDescription>
             <div className="flex flex-col gap-4 px-4">
               {detail.item.presentation ? (
-                <ReasonSections presentation={detail.item.presentation} />
+                <>
+                  <RecommendedSection
+                    action={detail.item.presentation.action}
+                    tone={detail.item.presentation.tone}
+                  />
+                  <ReasoningSections presentation={detail.item.presentation} />
+                </>
               ) : (
                 <p className="text-muted-foreground text-sm">
                   Radar hasn&apos;t evaluated this symbol yet.
@@ -224,24 +302,41 @@ export function RadarDetailSheet({ detail }: { detail: RadarDetailState | null }
 
         {detail?.kind === "OPPORTUNITY" && (
           <>
-            <SheetHeader>
-              <SheetTitle>{detail.item.symbol}</SheetTitle>
-              <SheetDescription>{detail.item.transition.subheadline}</SheetDescription>
-            </SheetHeader>
+            <DecisionSummary
+              symbol={detail.item.symbol}
+              action={detail.item.recommendedAction}
+              tone={detail.item.presentation?.tone ?? "positive"}
+            />
+            <SheetDescription className="px-4">
+              {detail.item.transition.subheadline}
+            </SheetDescription>
             <div className="flex flex-col gap-4 px-4">
-              <p className={cn("text-sm font-semibold", HUMAN_ACTION_TONE_TEXT_CLASS.positive)}>
-                Recommended: {HUMAN_ACTION_LABEL[detail.item.recommendedAction]}
-              </p>
-              <div className="flex flex-col gap-1.5">
+              <RecommendedSection
+                action={detail.item.recommendedAction}
+                tone={detail.item.presentation?.tone ?? "positive"}
+              />
+
+              <div className="flex flex-col gap-1">
                 <p className="text-muted-foreground text-xs font-semibold tracking-[0.1em] uppercase">
-                  Why I think this
+                  Plan change
                 </p>
-                <p className="text-foreground/85 text-sm leading-relaxed">{detail.item.reason}</p>
-                <p className="text-foreground/70 text-sm">{detail.item.whyImportantLabel}</p>
+                <p className="text-foreground/85 text-sm">{detail.item.transition.subheadline}</p>
+                <p className="text-muted-foreground/70 text-xs">
+                  Last updated: {formatRelativeTime(detail.item.transition.occurredAt)}
+                </p>
               </div>
-              <p className="text-muted-foreground/70 text-xs">
-                Last change: {formatRelativeTime(detail.item.transition.occurredAt)}
-              </p>
+
+              {detail.item.presentation ? (
+                <ReasoningSections presentation={detail.item.presentation} />
+              ) : (
+                <div className="flex flex-col gap-1.5">
+                  <p className="text-muted-foreground text-xs font-semibold tracking-[0.1em] uppercase">
+                    Why I think this
+                  </p>
+                  <p className="text-foreground/85 text-sm leading-relaxed">{detail.item.reason}</p>
+                  <p className="text-foreground/70 text-sm">{detail.item.whyImportantLabel}</p>
+                </div>
+              )}
             </div>
             <SheetFooter>
               <AddToCandidatesButton symbol={detail.item.symbol} />
@@ -251,16 +346,20 @@ export function RadarDetailSheet({ detail }: { detail: RadarDetailState | null }
 
         {detail?.kind === "UNTRACKED_EVALUATED" && (
           <>
-            <SheetHeader>
-              <SheetTitle>
-                {detail.symbol} — {detail.presentation.label}
-              </SheetTitle>
-              <SheetDescription>
-                Radar&apos;s current evaluation — not yet tracked.
-              </SheetDescription>
-            </SheetHeader>
+            <DecisionSummary
+              symbol={detail.symbol}
+              action={detail.presentation.action}
+              tone={detail.presentation.tone}
+            />
+            <SheetDescription className="px-4">
+              Radar&apos;s current evaluation — not yet tracked.
+            </SheetDescription>
             <div className="flex flex-col gap-4 px-4">
-              <ReasonSections presentation={detail.presentation} />
+              <RecommendedSection
+                action={detail.presentation.action}
+                tone={detail.presentation.tone}
+              />
+              <ReasoningSections presentation={detail.presentation} />
             </div>
             <SheetFooter>
               <AddToCandidatesButton symbol={detail.symbol} />

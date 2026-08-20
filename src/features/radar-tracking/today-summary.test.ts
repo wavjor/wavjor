@@ -26,6 +26,7 @@ function buildOwned(overrides: Partial<RadarOwnedItem> = {}): RadarOwnedItem {
     position: { value: 4200, weightPercent: 15, pnlValue: 300, pnlPercent: 7.9 },
     isConcentrated: false,
     lastTransition: null,
+    lastEvaluatedAt: null,
     ...overrides,
   };
 }
@@ -46,6 +47,7 @@ function buildOpportunity(overrides: Partial<RadarOpportunityItem> = {}): RadarO
     whyImportantLabel: "A meaningful change.",
     recommendedAction: "CONSIDER_BUYING",
     recommendedAmount: null,
+    presentation: null,
     ...overrides,
   };
 }
